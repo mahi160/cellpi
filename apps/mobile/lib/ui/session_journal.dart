@@ -4,10 +4,7 @@ typedef JournalEntry = ({String? workspace, List<SessionSummary> sessions});
 
 final _tmuxLabel = RegExp(r'^([^:]+):\d+ ');
 
-List<JournalEntry> sessionJournal(
-  List<SessionSummary> sessions, {
-  SessionStatus? filter,
-}) {
+List<JournalEntry> sessionJournal(List<SessionSummary> sessions) {
   final workspaceById = <String, String>{};
   final workspaceCounts = <String, int>{};
   for (final session in sessions) {
@@ -23,16 +20,8 @@ List<JournalEntry> sessionJournal(
     }
   }
 
-  final ordered =
-      sessions
-          .where((session) => filter == null || session.status == filter)
-          .toList()
-        ..sort((a, b) {
-          final waitingA = a.status == SessionStatus.waiting;
-          final waitingB = b.status == SessionStatus.waiting;
-          if (waitingA != waitingB) return waitingA ? -1 : 1;
-          return b.updatedAt.compareTo(a.updatedAt);
-        });
+  final ordered = [...sessions]
+    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   final entries = <JournalEntry>[];
   final groups = <String, List<SessionSummary>>{};
   for (final session in ordered) {

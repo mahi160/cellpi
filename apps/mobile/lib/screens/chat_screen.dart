@@ -10,7 +10,8 @@ import '../state/store.dart';
 import '../ui/theme.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
-import '../widgets/question_card.dart';
+import '../widgets/question_dock.dart';
+import '../widgets/question_panel.dart';
 import '../widgets/session_card.dart';
 import '../widgets/tool_chip.dart';
 
@@ -27,6 +28,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
   int? _openedEpoch;
+  bool _writing = false;
 
   @override
   void initState() {
@@ -72,6 +74,9 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = store.itemsBySession[id] ?? const <ChatItem>[];
     final questions = store.questionsBySession[id] ?? const <Question>[];
     final connected = store.connection.state == BrokerState.connected;
+    final palette = store.theme ?? fallbackTheme;
+    final question = questions.firstOrNull;
+    final asking = question != null && !_writing;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 76,
@@ -100,7 +105,7 @@ class _ChatScreenState extends State<ChatScreen> {
               padding: const EdgeInsets.only(right: 12),
               child: SessionStatusChip(
                 status: session.status,
-                palette: store.theme ?? fallbackTheme,
+                palette: palette,
               ),
             ),
         ],
@@ -125,18 +130,8 @@ class _ChatScreenState extends State<ChatScreen> {
                 : ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    itemCount: items.length + questions.length,
+                    itemCount: items.length,
                     itemBuilder: (context, index) {
-                      if (index >= items.length) {
-                        final question = questions[index - items.length];
-                        return QuestionCard(
-                          key: ValueKey(question.id),
-                          question: question,
-                          enabled: connected,
-                          answer: (response) =>
-                              store.answer(id, question.id, response),
-                        );
-                      }
                       final item = items[index];
                       return Padding(
                         key: ValueKey(item.id),
@@ -148,7 +143,49 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
           ),
-          Composer(
+          if (asking)
+            AnswerSheet(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  QuestionPanel(
+                    key: ValueKey(question.id),
+                    question: question,
+                    enabled: connected,
+                    highlight: themeColor(
+                      palette.warning,
+                      fallbackTheme.warning,
+                    ),
+                    answer: (value) => store.answer(id, question.id, value),
+                    source: Padding(
+                      padding: const EdgeInsets.only(bottom: 4),
+                      child: Text(
+                        questions.length == 1
+                            ? 'pi is asking'
+                            : 'pi is asking, 1 of ${questions.length}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                      ),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () => setState(() => _writing = true),
+                    child: const Text('Write to pi instead'),
+                  ),
+                ],
+              ),
+            )
+          else ...[
+            if (question != null)
+              TextButton(
+                onPressed: () => setState(() => _writing = false),
+                child: const Text('Back to the question'),
+              ),
+            Composer(
             connected: connected && session != null,
             working: session?.status == SessionStatus.working,
             waiting: session?.status == SessionStatus.waiting,
@@ -156,6 +193,7 @@ class _ChatScreenState extends State<ChatScreen> {
             send: (text, mode) => store.prompt(id, text, deliverAs: mode),
             stop: () => store.abort(id),
           ),
+          ],
         ],
       ),
     );

@@ -3,6 +3,20 @@ import 'package:material_ui/material_ui.dart';
 import '../protocol/models.dart';
 import '../ui/theme.dart';
 
+(String, Color) statusLabel(
+  SessionStatus status,
+  FluorineTheme palette,
+  ColorScheme colors,
+) => switch (status) {
+  SessionStatus.idle => ('Idle', colors.onSurface),
+  SessionStatus.working => ('Working', colors.primary),
+  SessionStatus.waiting => (
+    'Needs you',
+    themeColor(palette.warning, fallbackTheme.warning),
+  ),
+  SessionStatus.error => ('Error', colors.error),
+};
+
 class SessionCard extends StatelessWidget {
   const SessionCard({
     super.key,
@@ -18,84 +32,70 @@ class SessionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final secondary = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurface.withAlpha(186),
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
     );
-    final waiting = session.status == SessionStatus.waiting;
-    final radius = BorderRadius.circular(waiting ? 14 : 0);
-    final warning = themeColor(palette.warning, fallbackTheme.warning);
-    return Card(
-      color: waiting
-          ? Color.alphaBlend(warning.withAlpha(22), colors.surface)
-          : colors.surface,
-      margin: waiting ? const EdgeInsets.only(bottom: 8) : EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: radius,
-        side: waiting
-            ? BorderSide(color: warning.withAlpha(100))
-            : BorderSide.none,
-      ),
-      child: InkWell(
-        borderRadius: radius,
-        onTap: onTap,
-        child: Padding(
-          padding: EdgeInsets.symmetric(
-            horizontal: waiting ? 14 : 0,
-            vertical: 12,
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      session.project,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  SessionStatusChip(status: session.status, palette: palette),
-                ],
-              ),
-              Text(
-                session.tmux?.label ?? 'No tmux',
-                style: secondary,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              if (session.lastLine.isNotEmpty)
-                Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
+    final (label, color) = statusLabel(session.status, palette, colors);
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
                   child: Text(
-                    session.lastLine,
-                    maxLines: 2,
+                    session.project,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w500,
+                    ),
+                    maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
-                )
-              else
-                const SizedBox(height: 8),
-              Row(
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    session.tmux?.label ?? 'No tmux',
+                    style: muted?.copyWith(
+                      fontFamily: 'monospace',
+                      fontSize: 13,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                Text(_age(session.updatedAt), style: muted),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Text.rich(
+              TextSpan(
                 children: [
-                  Expanded(
-                    child: Text(
-                      session.model ?? 'No model',
-                      style: secondary,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                  TextSpan(
+                    text: label,
+                    style: TextStyle(
+                      color: color,
+                      fontWeight: session.status == SessionStatus.idle
+                          ? FontWeight.w400
+                          : FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  Text(_age(session.updatedAt), style: secondary),
+                  if (session.lastLine.isNotEmpty)
+                    TextSpan(text: '  ${session.lastLine}'),
                 ],
               ),
-              if (!waiting) const Divider(height: 16),
-            ],
-          ),
+              style: muted,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
         ),
       ),
     );
@@ -113,28 +113,17 @@ class SessionStatusChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final (label, color) = switch (status) {
-      SessionStatus.idle => ('Idle', colors.onSurfaceVariant),
-      SessionStatus.working => ('Working', colors.primary),
-      SessionStatus.waiting => (
-        'Needs you',
-        themeColor(palette.warning, fallbackTheme.warning),
+    final (label, color) = statusLabel(
+      status,
+      palette,
+      Theme.of(context).colorScheme,
+    );
+    return Text(
+      label,
+      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+        color: color,
+        fontWeight: FontWeight.w600,
       ),
-      SessionStatus.error => ('Error', colors.error),
-    };
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.circle, size: 7, color: color),
-        const SizedBox(width: 6),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelMedium?.copyWith(
-            color: status == SessionStatus.idle ? colors.onSurface : color,
-          ),
-        ),
-      ],
     );
   }
 }

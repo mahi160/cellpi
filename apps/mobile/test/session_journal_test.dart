@@ -38,28 +38,18 @@ void main() {
     ),
   ];
 
-  test('tmux siblings share a heading and questions rank first', () {
+  test('tmux siblings share a heading and everything is newest first', () {
     final journal = sessionJournal(sessions);
-    expect(journal.map((entry) => entry.workspace), ['ruby', null, null]);
+    expect(journal.map((entry) => entry.workspace), [null, null, 'ruby']);
     expect(
       journal.map(
         (entry) => entry.sessions.map((session) => session.id).toList(),
       ),
       [
-        ['ruby-edit', 'ruby-root', 'ruby-server'],
         ['not-tmux'],
         ['fluorine'],
+        ['ruby-root', 'ruby-server', 'ruby-edit'],
       ],
     );
   });
-
-  test(
-    'filtering keeps the workspace heading but hides nonmatching siblings',
-    () {
-      final journal = sessionJournal(sessions, filter: SessionStatus.working);
-      expect(journal.single.workspace, 'ruby');
-      expect(journal.single.sessions.single.id, 'ruby-server');
-      expect(sessionJournal(sessions, filter: SessionStatus.error), isEmpty);
-    },
-  );
 }

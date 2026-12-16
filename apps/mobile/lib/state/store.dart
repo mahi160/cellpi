@@ -50,7 +50,11 @@ class FluorineStore extends ChangeNotifier {
           );
           if (status == _connection) return;
           _connection = status;
-          if (status.state == BrokerState.connected) _connectionEpoch++;
+          if (status.state == BrokerState.connected) {
+            _connectionEpoch++;
+            // The broker replays every pending question after connecting.
+            _questions.clear();
+          }
           notifyListeners();
         case 'broker':
           final message = BrokerMessage.fromJson(data.read<JsonMap>('message'));

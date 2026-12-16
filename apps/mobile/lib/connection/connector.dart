@@ -18,6 +18,7 @@ class BrokerConnector {
     required Uint8List pairingKey,
     required this.onStatus,
     required this.onMessage,
+    this.discover,
   }) : hosts = List.unmodifiable(hosts),
        _pairingKey = Uint8List.fromList(pairingKey);
 
@@ -26,6 +27,7 @@ class BrokerConnector {
   final Uint8List _pairingKey;
   final void Function(BrokerStatus) onStatus;
   final void Function(JsonMap) onMessage;
+  final Stream<String> Function()? discover;
   bool _stopped = false;
   List<_Host> _attempts = [];
   Completer<_Host?>? _raceResult;
@@ -69,26 +71,52 @@ class BrokerConnector {
   }
 
   Future<_Host?> _race() async {
-    if (hosts.isEmpty) return null;
-    final attempts = [for (final host in hosts) _Host(host, port, _pairingKey)];
-    _attempts = attempts;
+    final attempts = _attempts = <_Host>[];
     final result = _raceResult = Completer<_Host?>();
-    var remaining = attempts.length;
-    for (final attempt in attempts) {
+    final tried = <String>{};
+    var pending = 0;
+    var discovering = false;
+    void settle() {
+      if (!result.isCompleted && pending == 0 && !discovering) {
+        result.complete(null);
+      }
+    }
+
+    void tryHost(String host) {
+      if (result.isCompleted || !tried.add(host)) return;
+      final attempt = _Host(host, port, _pairingKey);
+      attempts.add(attempt);
+      pending++;
       unawaited(
         attempt.authenticate().then((ok) {
-          remaining--;
+          pending--;
           if (result.isCompleted) return;
           if (ok) {
             result.complete(attempt);
-          } else if (remaining == 0) {
-            result.complete(null);
+          } else {
+            settle();
           }
         }),
       );
     }
+
+    hosts.forEach(tryHost);
+    StreamSubscription<String>? discovery;
+    if (discover case final discover?) {
+      discovering = true;
+      discovery = discover().listen(
+        tryHost,
+        onError: (Object _) {},
+        onDone: () {
+          discovering = false;
+          settle();
+        },
+      );
+    }
+    settle();
     final winner = await result.future;
     _raceResult = null;
+    unawaited(discovery?.cancel());
     for (final attempt in attempts) {
       if (attempt != winner) attempt.close();
     }

@@ -9,6 +9,7 @@ import '../notifications/alerts.dart';
 import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import 'connector.dart';
+import 'discovery.dart';
 import 'pairing_store.dart';
 
 const disconnectButton = 'fluorine.disconnect';
@@ -26,6 +27,7 @@ class FluorineTask extends TaskHandler {
   BrokerStatus _status = (state: BrokerState.notPaired, host: null);
   JsonMap? _theme;
   JsonMap? _sessions;
+  final _questions = <String, JsonMap>{};
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
@@ -50,6 +52,7 @@ class FluorineTask extends TaskHandler {
         pairingKey: decodeBase64(payload.key),
         onStatus: _publishStatus,
         onMessage: _forward,
+        discover: discoverBrokers,
       );
       unawaited(connector.run());
     } catch (error) {
@@ -67,6 +70,7 @@ class FluorineTask extends TaskHandler {
     if (status.state != BrokerState.connected) {
       _theme = null;
       _sessions = null;
+      _questions.clear();
     }
     _sendStatus();
     final notification = switch (status.state) {
@@ -93,12 +97,26 @@ class FluorineTask extends TaskHandler {
         _theme = message;
       case 'sessions':
         _sessions = message;
+        if (message['sessions'] case final List<Object?> sessions) {
+          final live = {
+            for (final session in sessions)
+              if (session case {'id': final String id}) id,
+          };
+          _questions.removeWhere(
+            (_, question) => !live.contains(question['sessionId']),
+          );
+        }
+      case 'question':
+        if (message['question'] case {'id': final String id}) {
+          _questions[id] = message;
+        }
       case 'notify':
         if (BrokerMessage.fromJson(message) case final NotifyMessage alert) {
           unawaited(showAlert(alert));
         }
       case 'question_closed':
         if (message['questionId'] case final String id) {
+          _questions.remove(id);
           unawaited(cancelAlert(id, question: true));
         }
     }
@@ -118,6 +136,7 @@ class FluorineTask extends TaskHandler {
       _sendStatus();
       if (_theme case final theme?) _sendMessage(theme);
       if (_sessions case final sessions?) _sendMessage(sessions);
+      _questions.values.forEach(_sendMessage);
       return;
     }
     if (data is! JsonMap) return;

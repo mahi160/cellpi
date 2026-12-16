@@ -11,6 +11,7 @@ import '../state/store.dart';
 import '../ui/session_journal.dart';
 import '../ui/theme.dart';
 import '../update/updater.dart';
+import '../widgets/question_dock.dart';
 import '../widgets/session_card.dart';
 import '../widgets/signal_mark.dart';
 import 'chat_screen.dart';
@@ -28,7 +29,6 @@ class SessionsScreen extends StatefulWidget {
 }
 
 class _SessionsScreenState extends State<SessionsScreen> {
-  SessionStatus? _filter;
   FluorineStore get store => widget.store;
   Release? _update;
   bool _downloading = false;
@@ -135,11 +135,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
           status.state == BrokerState.disconnected ||
           status.state == BrokerState.notPaired;
       final sessions = store.sessions;
-      final counts = <SessionStatus, int>{};
-      for (final session in sessions) {
-        counts.update(session.status, (count) => count + 1, ifAbsent: () => 1);
-      }
-      final visible = sessionJournal(sessions, filter: _filter);
+      final visible = sessionJournal(sessions);
+      final questions = store.questionsBySession;
+      final pending = <PendingQuestion>[
+        for (final entry in visible)
+          for (final session in entry.sessions)
+            for (final question in questions[session.id] ?? const <Question>[])
+              (session: session, question: question),
+      ];
       return Scaffold(
         appBar: AppBar(
           toolbarHeight: 62,
@@ -245,16 +248,19 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         ),
                       )
                     : ListView.builder(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 20),
-                        itemCount: visible.isEmpty ? 2 : visible.length + 1,
+                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 20),
+                        itemCount: visible.length + 1,
                         itemBuilder: (context, index) {
                           if (index == 0) {
-                            return _journalHeader(context, counts, palette);
-                          }
-                          if (visible.isEmpty) {
-                            return const Padding(
-                              padding: EdgeInsets.symmetric(vertical: 24),
-                              child: Text('No sessions with this status.'),
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+                              child: Text(
+                                sessions.length == 1
+                                    ? '1 session'
+                                    : '${sessions.length} sessions',
+                                style: Theme.of(context).textTheme.headlineMedium
+                                    ?.copyWith(fontWeight: FontWeight.w500),
+                              ),
                             );
                           }
                           final entry = visible[index - 1];
@@ -276,7 +282,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                           return ExpansionTile(
                             key: PageStorageKey(workspace),
                             initiallyExpanded: true,
-                            tilePadding: EdgeInsets.zero,
+                            tilePadding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                            ),
                             childrenPadding: const EdgeInsets.only(left: 12),
                             title: Text(
                               workspace,
@@ -295,12 +303,32 @@ class _SessionsScreenState extends State<SessionsScreen> {
                         },
                       ),
               ),
+              if (pending.isNotEmpty)
+                QuestionDock(
+                  pending: pending,
+                  enabled: online,
+                  highlight: themeColor(
+                    palette.warning,
+                    fallbackTheme.warning,
+                  ),
+                  answer: store.answer,
+                  open: (id) => _openChat(context, id),
+                ),
             ],
           ),
         ),
       );
     },
   );
+
+  void _openChat(BuildContext context, String sessionId) =>
+      unawaited(
+        Navigator.pushNamed<void>(
+          context,
+          ChatScreen.route,
+          arguments: sessionId,
+        ),
+      );
 
   Widget _sessionRow(
     BuildContext context,
@@ -310,63 +338,6 @@ class _SessionsScreenState extends State<SessionsScreen> {
     key: ValueKey(session.id),
     session: session,
     palette: palette,
-    onTap: () => Navigator.pushNamed<void>(
-      context,
-      ChatScreen.route,
-      arguments: session.id,
-    ),
+    onTap: () => _openChat(context, session.id),
   );
-
-  Widget _journalHeader(
-    BuildContext context,
-    Map<SessionStatus, int> counts,
-    FluorineTheme palette,
-  ) {
-    final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Sessions', style: theme.textTheme.headlineMedium),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 2,
-          children: [
-            ChoiceChip(
-              label: const Text('All'),
-              selected: _filter == null,
-              showCheckmark: false,
-              onSelected: (_) => setState(() => _filter = null),
-            ),
-            for (final status in [
-              SessionStatus.waiting,
-              SessionStatus.working,
-              SessionStatus.idle,
-              if (counts.containsKey(SessionStatus.error) ||
-                  _filter == SessionStatus.error)
-                SessionStatus.error,
-            ])
-              ChoiceChip(
-                label: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    SessionStatusChip(status: status, palette: palette),
-                    const SizedBox(width: 6),
-                    Text('${counts[status] ?? 0}'),
-                  ],
-                ),
-                selected: _filter == status,
-                showCheckmark: false,
-                onSelected: (selected) => setState(() {
-                  _filter = selected ? status : null;
-                }),
-              ),
-          ],
-        ),
-        const SizedBox(height: 16),
-        Text('Recent activity', style: theme.textTheme.titleSmall),
-        const Divider(),
-      ],
-    );
-  }
 }

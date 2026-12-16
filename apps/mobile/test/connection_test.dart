@@ -76,6 +76,47 @@ void main() {
     }
   });
 
+  test('connects through a discovered host when paired hosts fail', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final key = Uint8List(32);
+    server.listen((request) async {
+      final socket = await WebSocketTransformer.upgrade(request);
+      final frames = StreamIterator<Object?>(socket);
+      try {
+        socket.add(jsonEncode({'t': 'challenge', 'v': 1, 'c': challenge}));
+        if (!await frames.moveNext()) return;
+        final frame = frames.current;
+        if (frame is! String) return;
+        final helloKey = wire.deriveHelloKey(key, challenge);
+        final traffic = wire.deriveTrafficKeys(helloKey, frame);
+        socket.add(wire.seal(traffic.brokerToApp, 1, theme));
+        await frames.moveNext();
+      } finally {
+        await frames.cancel();
+        await socket.close();
+      }
+    });
+    final statuses = <BrokerStatus>[];
+    final received = Completer<JsonMap>();
+    final client = BrokerConnector(
+      hosts: ['invalid.invalid'],
+      port: server.port,
+      pairingKey: key,
+      onStatus: statuses.add,
+      onMessage: received.complete,
+      discover: () => Stream.value('127.0.0.1'),
+    );
+    final run = client.run();
+    try {
+      expect(await received.future.timeout(const Duration(seconds: 4)), theme);
+      expect(statuses.last, (state: BrokerState.connected, host: '127.0.0.1'));
+    } finally {
+      client.stop();
+      await run;
+      await server.close(force: true);
+    }
+  });
+
   test('closes the socket when a sealed broker sequence is skipped', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final key = Uint8List(32);
