@@ -96,6 +96,9 @@ export async function startAppServer({
         peers.add(peer);
         send({ t: "theme", theme: getTheme() });
         send({ t: "sessions", sessions: registry.list() });
+        for (const { sessionId, question } of registry.pendingQuestions()) {
+          send({ t: "question", sessionId, question });
+        }
         return;
       }
       const { opened, send } = peer;

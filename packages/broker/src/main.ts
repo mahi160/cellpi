@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { startAppServer } from "./app-server.ts";
 import { startExtServer } from "./ext-server.ts";
@@ -24,6 +25,13 @@ async function runBroker() {
   });
   theme.watchTheme((theme) => app.broadcast({ t: "theme", theme }));
   startNotifier({ registry, readIdle: macIdleMs, send: app.broadcast });
+  const bonjour = spawn(
+    "/usr/bin/dns-sd",
+    ["-R", "fluorine", "_fluorine._tcp", "local", String(port)],
+    { stdio: "ignore" },
+  );
+  bonjour.on("error", (error) => console.error(`Bonjour advertising failed: ${error.message}`));
+  process.on("exit", () => bonjour.kill());
   await startExtServer({
     registry,
     onPair: (id) => pairing.handlePair(id, () => app.closeAll(4001)),

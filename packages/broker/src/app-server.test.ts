@@ -229,6 +229,12 @@ test("routes commands and questions and keeps a connection alive after an invali
       expect(await client.receive()).toMatchObject({ t: "sessions" });
       expect(await client.receive()).toEqual({ t: "question", sessionId: "one", question });
     }
+    const late = await phone(url, key);
+    late.hello();
+    expect(await late.receive()).toMatchObject({ t: "theme" });
+    expect(await late.receive()).toMatchObject({ t: "sessions" });
+    expect(await late.receive()).toEqual({ t: "question", sessionId: "one", question });
+    late.socket.close();
 
     app.send({ t: "answer", sessionId: "one", questionId: "q", value: true });
     expect(await first.receive()).toEqual({ t: "answer", questionId: "q", value: true });

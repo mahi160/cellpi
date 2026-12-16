@@ -126,6 +126,12 @@ export class Registry extends EventEmitter<RegistryEvents> {
       .sort((a, b) => b.updatedAt - a.updatedAt);
   }
 
+  pendingQuestions(): { sessionId: string; question: Question }[] {
+    return [...this.#entries.values()].flatMap(({ summary, questions }) =>
+      [...questions.values()].map((question) => ({ sessionId: summary.id, question })),
+    );
+  }
+
   hasQuestion(sessionId: string, questionId: string): boolean {
     return this.#find(sessionId)?.[1].questions.has(questionId) ?? false;
   }
