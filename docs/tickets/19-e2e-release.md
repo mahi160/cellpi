@@ -25,7 +25,13 @@ A signed release APK on the phone, with v1 checked end to end.
 - [ ] An unrelated QR shows `Not a fluorine code`; scanning stays active.
 - [x] `/fluorine pair` → scan → connected over LAN (debug APK)
 - [ ] Wi-Fi off, Tailscale on → reconnects through Tailscale
-- [ ] Two tmux sessions with pi → two cards, correct labels; active sessions show working then idle, and a pending confirmation shows Needs you and sorts first
+- [ ] Two tmux sessions show the correct labels and Working → Idle transitions. A confirmation shows Needs you and appears in the dock. Rows stay newest first, not waiting first.
+- [ ] Select a dock question, trigger activity in another session, collapse and reopen. The same question and draft remain selected; only the intended session receives the answer.
+- [ ] With TalkBack and 200% text, verify session identity, question navigation, choices and actions are readable and announced. Check both the fallback and a low-contrast Pi theme.
+- [ ] With the keyboard open in portrait and landscape, reach the last questionnaire option, custom input, Back, Submit, slash suggestions, Send and Stop without overflow.
+- [ ] Move the Mac and phone to another LAN with no paired host reachable and Tailscale off. Confirm Bonjour reconnects to the same Mac without re-pairing.
+- [ ] Immediately after first pairing, tap an alert for the second of two pending questions twice. Verify the target and one chat route. Close a question offline and check its alert disappears after reconnect.
+- [ ] Interrupt a prompt send; verify the delivery state, recoverable text and no automatic duplicate. Fail a history load, retry and receive live items.
 - [ ] Multiple Pi windows in one tmux session share a workspace heading; tapping a Workmux row opens that window’s own chat.
 - [ ] Opening chat loads history, and streaming text grows in place without duplicates
 - [ ] Prompt from the phone while idle → run starts; steer while working → arrives
@@ -39,6 +45,8 @@ A signed release APK on the phone, with v1 checked end to end.
 - [ ] `theme` on the Mac → app colours change
 - [ ] Re-pair → the old pairing is rejected, the new one connects
 - [ ] Screen off for 30 min → still connected; battery use acceptable (Android battery settings). This also covers ticket 13's 10-minute foreground-service check.
+
+- [ ] Repeat the screen-off check with the Mac unavailable. Record duration, battery change, device and Android version for both runs. Check recovery when the Mac returns.
 
 ## Done when
 

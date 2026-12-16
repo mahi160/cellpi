@@ -34,6 +34,8 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | Extension socket | `~/.local/state/fluorine/broker.sock` (dir mode `0700`) |
 | Pairing file | `~/.config/fluorine/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
 | LaunchAgent label | `dev.fluorine.broker` |
+| Bonjour service | `fluorine._fluorine._tcp.local.`, port `47821` |
+| Discovery window | 5 s per connection attempt |
 | History sent on open | last 50 chat items |
 | Mac "active" threshold | HID idle time < 120 000 ms |
 | Min run length to notify | 3 000 ms (same as pi-notify) |
@@ -160,7 +162,7 @@ WebSocket at `ws://<host>:47821/`. Text frames only.
 3. Both peers derive the hello key as `HMAC-SHA256(pairingKey, utf8("fluorine-v1/hello\0") ‖ utf8(c))`, using the base64 challenge string as received. The app sends `hello` `{ t: "hello", c: <the challenge>, client: "fluorine-android/<version>" }` with this key and a fresh secretbox nonce.
 4. Both peers derive the traffic keys as `HMAC-SHA256(helloKey, utf8(label) ‖ helloNonce)`, with `helloNonce` the first 24 decoded bytes of the hello frame. Use label `"fluorine-v1/app-to-broker\0"` for subsequent app frames and `"fluorine-v1/broker-to-app\0"` for all sealed broker frames. In all labels, `\0` is one NUL byte. The fresh nonce binds broker replies to this app's hello even if the plaintext challenge was replayed.
 5. The broker closes with code `4001` when a frame does not open, `hello.c` does not match, `hello` is missing after 10 s, or `seq` is not exactly the previous `seq + 1`. Each direction starts at `seq: 1` per connection. Connection-specific keys prevent replay across connections, and the sequence check prevents replay within a connection.
-6. After `hello`, the broker sends `theme` then `sessions`.
+6. After `hello`, the broker sends `theme`, then `sessions`, then one `question` per pending question, so the app knows every open question without opening each session.
 
 Opening a frame authenticates it and checks the envelope has an integer `seq` and a `msg` field. The message remains untrusted until validated. The broker checks the sequence before validating the app message. Invalid messages are dropped with an `error` reply; the connection stays open.
 
@@ -207,7 +209,9 @@ The app shows a notification for each `notify`. Answerable `confirm` questions g
 2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…] }`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when the CLI is missing), every non-internal IPv4 from `os.networkInterfaces()` (this includes the Tailscale `100.x` address), `<scutil --get LocalHostName>.local`;
 3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR in pi.
 
-The app scans the QR, stores the payload in `flutter_secure_storage`, and from then on races a connection to every host at once. The first to finish the handshake wins and the others close. Reconnect backoff: 1 s, 2 s, 5 s, then every 10 s.
+While running, the broker advertises itself over Bonjour by keeping `/usr/bin/dns-sd -R fluorine _fluorine._tcp local 47821` alive, so the Mac stays findable after it joins a new network and gets a new IP.
+
+The app scans the QR, stores the payload in `flutter_secure_storage`, and from then on races a connection to every host at once. Each attempt also browses `_fluorine._tcp` (Android NSD, `nsd` package) for the discovery window and adds every resolved IPv4 address to the race. The first to finish the handshake wins and the others close; a Mac with another key fails the handshake. Reconnect backoff: 1 s, 2 s, 5 s, then every 10 s.
 
 ## Theme
 
@@ -224,9 +228,10 @@ The app builds a Material 3 dark `ColorScheme` from it: `surface` = bg, `surface
 
 ## App screens
 
-1. **Sessions** — the Signal layout: a compact status strip filters a timestamped session journal. Each row shows the project, tmux label (or "No tmux"), state, latest line, model, and relative time. Sessions that need an answer sort first and get a softly rounded warning surface; other rows stay flat. Tap a row to open the full chat and answer pending questions there. The header shows the routing mark, connection state, and connected host.
-   When multiple connected Pi sessions share a tmux session, show them under one expandable workspace heading. Use the session name from the existing `#S:#I #W` label; don’t infer relationships from window prefixes or worktree paths. A workspace with a session that needs an answer sorts first; sort its rows and other workspaces by the existing waiting-first, newest-first order. Status filters still apply to individual sessions. Unshared or unlabeled sessions stay as individual rows. A Workmux window appears only if it has a registered Pi session.
-2. **Chat** — Gemini-style thread: user bubbles right, assistant markdown left (`flutter_markdown_plus`), tool items as one-line chips, notices small and muted. Pending questions render as an inline card with buttons, a text field (input), or a stepped form (questionnaire). Pill composer at the bottom: a text field, a steer/follow-up toggle shown only while the session is `working`, a send button, and a stop button while `working`.
+1. **Sessions** — the Dock layout (`docs/prototypes/redesign/dock.html`). The header shows the routing mark, connection state, and connected host, then the session count. The list is quiet and newest first (`updatedAt` desc), with no status filter. Each row shows the project, tmux label (or "No tmux"), relative time, and the state word followed by the latest line. Tap a row to open the full chat.
+   When any session has a pending question, a dock pinned to the bottom holds them one at a time, ordered as the list, with previous/next when there are several. It shows the session's tmux label (or project), the question, and its answer controls; answering sends the same `answer` as the chat. Tapping the session name opens the chat, which is the only way to reach view-only questions.
+   When multiple connected Pi sessions share a tmux session, show them under one expandable workspace heading. Use the session name from the existing `#S:#I #W` label; don’t infer relationships from window prefixes or worktree paths. Workspaces and their rows follow the same newest-first order, a workspace placed by its newest session. Unshared or unlabeled sessions stay as individual rows. A Workmux window appears only if it has a registered Pi session.
+2. **Chat** — Gemini-style thread: user bubbles right, assistant markdown left (`flutter_markdown_plus`), tool items as one-line chips, notices small and muted. A pending question replaces the composer with a bottom sheet holding its buttons, text field (input), or stepped form (questionnaire). "Write to pi instead" swaps the sheet for the composer, and "Back to the question" swaps it back. Pill composer at the bottom: a text field, a steer/follow-up toggle shown only while the session is `working`, a send button, and a stop button while `working`.
 
 Typing `/` at the start of the chat composer shows the current session's commands, filtered by name as you type, with descriptions when available. Selecting a suggestion fills the command without sending it. Add arguments as text and press Send to run it. While working or waiting for a dialog visible to Fluorine, a matching command cannot be sent and the composer shows why; normal prompts keep their existing behavior.
 
@@ -234,7 +239,7 @@ Plus a **Pair** screen that shows the `/fluorine pair` command above a camera pr
 
 ## App updates
 
-Releases are published on GitHub (`mahi160/fluorine`, public) as tag `vX.Y.Z` with one asset named `fluorine.apk`, signed with the upload keystore. `scripts/release.sh X.Y.Z` builds it with `--build-name X.Y.Z --build-number X*10000+Y*100+Z` and runs `gh release create`.
+Releases are published on GitHub (`mahi160/fluorine`, public) as tag `vX.Y.Z` with one asset named `fluorine.apk`, signed with the upload keystore. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/fluorine/releases/latest` once. When `tag_name` without the `v` is a newer `X.Y.Z` than the installed version name and the release has `fluorine.apk`, a card offers the update. The menu has "Check for updates". Updating downloads the APK into the app cache and opens Android's package installer. The first time, Android asks to allow installs from Fluorine. Android always asks for confirmation; there are no silent installs. Android rejects an APK signed with a different key, so a debug or profile build must be replaced by a release build once (uninstalling clears pairing).
 

@@ -14,7 +14,7 @@ The phone notices a newer GitHub release and installs it in a couple of taps.
 
 ## Done when
 
-- [ ] `scripts/release.sh X.Y.Z` builds a signed release APK and publishes it as `vX.Y.Z` with the asset `fluorine.apk`.
+- [ ] `scripts/release.sh X.Y.Z` pushes tag `vX.Y.Z`, and the `Release` workflow builds a signed release APK and publishes it with the asset `fluorine.apk`.
 - [x] On launch, the Sessions screen offers a newer release. The menu can check manually and reports when the app is up to date or the check fails.
 - [x] Updating downloads the APK with visible progress and opens Android's installer, asking for the install permission first when needed.
 - [x] Version comparison and release parsing have unit tests.
@@ -22,4 +22,4 @@ The phone notices a newer GitHub release and installs it in a couple of taps.
 
 ## Notes
 
-- Blocked: publishing needs the upload keystore and `apps/mobile/android/key.properties`, the same blocker as ticket 19. `scripts/release.sh` has not been run, so the download and installer flow is unverified on the device.
+- Blocked: publishing needs the upload keystore in the four repository secrets named in `docs/design.md` (App updates). No release has been published, so the download and installer flow is unverified on the device.

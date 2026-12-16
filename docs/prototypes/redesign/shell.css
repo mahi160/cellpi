@@ -1,0 +1,55 @@
+/* Presentation shell: theme tokens, phone frames, theme switcher. Each demo styles its own screens. */
+* { box-sizing: border-box; }
+:root {
+  color-scheme: dark;
+  --bg: #16161d; --surface: #1f1f28; --text: #dcd7ba; --muted: #727169;
+  --accent: #7e9cd8; --success: #98bb6c; --warning: #e6c384; --error: #e46876;
+  --line: color-mix(in oklab, var(--text) 12%, transparent);
+  --raise: color-mix(in oklab, var(--surface) 70%, var(--text) 6%);
+  --sans: Roboto, "Google Sans Text", system-ui, sans-serif;
+  --mono: "JetBrains Mono", "Roboto Mono", ui-monospace, monospace;
+}
+:root[data-theme="gruvbox"] { --bg: #282828; --surface: #3c3836; --text: #d4be98; --muted: #928374; --accent: #d8a657; --success: #a9b665; --warning: #e78a4e; --error: #ea6962; }
+:root[data-theme="everforest"] { --bg: #272e33; --surface: #2e383c; --text: #d3c6aa; --muted: #859289; --accent: #a7c080; --success: #a7c080; --warning: #e69875; --error: #e67e80; }
+
+body { margin: 0; font: 15px/1.45 var(--sans); color: var(--text); background: color-mix(in oklab, var(--bg) 82%, #000); }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+p, h1, h2, h3, ol, ul { margin: 0; padding: 0; }
+li { list-style: none; }
+code, .mono { font-family: var(--mono); font-size: .88em; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+
+.stage { max-width: 70rem; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+.stage-head { display: flex; flex-wrap: wrap; gap: 1rem 2rem; align-items: end; justify-content: space-between; margin-bottom: 2rem; }
+.stage-head h1 { font-size: 1.75rem; font-weight: 600; letter-spacing: -.01em; }
+.stage-head p { color: var(--muted); max-width: 46ch; margin-top: .35rem; }
+.stage-head nav { display: flex; gap: 1rem; font-size: .9rem; }
+.stage-head nav a { color: var(--muted); }
+.stage-head nav a[aria-current] { color: var(--text); }
+.themes { display: flex; gap: .25rem; padding: .25rem; border-radius: 999px; background: var(--surface); }
+.themes button { border: 0; background: none; padding: .35rem .8rem; border-radius: 999px; color: var(--muted); font-size: .85rem; }
+.themes button[aria-pressed="true"] { background: var(--bg); color: var(--text); }
+
+.phones { display: flex; flex-wrap: wrap; gap: 2.5rem; justify-content: center; }
+.phone-wrap { display: grid; gap: .75rem; justify-items: center; }
+.phone-wrap > p { color: var(--muted); font-size: .85rem; }
+.phone {
+  position: relative; width: 384px; height: 820px; max-width: calc(100vw - 2rem);
+  border-radius: 38px; border: 10px solid #050507; background: var(--bg);
+  overflow: hidden; display: flex; flex-direction: column;
+  box-shadow: 0 30px 60px -20px rgb(0 0 0 / .6);
+}
+.sysbar { flex: none; height: 30px; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font-size: 13px; color: var(--text); }
+.sysbar span:last-child { letter-spacing: .1em; font-size: 11px; color: var(--muted); }
+.gesture { flex: none; height: 18px; display: grid; place-items: center; }
+.gesture::after { content: ""; width: 108px; height: 4px; border-radius: 4px; background: color-mix(in oklab, var(--text) 55%, transparent); }
+.screen { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.scroll { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+
+.mark { width: 24px; height: 24px; color: var(--accent); flex: none; }
+.mark svg { width: 100%; height: 100%; display: block; }
+.toast { position: absolute; left: 50%; bottom: 96px; translate: -50% 0; background: var(--text); color: var(--bg); padding: .5rem .9rem; border-radius: 10px; font-size: 13px; opacity: 0; pointer-events: none; transition: opacity .2s; white-space: nowrap; }
+.toast.show { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

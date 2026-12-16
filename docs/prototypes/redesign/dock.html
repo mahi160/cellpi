@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluorine redesign: Dock</title>
+<link rel="stylesheet" href="shell.css">
+<script src="shell.js" defer></script>
+<style>
+  .d-head { display: flex; align-items: center; gap: 10px; padding: 8px 20px 4px; }
+  .d-head .host { margin-left: auto; font-size: 13px; color: var(--muted); }
+  .d-title { padding: 10px 20px 8px; font-size: 28px; font-weight: 500; letter-spacing: -.01em; }
+  .rows { padding: 0 8px 12px; }
+  .row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; width: 100%; padding: 12px 12px; border-radius: 14px; cursor: pointer; }
+  .row:hover { background: var(--surface); }
+  .row:focus-visible { outline: 2px solid var(--accent); }
+  .row b { font-size: 17px; font-weight: 500; }
+  .row b small { font: 13px var(--mono); color: var(--muted); margin-left: 6px; }
+  .row time { color: var(--muted); font-size: 13px; text-align: right; }
+  .row .last { grid-column: 1 / -1; color: var(--muted); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .row .last em { font-style: normal; font-weight: 600; }
+  .waiting em { color: var(--warning); } .working em { color: var(--accent); } .error em { color: var(--error); } .idle em { color: var(--text); font-weight: 400; }
+
+  /* the dock: the one loud thing on the screen */
+  .dock { flex: none; background: var(--surface); border-radius: 28px 28px 0 0; padding: 10px 16px 14px; box-shadow: 0 -12px 30px -12px rgb(0 0 0 / .5); }
+  .grab { width: 36px; height: 4px; border-radius: 4px; background: color-mix(in oklab, var(--text) 25%, transparent); margin: 0 auto 12px; }
+  .dock-top { display: flex; align-items: center; justify-content: space-between; font-size: 14px; color: var(--muted); }
+  .dock-top b { color: var(--warning); font-weight: 600; }
+  .pager { display: flex; gap: 4px; }
+  .pager button { border: 0; background: var(--bg); width: 36px; height: 36px; border-radius: 50%; font-size: 18px; }
+  .q { margin-top: 10px; }
+  .q[hidden] { display: none; }
+  .q .from { font: 13px var(--mono); color: var(--muted); }
+  .q h3 { font-size: 22px; font-weight: 500; line-height: 1.25; margin: 4px 0 6px; }
+  .q p { color: color-mix(in oklab, var(--text) 78%, var(--muted)); font-size: 15px; }
+  .big { display: grid; gap: 8px; margin-top: 16px; }
+  .big button { height: 54px; border-radius: 27px; border: 0; background: var(--bg); font-size: 16px; font-weight: 500; text-align: left; padding: 0 22px; }
+  .big button.yes { background: var(--warning); color: var(--bg); font-weight: 600; text-align: center; }
+  .big .pair { display: grid; grid-template-columns: 2fr 1fr; gap: 8px; }
+  .big .pair button:last-child { text-align: center; }
+  .answered { opacity: .5; }
+
+  /* chat */
+  .c-head { display: flex; align-items: center; gap: 8px; padding: 4px 12px 10px; }
+  .back { border: 0; background: none; width: 40px; height: 40px; border-radius: 50%; font-size: 22px; }
+  .c-head b { font-size: 18px; font-weight: 500; display: block; }
+  .c-head span { font: 13px var(--mono); color: var(--muted); }
+  .thread { display: flex; flex-direction: column; gap: 14px; padding: 8px 16px 20px; }
+  .you { align-self: flex-end; max-width: 80%; background: color-mix(in oklab, var(--accent) 22%, var(--surface)); padding: 11px 16px; border-radius: 22px; font-size: 16px; }
+  .pi { font-size: 17px; line-height: 1.55; }
+  .tools { display: flex; flex-wrap: wrap; gap: 6px; }
+  .tool { font: 12.5px var(--mono); color: var(--muted); background: var(--surface); padding: 5px 10px; border-radius: 999px; }
+  .tool::before { content: "✓ "; color: var(--success); }
+  .sheet { flex: none; background: var(--surface); border-radius: 28px 28px 0 0; padding: 10px 16px 12px; box-shadow: 0 -12px 30px -12px rgb(0 0 0 / .5); }
+  .opts { display: grid; gap: 8px; margin-top: 14px; }
+  .opts button { display: flex; justify-content: space-between; align-items: center; min-height: 54px; border-radius: 27px; border: 0; background: var(--bg); padding: 0 22px; font-size: 16px; text-align: left; }
+  .opts button code { color: var(--warning); font-size: 15px; }
+  .opts button span { color: var(--muted); font-size: 13px; }
+  .alt { display: block; margin: 12px auto 0; border: 0; background: none; color: var(--accent); font-size: 15px; padding: 8px 12px; }
+  .composer { display: flex; gap: 8px; margin-top: 4px; }
+  .composer input { flex: 1; height: 52px; border-radius: 26px; border: 0; background: var(--bg); padding: 0 20px; font-size: 16px; }
+  .composer input::placeholder { color: var(--muted); }
+  .composer button { width: 52px; height: 52px; border-radius: 50%; border: 0; background: var(--accent); color: var(--bg); font-size: 20px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main class="stage">
+  <header class="stage-head">
+    <div>
+      <h1>Dock</h1>
+      <p>Every open question waits in one sheet at thumb height. You answer from the list without opening anything, and the list above stays quiet.</p>
+    </div>
+    <div>
+      <nav aria-label="Demos"><a href="panes.html">Panes</a><a href="dock.html" aria-current="page">Dock</a><a href="lanes.html">Lanes</a><a href="headline.html">Headline</a></nav>
+      <div class="themes" role="group" aria-label="Pi theme" style="margin-top:.75rem"><button data-set-theme="kanagawa">Kanagawa</button><button data-set-theme="gruvbox">Gruvbox</button><button data-set-theme="everforest">Everforest</button></div>
+    </div>
+  </header>
+
+  <div class="phones">
+    <section class="phone-wrap" aria-label="Sessions screen">
+      <div class="phone">
+        <div class="sysbar"><span>14:32</span><span>5G ▮▮▮</span></div>
+        <div class="screen">
+          <header class="d-head">
+            <span class="mark"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 7h8c4 0 4 7 8 7h2M5 14h18M5 21h8c4 0 4-7 8-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="14" r="3" fill="currentColor"/></svg></span>
+            <span class="host">Connected to mahi-mbp.local</span>
+          </header>
+          <h1 class="d-title">6 sessions</h1>
+          <div class="scroll">
+            <div class="rows">
+              <button class="row working" data-toast="Opens fluorine:3 broker"><b>fluorine<small>3 broker</small></b><time>1 min</time><span class="last"><em>Working</em> vp test packages/broker</span></button>
+              <button class="row working" data-toast="Opens api:1 server"><b>ruby-api<small>1 server</small></b><time>2 min</time><span class="last"><em>Working</em> reading reconnect_spec.rb</span></button>
+              <button class="row waiting" data-toast="Opens fluorine:2 mobile"><b>fluorine<small>2 mobile</small></b><time>now</time><span class="last"><em>Needs you</em> apply edit to composer.dart?</span></button>
+              <button class="row waiting" data-toast="Opens dots:1 pi-ask"><b>setthemacup<small>1 pi-ask</small></b><time>4 min</time><span class="last"><em>Needs you</em> which key opens the dialog?</span></button>
+              <button class="row error" data-toast="Opens hub"><b>hub<small>no tmux</small></b><time>12 min</time><span class="last"><em>Error</em> provider rate limit, run stopped</span></button>
+              <button class="row idle" data-toast="Opens notes"><b>notes<small>1 main</small></b><time>41 min</time><span class="last"><em>Idle</em> summarised 14 notes into handbook.md</span></button>
+            </div>
+          </div>
+          <section class="dock" aria-label="Questions waiting for you">
+            <div class="grab"></div>
+            <div class="dock-top"><span><b>2 need you</b> <span id="qpos">1 of 2</span></span>
+              <span class="pager"><button aria-label="Previous question" data-step="-1">‹</button><button aria-label="Next question" data-step="1">›</button></span></div>
+            <div class="q" data-question>
+              <span class="from">fluorine:2 mobile, now</span>
+              <h3>Apply edit to composer.dart?</h3>
+              <p>Swaps the fixed bottom padding for a SafeArea. 4 lines.</p>
+              <div class="big"><div class="pair"><button class="yes" data-answer="Yes">Yes, apply</button><button data-answer="No">No</button></div></div>
+            </div>
+            <div class="q" data-question hidden>
+              <span class="from">dots:1 pi-ask, 4 min ago</span>
+              <h3>Which key should open the question dialog?</h3>
+              <div class="big"><button data-answer="ctrl+q">ctrl+q</button><button data-answer="alt+a">alt+a</button></div>
+            </div>
+          </section>
+        </div>
+        <div class="gesture"></div>
+      </div>
+      <p>Sessions</p>
+    </section>
+
+    <section class="phone-wrap" aria-label="Chat screen">
+      <div class="phone">
+        <div class="sysbar"><span>14:32</span><span>5G ▮▮▮</span></div>
+        <div class="screen">
+          <header class="c-head">
+            <button class="back" aria-label="Back to sessions" data-toast="Back to sessions">‹</button>
+            <div><b>setthemacup</b><span>dots:1 pi-ask</span></div>
+          </header>
+          <div class="scroll">
+            <div class="thread">
+              <div class="you">Add a shortcut that opens the pending question dialog.</div>
+              <div class="tools"><span class="tool">grep registerShortcut</span><span class="tool">read keybindings.json</span><span class="tool">read src/index.ts</span></div>
+              <div class="pi">Two keys are free in pi’s default map. <code>ctrl+q</code> is easiest to reach but some terminals bind it to flow control. <code>alt+a</code> is safe everywhere but needs Option set as Meta in Ghostty.</div>
+            </div>
+          </div>
+          <section class="sheet" id="sheet" data-question aria-label="Pi is asking">
+            <div class="grab"></div>
+            <div class="q">
+              <span class="from">pi is asking</span>
+              <h3>Which key should open the question dialog?</h3>
+            </div>
+            <div class="opts">
+              <button data-answer="ctrl+q"><code>ctrl+q</code><span>closest to hand</span></button>
+              <button data-answer="alt+a"><code>alt+a</code><span>works in every terminal</span></button>
+              <button data-answer="Keep current">Keep the current key<span>ctrl+shift+a</span></button>
+            </div>
+            <button class="alt" id="type-instead">Type a different answer</button>
+          </section>
+          <section class="sheet" id="compose" hidden>
+            <form class="composer"><input aria-label="Answer pi" placeholder="Type your answer"><button aria-label="Send">↑</button></form>
+            <button class="alt" id="back-to-options">Back to the options</button>
+          </section>
+        </div>
+        <div class="gesture"></div>
+      </div>
+      <p>Chat, with pi asking</p>
+    </section>
+  </div>
+</main>
+<script>
+  const qs = [...document.querySelectorAll('.dock .q')];
+  let at = 0;
+  document.querySelectorAll('[data-step]').forEach((b) => b.addEventListener('click', () => {
+    at = (at + Number(b.dataset.step) + qs.length) % qs.length;
+    qs.forEach((q, i) => (q.hidden = i !== at));
+    document.getElementById('qpos').textContent = `${at + 1} of ${qs.length}`;
+  }));
+  const sheet = document.getElementById('sheet'), compose = document.getElementById('compose');
+  document.getElementById('type-instead').addEventListener('click', () => { sheet.hidden = true; compose.hidden = false; compose.querySelector('input').focus(); });
+  document.getElementById('back-to-options').addEventListener('click', () => { sheet.hidden = false; compose.hidden = true; });
+</script>
+</body>
+</html>
