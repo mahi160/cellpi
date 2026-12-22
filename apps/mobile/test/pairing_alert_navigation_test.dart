@@ -149,6 +149,98 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('alerts reuse the visible chat and open other sessions', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    await tester.pumpWidget(
+      MainApp(
+        startAlerts: ({required onResponse}) async {
+          tapAlert = onResponse;
+          return null;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    void receive(Map<String, Object?> data) {
+      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+        callback(data);
+      }
+    }
+
+    NotificationResponse tap(String sessionId, [String? questionId]) =>
+        NotificationResponse(
+          notificationResponseType:
+              NotificationResponseType.selectedNotification,
+          payload: AlertTarget(sessionId, questionId).encode(),
+        );
+    final chats = find.byType(ChatScreen, skipOffstage: false);
+    String visibleSession() =>
+        tester.widget<ChatScreen>(find.byType(ChatScreen)).sessionId;
+
+    receive({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+    receive({
+      'type': 'broker',
+      'message': {
+        't': 'sessions',
+        'sessions': [
+          {
+            'id': 'session',
+            'pid': 1,
+            'cwd': '/project',
+            'project': 'project',
+            'tmux': null,
+            'model': null,
+            'status': 'idle',
+            'lastLine': '',
+            'updatedAt': 0,
+          },
+        ],
+      },
+    });
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('project'));
+    await tester.pumpAndSettle();
+    for (final id in ['first', 'second']) {
+      receive({
+        'type': 'broker',
+        'message': {
+          't': 'question',
+          'sessionId': 'session',
+          'question': {
+            'id': id,
+            'kind': 'confirm',
+            'title': 'Question $id',
+            'answerable': true,
+          },
+        },
+      });
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Question first'), findsOneWidget);
+
+    // Two taps before a frame, as with rapid taps.
+    tapAlert(tap('session', 'second'));
+    tapAlert(tap('session', 'second'));
+    await tester.pumpAndSettle();
+    expect(chats, findsOneWidget);
+    expect(find.text('Question second'), findsOneWidget);
+
+    tapAlert(tap('other'));
+    await tester.pumpAndSettle();
+    expect(chats, findsNWidgets(2));
+    expect(visibleSession(), 'other');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(visibleSession(), 'session');
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(chats, findsNothing);
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('launch alert waits for existing pairing to initialize', (
     tester,
   ) async {

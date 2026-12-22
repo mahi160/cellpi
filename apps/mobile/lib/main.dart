@@ -36,6 +36,7 @@ class _MainAppState extends State<MainApp> {
   late final _store = FluorineStore();
   late final _startup = _bootstrap();
   final _navigator = GlobalKey<NavigatorState>();
+  final _alerts = ValueNotifier<AlertTarget?>(null);
   FluorineTheme? _cachedTheme;
 
   @override
@@ -67,16 +68,39 @@ class _MainAppState extends State<MainApp> {
     }
     if (!mounted || !_store.isPaired) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _store.isPaired) {
+      final navigator = _navigator.currentState;
+      if (!mounted || !_store.isPaired || navigator == null) return;
+      if (_visibleChat(navigator) == target.sessionId) {
+        _alerts.value = target;
+      } else {
         unawaited(
-          _navigator.currentState?.pushNamed<void>(
-            ChatScreen.route,
-            arguments: target,
-          ),
+          navigator.pushNamed<void>(ChatScreen.route, arguments: target),
         );
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  String? _visibleChat(NavigatorState navigator) {
+    RouteSettings? top;
+    // A predicate that is true at once reads the top route without popping it.
+    navigator.popUntil((route) {
+      top = route.settings;
+      return true;
+    });
+    return switch (top) {
+      RouteSettings(
+        name: ChatScreen.route,
+        arguments: AlertTarget(:final sessionId),
+      ) =>
+        sessionId,
+      RouteSettings(
+        name: ChatScreen.route,
+        arguments: final String sessionId,
+      ) =>
+        sessionId,
+      _ => null,
+    };
   }
 
   void _persistTheme() {
@@ -98,6 +122,7 @@ class _MainAppState extends State<MainApp> {
   void dispose() {
     _store.themeChanges.removeListener(_persistTheme);
     _store.dispose();
+    _alerts.dispose();
     super.dispose();
   }
 
@@ -139,10 +164,12 @@ class _MainAppState extends State<MainApp> {
                   sessionId: sessionId,
                   questionId: questionId,
                   store: _store,
+                  alerts: _alerts,
                 ),
                 final String sessionId => ChatScreen(
                   sessionId: sessionId,
                   store: _store,
+                  alerts: _alerts,
                 ),
                 _ => SessionsScreen(store: _store),
               },

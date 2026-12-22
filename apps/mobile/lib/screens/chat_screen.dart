@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:collection';
 
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../connection/connector.dart';
@@ -21,11 +22,14 @@ class ChatScreen extends StatefulWidget {
     required this.sessionId,
     required this.store,
     this.questionId,
+    this.alerts,
   });
   static const route = '/chat';
   final String sessionId;
   /// The question a notification named, selected once it is known.
   final String? questionId;
+  /// Notification taps that reuse an open chat.
+  final ValueListenable<AlertTarget?>? alerts;
   final FluorineStore store;
 
   @override
@@ -45,11 +49,27 @@ class _ChatScreenState extends State<ChatScreen> {
   void initState() {
     super.initState();
     widget.store.addListener(_updated);
+    widget.alerts?.addListener(_alerted);
     widget.store.open(widget.sessionId, refresh: true);
     // After open: a cached history must not count as proof the target closed.
     _syncQuestions();
     _scrollAfterLayout();
     unawaited(cancelAlert(widget.sessionId));
+  }
+
+  void _alerted() {
+    final target = widget.alerts?.value;
+    // A buried chat for the same session must not take the tap.
+    if (target?.sessionId != widget.sessionId ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (target?.questionId case final questionId?) {
+      _targetQuestionId = questionId;
+      _targetClosed = false;
+      _deferredQuestionId = null;
+      _updated();
+    }
   }
 
   void _updated() {
@@ -299,6 +319,7 @@ class _ChatScreenState extends State<ChatScreen> {
   @override
   void dispose() {
     widget.store.removeListener(_updated);
+    widget.alerts?.removeListener(_alerted);
     _scroll.dispose();
     _draft.dispose();
     super.dispose();

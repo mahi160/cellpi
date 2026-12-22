@@ -1,6 +1,6 @@
 # 37 — Avoid duplicate chat routes on notification taps
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** 35
@@ -20,6 +20,6 @@ Do not change normal back navigation or background quick actions. If the contrac
 
 ## Done when
 
-- [ ] Reuse the active route for the same session, including rapid taps. A different session opens the correct chat. Preserve targeted-question behavior when present.
-- [ ] Widget test: open a chat manually, tap its alert twice, press Back once and reach Sessions. Cover a different-session tap.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Reuse the active route for the same session, including rapid taps. A different session opens the correct chat. Preserve targeted-question behavior when present.
+- [x] Widget test: open a chat manually, tap its alert twice, press Back once and reach Sessions. Cover a different-session tap.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
