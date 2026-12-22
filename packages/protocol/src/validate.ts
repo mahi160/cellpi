@@ -12,7 +12,7 @@ const answerValue = v.union([
 
 const appMessage = v.variant("t", [
   v.object({ t: v.literal("hello"), c: v.string(), client: v.pipe(v.string(), v.maxLength(64)) }),
-  v.object({ t: v.literal("open"), sessionId: id }),
+  v.object({ t: v.literal("open"), sessionId: id, requestId: v.optional(id) }),
   v.object({
     t: v.literal("prompt"),
     sessionId: id,

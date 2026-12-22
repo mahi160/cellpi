@@ -83,7 +83,7 @@ export type BrokerToExt =
 
 export type AppToBroker =
   | { t: "hello"; c: string; client: string }
-  | { t: "open"; sessionId: string }
+  | { t: "open"; sessionId: string; requestId?: string }
   | { t: "prompt"; sessionId: string; text: string; deliverAs?: "steer" | "followUp" }
   | { t: "abort"; sessionId: string }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };
@@ -94,10 +94,12 @@ export type BrokerToApp =
   | {
       t: "history";
       sessionId: string;
+      requestId?: string;
       items: ChatItem[];
       questions: Question[];
       commands: SlashCommand[];
     }
+  | { t: "history_error"; sessionId: string; requestId: string }
   | { t: "item"; sessionId: string; item: ChatItem }
   | { t: "question"; sessionId: string; question: Question }
   | { t: "question_closed"; sessionId: string; questionId: string }
