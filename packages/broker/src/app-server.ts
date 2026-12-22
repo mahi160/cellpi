@@ -18,6 +18,7 @@ import type { Registry } from "./registry.ts";
 type Peer = {
   incomingKey: Uint8Array;
   opened: Set<string>;
+  pending: Map<string, object>;
   send: (message: BrokerToApp) => void;
 };
 
@@ -92,7 +93,7 @@ export async function startAppServer({
             socket.send(seal(keys.brokerToApp, { seq: ++lastOut, msg }));
           }
         };
-        peer = { incomingKey: keys.appToBroker, opened: new Set(), send };
+        peer = { incomingKey: keys.appToBroker, opened: new Set(), pending: new Map(), send };
         peers.add(peer);
         send({ t: "theme", theme: getTheme() });
         send({ t: "sessions", sessions: registry.list() });
@@ -101,7 +102,7 @@ export async function startAppServer({
         }
         return;
       }
-      const { opened, send } = peer;
+      const { opened, pending, send } = peer;
       const error = (message: string) => send({ t: "error", message });
       if (!message || message.t === "hello") {
         error("Invalid message");
@@ -110,13 +111,31 @@ export async function startAppServer({
 
       switch (message.t) {
         case "open": {
-          const { sessionId } = message;
+          const { sessionId, requestId } = message;
+          const attempt = {};
+          pending.set(sessionId, attempt);
+          opened.delete(sessionId);
+          function takeAttempt() {
+            if (pending.get(sessionId) !== attempt) return false;
+            pending.delete(sessionId);
+            return true;
+          }
           void registry
             .requestHistory(sessionId, (snapshot) => {
-              send({ t: "history", sessionId, ...snapshot });
+              if (!takeAttempt()) return;
+              send({
+                t: "history",
+                sessionId,
+                ...(requestId === undefined ? {} : { requestId }),
+                ...snapshot,
+              });
               opened.add(sessionId);
             })
-            .catch(() => error("Could not open session"));
+            .catch(() => {
+              if (!takeAttempt()) return;
+              if (requestId === undefined) error("Could not open session");
+              else send({ t: "history_error", sessionId, requestId });
+            });
           break;
         }
         case "prompt":
@@ -153,7 +172,15 @@ export async function startAppServer({
   function broadcast(message: BrokerToApp) {
     for (const peer of peers) peer.send(message);
   }
-  const sessions = () => broadcast({ t: "sessions", sessions: registry.list() });
+  const sessions = () => {
+    const snapshot = registry.list();
+    const live = new Set(snapshot.map(({ id }) => id));
+    for (const peer of peers) {
+      for (const id of peer.opened) if (!live.has(id)) peer.opened.delete(id);
+      for (const id of peer.pending.keys()) if (!live.has(id)) peer.pending.delete(id);
+      peer.send({ t: "sessions", sessions: snapshot });
+    }
+  };
   const item = (sessionId: string, item: ChatItem) => {
     for (const peer of peers) {
       if (peer.opened.has(sessionId)) peer.send({ t: "item", sessionId, item });

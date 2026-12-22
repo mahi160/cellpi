@@ -103,6 +103,7 @@ async function extension(path: string, registry: Registry, sessionId: string) {
   await registered;
   return {
     send,
+    close: () => socket.end(),
     async receive(): Promise<unknown> {
       const next = await lines.next();
       const line: unknown = next.value?.[0];
@@ -284,6 +285,77 @@ test("routes commands and questions and keeps a connection alive after an invali
       });
     }
   });
+});
+
+test("correlates a timed-out open, retry, and session removal on one connection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await fixture(async ({ key, url, path, registry }) => {
+      const ext = await extension(path, registry, "one");
+      const app = await phone(url, key);
+      app.hello();
+      await app.receive();
+      await app.receive();
+
+      async function request(requestId: string) {
+        app.send({ t: "open", sessionId: "one", requestId });
+        const message = await ext.receive();
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          !("requestId" in message) ||
+          typeof message.requestId !== "string"
+        ) {
+          throw new Error("Expected an extension history request");
+        }
+        return message.requestId;
+      }
+
+      const first = await request("first");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await app.receive()).toEqual({
+        t: "history_error",
+        sessionId: "one",
+        requestId: "first",
+      });
+      const retry = await request("retry");
+      const item = { id: "live", role: "assistant", text: "Ready", ts: 1 } as const;
+      ext.send(
+        { t: "history", requestId: first, items: [item], commands: [] },
+        { t: "history", requestId: retry, items: [], commands: [] },
+        { t: "item", item },
+      );
+      expect(await app.receive()).toEqual({
+        t: "history",
+        sessionId: "one",
+        requestId: "retry",
+        items: [],
+        questions: [],
+        commands: [],
+      });
+      expect(await app.receive()).toMatchObject({ t: "sessions" });
+      expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+
+      const removed = await request("removed");
+      ext.close();
+      expect(await app.receive()).toEqual({ t: "sessions", sessions: [] });
+      const replacement = await extension(path, registry, "one");
+      expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ id: "one" }] });
+      replacement.send(
+        { t: "history", requestId: removed, items: [item], commands: [] },
+        { t: "item", item },
+      );
+      expect(await app.receive()).toMatchObject({ t: "sessions" });
+      app.send({ t: "open", sessionId: "missing", requestId: "missing" });
+      expect(await app.receive()).toEqual({
+        t: "history_error",
+        sessionId: "missing",
+        requestId: "missing",
+      });
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("times out missing hello and terminates a client that misses a pong", async () => {
