@@ -57,19 +57,19 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 
 ### Correctness and data preservation
 
-- [ ] [26 — Preserve composer drafts](26-composer-drafts.md) · S
-- [ ] [27 — Scope writing mode to question identity](27-defer-question.md) · S
-- [ ] [28 — Stabilize dock question selection](28-stable-dock.md) · S
-- [ ] [29 — Navigate multiple questions in chat](29-chat-questions.md) · S · blocked by 28
-- [ ] [30 — Preserve questionnaire progress](30-question-drafts.md) · M · blocked by 28, 29
-- [ ] [31 — Revise previous questionnaire answers](31-questionnaire-back.md) · S · blocked by 30
-- [ ] [32 — Validate prompt and answer limits consistently](32-input-limits.md) · S
-- [ ] [33 — Make chat history loading and retry explicit](33-history-states.md) · M
+- [x] [26 — Preserve composer drafts](26-composer-drafts.md) · S
+- [x] [27 — Scope writing mode to question identity](27-defer-question.md) · S
+- [x] [28 — Stabilize dock question selection](28-stable-dock.md) · S
+- [x] [29 — Navigate multiple questions in chat](29-chat-questions.md) · S · blocked by 28
+- [x] [30 — Preserve questionnaire progress](30-question-drafts.md) · M · blocked by 28, 29
+- [x] [31 — Revise previous questionnaire answers](31-questionnaire-back.md) · S · blocked by 30
+- [x] [32 — Validate prompt and answer limits consistently](32-input-limits.md) · S
+- [x] [33 — Make chat history loading and retry explicit](33-history-states.md) · M
 - [ ] [34 — Report prompt delivery without losing text](34-prompt-delivery.md) · L · blocked by 26
 
 ### Notifications and connection reliability
 
-- [ ] [35 — Use current pairing state for notification navigation](35-live-pairing.md) · S
+- [x] [35 — Use current pairing state for notification navigation](35-live-pairing.md) · S
 - [ ] [36 — Open the question named by a notification](36-alert-question.md) · S · blocked by 29, 35
 - [ ] [37 — Avoid duplicate chat routes on notification taps](37-alert-routes.md) · S · blocked by 35
 - [ ] [38 — Reconcile stale question notifications](38-stale-alerts.md) · M

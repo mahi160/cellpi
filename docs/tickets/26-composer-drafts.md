@@ -1,6 +1,6 @@
 # 26 — Preserve composer drafts
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Keep the draft local to its chat route. Do not persist it to disk or change send
 
 ## Done when
 
-- [ ] Returning via “Write to pi instead” restores text and cursor. Switching back and forth does not duplicate text or send anything.
-- [ ] Widget test: type a draft, inject a question, toggle twice, close the question remotely and verify the draft. Another session starts empty.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Returning via “Write to pi instead” restores text and cursor. Switching back and forth does not duplicate text or send anything.
+- [x] Widget test: type a draft, inject a question, toggle twice, close the question remotely and verify the draft. Another session starts empty.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
