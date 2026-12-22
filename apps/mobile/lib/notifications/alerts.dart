@@ -150,6 +150,15 @@ Future<void> showAlert(NotifyMessage message) async {
   }
 }
 
+Future<void> cancelAllAlerts() async {
+  if (!Platform.isAndroid) return;
+  try {
+    await _plugin.cancelAll();
+  } on PlatformException {
+    // Stale alerts open an ended session, so this is safe to skip.
+  }
+}
+
 Future<void> cancelAlert(String id, {bool question = false}) async {
   if (!Platform.isAndroid) return;
   try {

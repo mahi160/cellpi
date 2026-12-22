@@ -1,6 +1,6 @@
 # 39 — Make re-pairing recoverable
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** 35
@@ -20,6 +20,6 @@ Explain that issuing a new Mac pairing code can revoke the old key. Never promis
 
 ## Done when
 
-- [ ] Confirm before disruption. Keep the original saved payload until a valid replacement is accepted. Cancellation restores the prior usable state. On success restart against the new pairing and clear old session data.
-- [ ] Test cancel before scanning, invalid QR, failed save and successful replacement. Verify no stale session data appears under the new pairing.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Confirm before disruption. Keep the original saved payload until a valid replacement is accepted. Cancellation restores the prior usable state. On success restart against the new pairing and clear old session data.
+- [x] Test cancel before scanning, invalid QR, failed save and successful replacement. Verify no stale session data appears under the new pairing.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

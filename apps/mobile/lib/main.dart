@@ -103,6 +103,13 @@ class _MainAppState extends State<MainApp> {
     };
   }
 
+  // Resetting drops whatever a previous pairing left behind.
+  Widget _pairScreen() => PairScreen(
+    onPaired: () => _store
+      ..resetPairing()
+      ..markPaired(),
+  );
+
   void _persistTheme() {
     if (_store.theme case final theme?) unawaited(cacheTheme(theme));
   }
@@ -148,7 +155,7 @@ class _MainAppState extends State<MainApp> {
             }
             return switch (snapshot.data) {
               true => SessionsScreen(store: _store),
-              false => PairScreen(onPaired: _store.markPaired),
+              false => _pairScreen(),
               null => const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               ),
@@ -156,7 +163,7 @@ class _MainAppState extends State<MainApp> {
           },
         ),
         routes: {
-          PairScreen.route: (_) => PairScreen(onPaired: _store.markPaired),
+          PairScreen.route: (_) => _pairScreen(),
           SessionsScreen.route: (_) => SessionsScreen(store: _store),
           ChatScreen.route: (context) =>
               switch (ModalRoute.of(context)?.settings.arguments) {

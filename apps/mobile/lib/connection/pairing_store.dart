@@ -24,5 +24,3 @@ PairingPayload? parsePairingCode(String code) {
 
 Future<void> savePairing(PairingPayload payload) =>
     _storage.write(key: _pairingKey, value: jsonEncode(payload.toJson()));
-
-Future<void> deletePairing() => _storage.delete(key: _pairingKey);

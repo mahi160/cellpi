@@ -6,6 +6,7 @@ import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../connection/pairing_store.dart';
 import '../connection/service.dart';
+import '../notifications/alerts.dart';
 import '../protocol/models.dart';
 import '../ui/theme.dart';
 import 'sessions_screen.dart';
@@ -13,6 +14,7 @@ import 'sessions_screen.dart';
 class PairScreen extends StatefulWidget {
   const PairScreen({super.key, required this.onPaired});
   static const route = '/pair';
+  /// Runs once the new key is saved, before connecting with it.
   final VoidCallback onPaired;
 
   @override
@@ -50,20 +52,25 @@ class _PairScreenState extends State<PairScreen> {
     setState(() => _saving = true);
     try {
       await savePairing(payload);
-      await requestConnectionPermissions();
-      final started = await startService();
-      if (!mounted) return;
-      if (started is ServiceRequestSuccess) {
+      // A running service still holds the previous key.
+      if (await stopService() is ServiceRequestSuccess) {
+        await cancelAllAlerts();
         widget.onPaired();
-        unawaited(
-          Navigator.pushReplacementNamed<void, void>(
-            context,
-            SessionsScreen.route,
-          ),
-        );
-        return;
+        await requestConnectionPermissions();
+        final started = await startService();
+        if (!mounted) return;
+        if (started is ServiceRequestSuccess) {
+          unawaited(
+            Navigator.pushNamedAndRemoveUntil<void>(
+              context,
+              SessionsScreen.route,
+              (_) => false,
+            ),
+          );
+          return;
+        }
       }
-      _notice('Could not start the connection.', retry: payload);
+      if (mounted) _notice('Could not start the connection.', retry: payload);
     } catch (_) {
       if (mounted) _notice('Could not complete pairing.', retry: payload);
     }
@@ -96,7 +103,7 @@ class _PairScreenState extends State<PairScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final accent = theme.colorScheme.primary;
-    return Scaffold(
+    final page = Scaffold(
       appBar: AppBar(
         toolbarHeight: 72,
         title: const Text('Pair with your Mac'),
@@ -172,6 +179,14 @@ class _PairScreenState extends State<PairScreen> {
           ),
         ),
       ),
+    );
+    return PopScope<void>(
+      // Leaving halfway would save a key without connecting with it.
+      canPop: !_saving,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) ScaffoldMessenger.of(context).hideCurrentSnackBar();
+      },
+      child: page,
     );
   }
 }

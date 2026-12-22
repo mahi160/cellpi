@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fluorine/connection/pairing_store.dart';
+import 'package:fluorine/connection/service.dart';
 import 'package:fluorine/main.dart';
 import 'package:fluorine/notifications/alerts.dart';
 import 'package:fluorine/screens/chat_screen.dart';
@@ -10,6 +12,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
+// ignore: depend_on_referenced_packages
+import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
@@ -43,6 +48,17 @@ class _Camera extends MobileScannerPlatform {
   Future<void> dispose() async {}
 }
 
+class _ReadOnlyStorage extends TestFlutterSecureStoragePlatform {
+  _ReadOnlyStorage(super.data);
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) async => throw PlatformException(code: 'full');
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final code = jsonEncode({
@@ -60,6 +76,7 @@ void main() {
   late _Camera camera;
   late void Function(NotificationResponse) tapAlert;
   late bool serviceRunning;
+  late List<String> serviceCalls;
   Future<bool>? serviceCheck;
 
   setUp(() {
@@ -70,9 +87,11 @@ void main() {
     camera = _Camera();
     MobileScannerPlatform.instance = camera;
     serviceRunning = true;
+    serviceCalls = [];
     serviceCheck = null;
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(taskChannel, (call) async {
+      serviceCalls.add(call.method);
       switch (call.method) {
         case 'isRunningService':
           return await serviceCheck ?? serviceRunning;
@@ -87,6 +106,7 @@ void main() {
     });
     final previousSkip = FlutterForegroundTask.skipServiceResponseCheck;
     FlutterForegroundTask.skipServiceResponseCheck = true;
+    initializeConnectionService();
     messenger.setMockMethodCallHandler(
       updateChannel,
       (_) async => throw PlatformException(code: 'unavailable'),
@@ -134,18 +154,104 @@ void main() {
     tapAlert(alert);
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('re-pairing keeps the old pairing until a new code is saved', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    final newKey = base64Encode(List.filled(32, 1));
+    final newCode = jsonEncode({
+      'v': 1,
+      'k': newKey,
+      'p': 47821,
+      'h': ['mac.local'],
+    });
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+      callback({
+        'type': 'broker',
+        'message': {
+          't': 'sessions',
+          'sessions': [
+            {
+              'id': 'session',
+              'pid': 1,
+              'cwd': '/project',
+              'project': 'project',
+              'tmux': null,
+              'model': null,
+              'status': 'idle',
+              'lastLine': '',
+              'updatedAt': 0,
+            },
+          ],
+        },
+      });
+    }
+    await tester.pumpAndSettle();
+    serviceCalls.clear();
+
+    Future<void> repair(String choice) async {
+      await tester.tap(find.byTooltip('Show menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Re-pair'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> scan(String value) async {
+      camera.captures.add(
+        BarcodeCapture(barcodes: [Barcode(rawValue: value)]),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> expectUntouched() async {
+      expect((await loadPairing())?.key, base64Encode(List.filled(32, 0)));
+      expect(serviceCalls, isNot(contains('stopService')));
+    }
+
+    await repair('Cancel');
+    expect(find.byType(PairScreen), findsNothing);
+
+    await repair('Continue');
     await tester.pageBack();
     await tester.pumpAndSettle();
+    expect(find.text('project'), findsOneWidget);
+    await expectUntouched();
 
-    await tester.tap(find.byTooltip('Show menu'));
+    await repair('Continue');
+    await scan('https://example.test');
+    expect(find.text('Not a fluorine code'), findsOneWidget);
+    await expectUntouched();
+
+    FlutterSecureStoragePlatform.instance = _ReadOnlyStorage({'pairing': code});
+    await scan(newCode);
+    expect(find.text('Could not complete pairing.'), findsOneWidget);
+    await expectUntouched();
+    await tester.pageBack();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Re-pair'));
-    await tester.pumpAndSettle();
-    expect(find.byType(PairScreen), findsOneWidget);
-    tapAlert(alert);
-    await tester.pumpAndSettle();
-    expect(find.byType(PairScreen), findsOneWidget);
-    expect(find.byType(ChatScreen), findsNothing);
+    expect(find.text('Could not complete pairing.'), findsNothing);
+    expect(find.text('project'), findsOneWidget);
+
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    await repair('Continue');
+    await scan(newCode);
+    expect(find.byType(PairScreen), findsNothing);
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    expect(find.text('project'), findsNothing);
+    expect((await loadPairing())?.key, newKey);
+    expect(
+      serviceCalls.where((call) => call.endsWith('Service')),
+      containsAllInOrder(['stopService', 'startService']),
+    );
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

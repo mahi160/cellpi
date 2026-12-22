@@ -206,7 +206,7 @@ The broker decides; the app only displays. It sends `notify` when:
 
 …and only when the Mac is idle: HID idle time ≥ 120 000 ms, read from `ioreg -c IOHIDSystem` (`HIDIdleTime`, nanoseconds). When the read fails, treat the Mac as idle (notify).
 
-The app shows a notification for each `notify`. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while the app is currently paired. Successful first pairing enables this immediately; clearing pairing blocks stale taps. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. A `question_closed` cancels that question's notification.
+The app shows a notification for each `notify`. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while the app is currently paired. Successful first pairing enables this immediately; replacing a pairing removes the old pairing's notifications. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. A `question_closed` cancels that question's notification.
 
 ## Pairing and finding the Mac
 
@@ -219,6 +219,8 @@ The app shows a notification for each `notify`. Answerable `confirm` questions g
 While running, the broker advertises itself over Bonjour by keeping `/usr/bin/dns-sd -R fluorine _fluorine._tcp local 47821` alive, so the Mac stays findable after it joins a new network and gets a new IP.
 
 The app scans the QR, stores the payload in `flutter_secure_storage`, and from then on races a connection to every host at once. Each attempt also browses `_fluorine._tcp` (Android NSD, `nsd` package) for the discovery window and adds every resolved IPv4 address to the race. The first to finish the handshake wins and the others close; a Mac with another key fails the handshake. Reconnect backoff: 1 s, 2 s, 5 s, then every 10 s.
+
+Re-pair on the phone asks first, then opens the Pair screen over the Sessions screen. The saved pairing and its connection stay until a valid code is saved, so Back changes nothing. Saving the new code stops the connection, drops the old sessions and notifications, and connects with the new key. The phone keeps no second key: once `/fluorine pair` has run on the Mac, the old one no longer works.
 
 ## Theme
 

@@ -4,7 +4,6 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../connection/connector.dart';
-import '../connection/pairing_store.dart';
 import '../connection/service.dart';
 import '../protocol/models.dart';
 import '../state/store.dart';
@@ -77,21 +76,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
   Future<void> _select(BuildContext context, _Menu action) async {
     if (action == _Menu.update) return _checkUpdate(manual: true);
+    if (action == _Menu.pair) return _repair(context);
     try {
       if (await stopService() is! ServiceRequestSuccess) {
         throw StateError('Could not stop the connection');
-      }
-      if (action == _Menu.pair) {
-        await deletePairing();
-        store.resetPairing();
-        if (context.mounted) {
-          unawaited(
-            Navigator.pushReplacementNamed<void, void>(
-              context,
-              PairScreen.route,
-            ),
-          );
-        }
       }
     } catch (_) {
       if (context.mounted) {
@@ -99,6 +87,34 @@ class _SessionsScreenState extends State<SessionsScreen> {
           const SnackBar(content: Text('Could not change the connection.')),
         );
       }
+    }
+  }
+
+  // Nothing changes here: the Pair screen replaces the pairing once it has one.
+  Future<void> _repair(BuildContext context) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Pair again?'),
+        content: const Text(
+          'Running /fluorine pair on your Mac makes a new key, and the current '
+          'pairing stops working. This phone keeps it until you scan the new '
+          'code.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Continue'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && context.mounted) {
+      unawaited(Navigator.pushNamed<void>(context, PairScreen.route));
     }
   }
 
