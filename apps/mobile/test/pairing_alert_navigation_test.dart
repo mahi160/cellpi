@@ -25,6 +25,8 @@ import 'package:shared_preferences_platform_interface/shared_preferences_async_p
 
 class _Camera extends MobileScannerPlatform {
   final captures = StreamController<BarcodeCapture?>.broadcast();
+  MobileScannerErrorCode? failure;
+  int starts = 0;
 
   @override
   Stream<BarcodeCapture?> get barcodesStream => captures.stream;
@@ -36,16 +38,36 @@ class _Camera extends MobileScannerPlatform {
   @override
   Widget buildCameraView() => const SizedBox.shrink();
   @override
-  Future<MobileScannerViewAttributes> start(StartOptions options) async =>
-      const MobileScannerViewAttributes(
-        cameraDirection: CameraFacing.back,
-        currentTorchMode: TorchState.off,
-        size: Size(320, 320),
-      );
+  Future<MobileScannerViewAttributes> start(StartOptions options) async {
+    starts++;
+    if (failure case final code?) {
+      throw MobileScannerException(errorCode: code);
+    }
+    return const MobileScannerViewAttributes(
+      cameraDirection: CameraFacing.back,
+      currentTorchMode: TorchState.off,
+      size: Size(320, 320),
+    );
+  }
   @override
   Future<void> stop() async {}
   @override
   Future<void> dispose() async {}
+}
+
+class _CountingStorage extends TestFlutterSecureStoragePlatform {
+  _CountingStorage(super.data);
+  int writes = 0;
+
+  @override
+  Future<void> write({
+    required String key,
+    required String value,
+    required Map<String, String> options,
+  }) {
+    writes++;
+    return super.write(key: key, value: value, options: options);
+  }
 }
 
 class _ReadOnlyStorage extends TestFlutterSecureStoragePlatform {
@@ -77,6 +99,7 @@ void main() {
   late void Function(NotificationResponse) tapAlert;
   late bool serviceRunning;
   late List<String> serviceCalls;
+  late bool failStart;
   Future<bool>? serviceCheck;
 
   setUp(() {
@@ -88,6 +111,7 @@ void main() {
     MobileScannerPlatform.instance = camera;
     serviceRunning = true;
     serviceCalls = [];
+    failStart = false;
     serviceCheck = null;
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(taskChannel, (call) async {
@@ -97,6 +121,8 @@ void main() {
           return await serviceCheck ?? serviceRunning;
         case 'stopService':
           serviceRunning = false;
+        case 'startService' when failStart:
+          throw PlatformException(code: 'unavailable');
         case 'checkNotificationPermission':
           return NotificationPermission.granted.index;
         case 'isIgnoringBatteryOptimizations':
@@ -344,6 +370,72 @@ void main() {
     await tester.pumpAndSettle();
     expect(chats, findsNothing);
     expect(find.byType(SessionsScreen), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a failed startup retries without reopening the app', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    serviceRunning = false;
+    failStart = true;
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Could not start Fluorine.'), findsOneWidget);
+
+    serviceCalls.clear();
+    failStart = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    expect(serviceCalls.where((call) => call == 'startService'), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a denied camera recovers and saves one pairing', (
+    tester,
+  ) async {
+    final storage = _CountingStorage({});
+    FlutterSecureStoragePlatform.instance = storage;
+    camera.failure = MobileScannerErrorCode.permissionDenied;
+    Future<void> move(List<AppLifecycleState> states) async {
+      states.forEach(tester.binding.handleAppLifecycleStateChanged);
+      await tester.pumpAndSettle();
+    }
+
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    await move([AppLifecycleState.resumed]);
+    expect(find.textContaining('Android settings'), findsOneWidget);
+    expect(camera.starts, 1);
+
+    // The permission dialog only makes the app inactive.
+    await move([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+    expect(camera.starts, 1);
+
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(camera.starts, 2);
+
+    // Granting access in Settings and returning.
+    camera.failure = null;
+    await move([
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]);
+    expect(camera.starts, 3);
+    expect(find.textContaining('Android settings'), findsNothing);
+
+    camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    expect(storage.writes, 1);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

@@ -245,7 +245,7 @@ The app builds a Material 3 dark `ColorScheme` from it: `surface` = bg, `surface
 
 Typing `/` at the start of the chat composer shows the current session's commands, filtered by name as you type, with descriptions when available. Selecting a suggestion fills the command without sending it. Add arguments as text and press Send to run it. While working or waiting for a dialog visible to Fluorine, a matching command cannot be sent and the composer shows why; normal prompts keep their existing behavior.
 
-Plus a **Pair** screen that shows the `/fluorine pair` command above a camera preview, with pairing progress and recovery messages visible on screen. Signal changes the visual treatment, not the pairing flow or connection controls. The routing mark is used for the Android launcher and app header; app colors continue to follow Pi's theme.
+Plus a **Pair** screen that shows the `/fluorine pair` command above a camera preview, with pairing progress and recovery messages visible on screen. When the camera cannot start, it says why and offers Retry; a denied permission also points to Android settings, and coming back to the app tries the camera again. When startup fails, the app offers Retry, which makes one new attempt. Signal changes the visual treatment, not the pairing flow or connection controls. The routing mark is used for the Android launcher and app header; app colors continue to follow Pi's theme.
 
 ## App updates
 

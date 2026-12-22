@@ -27,6 +27,19 @@ class _PairScreenState extends State<PairScreen> {
     detectionSpeed: DetectionSpeed.noDuplicates,
   );
   bool _saving = false;
+  late final AppLifecycleListener _lifecycle;
+
+  @override
+  void initState() {
+    super.initState();
+    // Not onResume: the permission dialog resumes too, and would ask forever.
+    _lifecycle = AppLifecycleListener(onShow: _retryScanner);
+  }
+
+  void _retryScanner() {
+    // Starting clears the error, so a second call cannot start a second time.
+    if (_scanner.value.error != null) unawaited(_scanner.start());
+  }
 
   Future<void> _detect(BarcodeCapture capture) async {
     if (_saving || !mounted) return;
@@ -95,6 +108,7 @@ class _PairScreenState extends State<PairScreen> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     unawaited(_scanner.dispose());
     super.dispose();
   }
@@ -148,14 +162,24 @@ class _PairScreenState extends State<PairScreen> {
                           controller: _scanner,
                           onDetect: _detect,
                           errorBuilder: (context, error) => Center(
-                            child: Padding(
+                            child: SingleChildScrollView(
                               padding: const EdgeInsets.all(20),
-                              child: Text(
-                                error.errorCode ==
-                                        MobileScannerErrorCode.permissionDenied
-                                    ? 'Allow camera access in Android settings to scan.'
-                                    : 'Camera unavailable. Reopen Fluorine to try again.',
-                                textAlign: TextAlign.center,
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    error.errorCode ==
+                                            MobileScannerErrorCode
+                                                .permissionDenied
+                                        ? 'Allow camera access in Android settings, then come back.'
+                                        : 'Camera unavailable.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  TextButton(
+                                    onPressed: _retryScanner,
+                                    child: const Text('Retry'),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

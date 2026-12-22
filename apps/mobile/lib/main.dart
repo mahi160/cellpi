@@ -34,7 +34,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   late final _store = FluorineStore();
-  late final _startup = _bootstrap();
+  late Future<bool> _startup = _bootstrap();
   final _navigator = GlobalKey<NavigatorState>();
   final _alerts = ValueNotifier<AlertTarget?>(null);
   FluorineTheme? _cachedTheme;
@@ -144,22 +144,33 @@ class _MainAppState extends State<MainApp> {
         home: FutureBuilder<bool>(
           future: _startup,
           builder: (context, snapshot) {
-            if (snapshot.hasError) {
+            // A retry keeps the old error until the new attempt finishes.
+            if (snapshot.connectionState != ConnectionState.done) {
               return const Scaffold(
+                body: Center(child: CircularProgressIndicator()),
+              );
+            }
+            if (snapshot.hasError) {
+              return Scaffold(
                 body: Center(
-                  child: Text(
-                    'Could not start Fluorine. Reopen the app to retry.',
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('Could not start Fluorine.'),
+                      TextButton(
+                        onPressed: () => setState(() {
+                          _startup = _bootstrap();
+                        }),
+                        child: const Text('Retry'),
+                      ),
+                    ],
                   ),
                 ),
               );
             }
-            return switch (snapshot.data) {
-              true => SessionsScreen(store: _store),
-              false => _pairScreen(),
-              null => const Scaffold(
-                body: Center(child: CircularProgressIndicator()),
-              ),
-            };
+            return snapshot.data == true
+                ? SessionsScreen(store: _store)
+                : _pairScreen();
           },
         ),
         routes: {
