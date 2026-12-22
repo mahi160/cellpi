@@ -100,6 +100,7 @@ export async function startAppServer({
         for (const { sessionId, question } of registry.pendingQuestions()) {
           send({ t: "question", sessionId, question });
         }
+        send({ t: "synced" });
         return;
       }
       const { opened, pending, send } = peer;

@@ -164,7 +164,7 @@ WebSocket at `ws://<host>:47821/`. Text frames only.
 3. Both peers derive the hello key as `HMAC-SHA256(pairingKey, utf8("fluorine-v1/hello\0") ‖ utf8(c))`, using the base64 challenge string as received. The app sends `hello` `{ t: "hello", c: <the challenge>, client: "fluorine-android/<version>" }` with this key and a fresh secretbox nonce.
 4. Both peers derive the traffic keys as `HMAC-SHA256(helloKey, utf8(label) ‖ helloNonce)`, with `helloNonce` the first 24 decoded bytes of the hello frame. Use label `"fluorine-v1/app-to-broker\0"` for subsequent app frames and `"fluorine-v1/broker-to-app\0"` for all sealed broker frames. In all labels, `\0` is one NUL byte. The fresh nonce binds broker replies to this app's hello even if the plaintext challenge was replayed.
 5. The broker closes with code `4001` when a frame does not open, `hello.c` does not match, `hello` is missing after 10 s, or `seq` is not exactly the previous `seq + 1`. Each direction starts at `seq: 1` per connection. Connection-specific keys prevent replay across connections, and the sequence check prevents replay within a connection.
-6. After `hello`, the broker sends `theme`, then `sessions`, then one `question` per pending question, so the app knows every open question without opening each session.
+6. After `hello`, the broker sends `theme`, then `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending.
 
 Opening a frame authenticates it and checks the envelope has an integer `seq` and a `msg` field. The message remains untrusted until validated. The broker checks the sequence before validating the app message. Invalid messages are dropped with an `error` reply; the connection stays open.
 
@@ -193,6 +193,7 @@ Broker → app:
 | `item` | `sessionId`, `item: ChatItem` (only for sessions this connection has `open`ed) |
 | `question` | `sessionId`, `question: Question` (to every connection) |
 | `question_closed` | `sessionId`, `questionId` |
+| `synced` | — (once per connection, after the replayed questions) |
 | `notify` | `sessionId`, `kind: "done" \| "error" \| "aborted" \| "waiting"`, `title`, `body`, `question?: Question` |
 | `theme` | `theme: Theme` |
 | `error` | `message` |
@@ -206,7 +207,7 @@ The broker decides; the app only displays. It sends `notify` when:
 
 …and only when the Mac is idle: HID idle time ≥ 120 000 ms, read from `ioreg -c IOHIDSystem` (`HIDIdleTime`, nanoseconds). When the read fails, treat the Mac as idle (notify).
 
-The app shows a notification for each `notify`. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while the app is currently paired. Successful first pairing enables this immediately; replacing a pairing removes the old pairing's notifications. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. A `question_closed` cancels that question's notification.
+The app shows a notification for each `notify`. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while the app is currently paired. Successful first pairing enables this immediately; replacing a pairing removes the old pairing's notifications. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. A question notification is tagged with its question ID. The connection service cancels it on `question_closed`, when a `sessions` snapshot drops its session, and on `synced` when its question was not replayed. A disconnect cancels nothing, and completion notifications are never cancelled this way. Just after a broker restart, a session that has not re-registered yet looks closed; its question is sent again when it does, with a new `notify` if the Mac is idle.
 
 ## Pairing and finding the Mac
 

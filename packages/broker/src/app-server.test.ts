@@ -168,6 +168,7 @@ test("authenticates a phone and sends theme before the registered sessions", asy
     app.hello();
     expect(await app.receive()).toMatchObject({ t: "theme" });
     expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ id: "one" }] });
+    expect(await app.receive()).toEqual({ t: "synced" });
   });
 });
 
@@ -189,6 +190,7 @@ test("closes connections with the wrong key or a replayed sequence", async () =>
     app.hello();
     await app.receive();
     await app.receive();
+    await app.receive();
     const frame = app.send({ t: "abort", sessionId: "unknown" });
     expect(await app.receive()).toEqual({ t: "error", message: "Unknown session" });
     const replayClose = once(app.socket, "close");
@@ -197,6 +199,7 @@ test("closes connections with the wrong key or a replayed sequence", async () =>
 
     const next = await phone(url, key);
     next.hello();
+    await next.receive();
     await next.receive();
     await next.receive();
     const oldConnectionClose = once(next.socket, "close");
@@ -215,6 +218,7 @@ test("routes commands and questions and keeps a connection alive after an invali
       client.hello();
       expect(await client.receive()).toMatchObject({ t: "theme" });
       expect(await client.receive()).toMatchObject({ t: "sessions" });
+      expect(await client.receive()).toEqual({ t: "synced" });
     }
 
     app.send({ t: "prompt", sessionId: "two", text: "Try again" });
@@ -235,6 +239,7 @@ test("routes commands and questions and keeps a connection alive after an invali
     expect(await late.receive()).toMatchObject({ t: "theme" });
     expect(await late.receive()).toMatchObject({ t: "sessions" });
     expect(await late.receive()).toEqual({ t: "question", sessionId: "one", question });
+    expect(await late.receive()).toEqual({ t: "synced" });
     late.socket.close();
 
     app.send({ t: "answer", sessionId: "one", questionId: "q", value: true });
@@ -294,6 +299,7 @@ test("correlates a timed-out open, retry, and session removal on one connection"
       const ext = await extension(path, registry, "one");
       const app = await phone(url, key);
       app.hello();
+      await app.receive();
       await app.receive();
       await app.receive();
 

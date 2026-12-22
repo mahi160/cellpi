@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -11,6 +12,10 @@ import '../protocol/models.dart';
 
 const taskPortName = 'fluorine.task';
 final _plugin = FlutterLocalNotificationsPlugin();
+
+/// Tests turn this on to drive the Android plugin on the host.
+@visibleForTesting
+bool alertsEnabled = Platform.isAndroid;
 
 final class AlertTarget {
   const AlertTarget(this.sessionId, [this.questionId]);
@@ -75,7 +80,7 @@ void handleQuickAnswer(NotificationResponse response) {
 Future<NotificationResponse?> initializeAlerts({
   void Function(NotificationResponse)? onResponse,
 }) async {
-  if (!Platform.isAndroid) return null;
+  if (!alertsEnabled) return null;
   try {
     await _plugin.initialize(
       settings: const InitializationSettings(
@@ -141,6 +146,7 @@ Future<void> showAlert(NotifyMessage message) async {
           importance: Importance.high,
           priority: Priority.high,
           playSound: true,
+          tag: question?.id, // Lets a listing of active alerts name the question.
           actions: actions, // Only the broker can confirm that an answer closed the question.
         ),
       ),
@@ -151,7 +157,7 @@ Future<void> showAlert(NotifyMessage message) async {
 }
 
 Future<void> cancelAllAlerts() async {
-  if (!Platform.isAndroid) return;
+  if (!alertsEnabled) return;
   try {
     await _plugin.cancelAll();
   } on PlatformException {
@@ -160,10 +166,29 @@ Future<void> cancelAllAlerts() async {
 }
 
 Future<void> cancelAlert(String id, {bool question = false}) async {
-  if (!Platform.isAndroid) return;
+  if (!alertsEnabled) return;
   try {
-    await _plugin.cancel(id: alertId(id, question: question));
+    await _plugin.cancel(
+      id: alertId(id, question: question),
+      tag: question ? id : null,
+    );
   } on PlatformException {
     // The notification may already have been removed by Android.
+  }
+}
+
+/// Cancels question alerts whose question is not in [pending].
+Future<void> cancelStaleAlerts(Set<String> pending) async {
+  if (!alertsEnabled) return;
+  try {
+    for (final alert in await _plugin.getActiveNotifications()) {
+      // Only question alerts are tagged.
+      if (alert case ActiveNotification(:final id?, :final tag?)
+          when !pending.contains(tag)) {
+        await _plugin.cancel(id: id, tag: tag);
+      }
+    }
+  } on PlatformException {
+    // A stale alert opens a chat that says the question has closed.
   }
 }

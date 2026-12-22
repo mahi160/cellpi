@@ -103,6 +103,7 @@ export type BrokerToApp =
   | { t: "item"; sessionId: string; item: ChatItem }
   | { t: "question"; sessionId: string; question: Question }
   | { t: "question_closed"; sessionId: string; questionId: string }
+  | { t: "synced" }
   | {
       t: "notify";
       sessionId: string;

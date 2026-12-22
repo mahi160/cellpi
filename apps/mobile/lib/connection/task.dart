@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:isolate';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
@@ -43,15 +44,15 @@ class FluorineTask extends TaskHandler {
       final payload = await loadPairing();
       if (_destroyed) return;
       if (payload == null) {
-        _publishStatus((state: BrokerState.notPaired, host: null));
+        publishStatus((state: BrokerState.notPaired, host: null));
         return;
       }
       final connector = _connector = BrokerConnector(
         hosts: payload.hosts,
         port: payload.port,
         pairingKey: decodeBase64(payload.key),
-        onStatus: _publishStatus,
-        onMessage: _forward,
+        onStatus: publishStatus,
+        onMessage: forward,
         discover: discoverBrokers,
       );
       unawaited(connector.run());
@@ -60,12 +61,13 @@ class FluorineTask extends TaskHandler {
         rethrow;
       }
       if (!_destroyed) {
-        _publishStatus((state: BrokerState.notPaired, host: null));
+        publishStatus((state: BrokerState.notPaired, host: null));
       }
     }
   }
 
-  void _publishStatus(BrokerStatus status) {
+  @visibleForTesting
+  void publishStatus(BrokerStatus status) {
     _status = status;
     if (status.state != BrokerState.connected) {
       _theme = null;
@@ -91,7 +93,8 @@ class FluorineTask extends TaskHandler {
     });
   }
 
-  void _forward(JsonMap message) {
+  @visibleForTesting
+  void forward(JsonMap message) {
     switch (message['t']) {
       case 'theme':
         _theme = message;
@@ -102,14 +105,18 @@ class FluorineTask extends TaskHandler {
             for (final session in sessions)
               if (session case {'id': final String id}) id,
           };
-          _questions.removeWhere(
-            (_, question) => !live.contains(question['sessionId']),
-          );
+          _questions.removeWhere((id, question) {
+            if (live.contains(question['sessionId'])) return false;
+            unawaited(cancelAlert(id, question: true));
+            return true;
+          });
         }
       case 'question':
         if (message['question'] case {'id': final String id}) {
           _questions[id] = message;
         }
+      case 'synced':
+        unawaited(cancelStaleAlerts(_questions.keys.toSet()));
       case 'notify':
         if (BrokerMessage.fromJson(message) case final NotifyMessage alert) {
           unawaited(showAlert(alert));

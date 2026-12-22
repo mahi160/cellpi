@@ -50,6 +50,7 @@ sealed class BrokerMessage {
           json.read<String>('sessionId'),
           json.read<String>('questionId'),
         ),
+        'synced' => const SyncedMessage(),
         'notify' => NotifyMessage.fromJson(json),
         'theme' => ThemeMessage(
           FluorineTheme.fromJson(json.read<JsonMap>('theme')),
@@ -121,6 +122,11 @@ final class QuestionClosedMessage extends BrokerMessage {
   const QuestionClosedMessage(this.sessionId, this.questionId);
   final String sessionId;
   final String questionId;
+}
+
+/// Every pending question has been replayed on this connection.
+final class SyncedMessage extends BrokerMessage {
+  const SyncedMessage();
 }
 
 final class NotifyMessage extends BrokerMessage {

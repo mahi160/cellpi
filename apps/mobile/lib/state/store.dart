@@ -172,7 +172,10 @@ class FluorineStore extends ChangeNotifier {
         _discardDraftsWhere((key, _) => key == (sessionId, questionId));
       case ThemeMessage(:final theme):
         themeChanges.value = theme;
-      case ChallengeMessage() || ErrorMessage() || NotifyMessage():
+      case ChallengeMessage() ||
+          ErrorMessage() ||
+          NotifyMessage() ||
+          SyncedMessage():
         return;
     }
     notifyListeners();
