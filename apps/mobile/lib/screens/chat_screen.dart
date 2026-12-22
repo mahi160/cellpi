@@ -16,9 +16,16 @@ import '../widgets/session_card.dart';
 import '../widgets/tool_chip.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.sessionId, required this.store});
+  const ChatScreen({
+    super.key,
+    required this.sessionId,
+    required this.store,
+    this.questionId,
+  });
   static const route = '/chat';
   final String sessionId;
+  /// The question a notification named, selected once it is known.
+  final String? questionId;
   final FluorineStore store;
 
   @override
@@ -31,13 +38,16 @@ class _ChatScreenState extends State<ChatScreen> {
   String? _deferredQuestionId;
   String? _selectedQuestionId;
   int _questionIndex = 0;
+  late String? _targetQuestionId = widget.questionId;
+  bool _targetClosed = false;
 
   @override
   void initState() {
     super.initState();
-    _syncQuestions();
     widget.store.addListener(_updated);
     widget.store.open(widget.sessionId, refresh: true);
+    // After open: a cached history must not count as proof the target closed.
+    _syncQuestions();
     _scrollAfterLayout();
     unawaited(cancelAlert(widget.sessionId));
   }
@@ -53,6 +63,16 @@ class _ChatScreenState extends State<ChatScreen> {
   void _syncQuestions() {
     final questions =
         widget.store.questionsBySession[widget.sessionId] ?? const <Question>[];
+    if (_targetQuestionId case final target?) {
+      if (questions.any((q) => q.id == target)) {
+        _selectedQuestionId = target;
+        _targetQuestionId = null;
+      } else if (widget.store.historyState(widget.sessionId) ==
+          ChatHistoryState.loaded) {
+        _targetClosed = true;
+        _targetQuestionId = null;
+      }
+    }
     final index = questions.indexWhere((q) => q.id == _selectedQuestionId);
     _questionIndex = questions.isEmpty
         ? 0
@@ -103,7 +123,9 @@ class _ChatScreenState extends State<ChatScreen> {
       ChatHistoryState.loaded => null,
     };
     final palette = store.theme ?? fallbackTheme;
-    final question = questions.isEmpty ? null : questions[_questionIndex];
+    final question = questions.isEmpty || _targetQuestionId != null
+        ? null
+        : questions[_questionIndex];
     final asking = question != null && question.id != _deferredQuestionId;
     return Scaffold(
       appBar: AppBar(
@@ -180,6 +202,17 @@ class _ChatScreenState extends State<ChatScreen> {
                     },
                   ),
           ),
+          if (_targetClosed)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Semantics(
+                liveRegion: true,
+                child: const Text(
+                  'The question from that notification has closed.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            ),
           if (asking)
             AnswerSheet(
               child: Column(

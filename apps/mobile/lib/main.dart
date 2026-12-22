@@ -55,11 +55,11 @@ class _MainAppState extends State<MainApp> {
         NotificationResponseType.selectedNotificationAction) {
       handleQuickAnswer(response);
     } else if (AlertTarget.decode(response.payload) case final target?) {
-      unawaited(_openAlertChat(target.sessionId));
+      unawaited(_openAlertChat(target));
     }
   }
 
-  Future<void> _openAlertChat(String sessionId) async {
+  Future<void> _openAlertChat(AlertTarget target) async {
     try {
       await _startup;
     } catch (_) {
@@ -71,7 +71,7 @@ class _MainAppState extends State<MainApp> {
         unawaited(
           _navigator.currentState?.pushNamed<void>(
             ChatScreen.route,
-            arguments: sessionId,
+            arguments: target,
           ),
         );
       }
@@ -133,12 +133,19 @@ class _MainAppState extends State<MainApp> {
         routes: {
           PairScreen.route: (_) => PairScreen(onPaired: _store.markPaired),
           SessionsScreen.route: (_) => SessionsScreen(store: _store),
-          ChatScreen.route: (context) {
-            final sessionId = ModalRoute.of(context)?.settings.arguments;
-            return sessionId is String
-                ? ChatScreen(sessionId: sessionId, store: _store)
-                : SessionsScreen(store: _store);
-          },
+          ChatScreen.route: (context) =>
+              switch (ModalRoute.of(context)?.settings.arguments) {
+                AlertTarget(:final sessionId, :final questionId) => ChatScreen(
+                  sessionId: sessionId,
+                  questionId: questionId,
+                  store: _store,
+                ),
+                final String sessionId => ChatScreen(
+                  sessionId: sessionId,
+                  store: _store,
+                ),
+                _ => SessionsScreen(store: _store),
+              },
         },
       ),
     );

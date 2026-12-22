@@ -155,14 +155,19 @@ void main() {
     FlutterSecureStorage.setMockInitialValues({'pairing': code});
     final ready = Completer<bool>();
     serviceCheck = ready.future;
+    final questionAlert = NotificationResponse(
+      notificationResponseType: NotificationResponseType.selectedNotification,
+      payload: const AlertTarget('session', 'second').encode(),
+    );
     await tester.pumpWidget(
-      MainApp(startAlerts: ({required onResponse}) async => alert),
+      MainApp(startAlerts: ({required onResponse}) async => questionAlert),
     );
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
     expect(find.byType(ChatScreen), findsNothing);
     ready.complete(true);
     await tester.pumpAndSettle();
-    expect(find.byType(ChatScreen), findsOneWidget);
+    final chat = tester.widget<ChatScreen>(find.byType(ChatScreen));
+    expect((chat.sessionId, chat.questionId), ('session', 'second'));
   });
 }

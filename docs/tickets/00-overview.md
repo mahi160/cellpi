@@ -70,7 +70,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 ### Notifications and connection reliability
 
 - [x] [35 — Use current pairing state for notification navigation](35-live-pairing.md) · S
-- [ ] [36 — Open the question named by a notification](36-alert-question.md) · S · blocked by 29, 35
+- [x] [36 — Open the question named by a notification](36-alert-question.md) · S · blocked by 29, 35
 - [ ] [37 — Avoid duplicate chat routes on notification taps](37-alert-routes.md) · S · blocked by 35
 - [ ] [38 — Reconcile stale question notifications](38-stale-alerts.md) · M
 - [ ] [39 — Make re-pairing recoverable](39-repair-recovery.md) · S · blocked by 35

@@ -1,6 +1,6 @@
 # 36 — Open the question named by a notification
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** 29, 35
@@ -20,6 +20,6 @@ Keep quick answers in the background. Do not automatically answer or switch to a
 
 ## Done when
 
-- [ ] Carry both IDs through navigation. Wait for pending questions to load. If the target has closed, open the session with an explanation rather than presenting another question as the target.
-- [ ] Test a tap for the second question before history arrives, a closed target and a completion alert without a question ID.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Carry both IDs through navigation. Wait for pending questions to load. If the target has closed, open the session with an explanation rather than presenting another question as the target.
+- [x] Test a tap for the second question before history arrives, a closed target and a completion alert without a question ID.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
