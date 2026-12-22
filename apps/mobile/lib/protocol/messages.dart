@@ -32,6 +32,11 @@ sealed class BrokerMessage {
             'commands',
             (value) => SlashCommand.fromJson(jsonObject(value)),
           ),
+          requestId: json.readOptional<String>('requestId'),
+        ),
+        'history_error' => HistoryErrorMessage(
+          json.read<String>('sessionId'),
+          json.read<String>('requestId'),
         ),
         'item' => ItemMessage(
           json.read<String>('sessionId'),
@@ -82,14 +87,22 @@ final class HistoryMessage extends BrokerMessage {
     this.sessionId,
     List<ChatItem> items,
     List<Question> questions,
-    List<SlashCommand> commands,
-  ) : items = List.unmodifiable(items),
-      questions = List.unmodifiable(questions),
-      commands = List.unmodifiable(commands);
+    List<SlashCommand> commands, {
+    this.requestId,
+  }) : items = List.unmodifiable(items),
+       questions = List.unmodifiable(questions),
+       commands = List.unmodifiable(commands);
   final String sessionId;
   final List<ChatItem> items;
   final List<Question> questions;
   final List<SlashCommand> commands;
+  final String? requestId;
+}
+
+final class HistoryErrorMessage extends BrokerMessage {
+  const HistoryErrorMessage(this.sessionId, this.requestId);
+  final String sessionId;
+  final String requestId;
 }
 
 final class ItemMessage extends BrokerMessage {
@@ -156,7 +169,10 @@ sealed class AppMessage {
           json.read<String>('c'),
           json.read<String>('client'),
         ),
-        'open' => OpenMessage(json.read<String>('sessionId')),
+        'open' => OpenMessage(
+          json.read<String>('sessionId'),
+          json.readOptional<String>('requestId'),
+        ),
         'prompt' => PromptMessage(
           json.read<String>('sessionId'),
           json.read<String>('text'),
@@ -190,11 +206,16 @@ final class HelloMessage extends AppMessage {
 }
 
 final class OpenMessage extends AppMessage {
-  const OpenMessage(this.sessionId);
+  const OpenMessage(this.sessionId, this.requestId);
   final String sessionId;
+  final String? requestId;
 
   @override
-  JsonMap toJson() => {'t': 'open', 'sessionId': sessionId};
+  JsonMap toJson() => {
+    't': 'open',
+    'sessionId': sessionId,
+    'requestId': ?requestId,
+  };
 }
 
 final class PromptMessage extends AppMessage {

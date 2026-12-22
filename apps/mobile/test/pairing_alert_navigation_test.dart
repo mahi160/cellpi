@@ -1,0 +1,168 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:fluorine/main.dart';
+import 'package:fluorine/notifications/alerts.dart';
+import 'package:fluorine/screens/chat_screen.dart';
+import 'package:fluorine/screens/pair_screen.dart';
+import 'package:fluorine/screens/sessions_screen.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
+
+class _Camera extends MobileScannerPlatform {
+  final captures = StreamController<BarcodeCapture?>.broadcast();
+
+  @override
+  Stream<BarcodeCapture?> get barcodesStream => captures.stream;
+  @override
+  Stream<TorchState> get torchStateStream => const Stream.empty();
+  @override
+  Stream<double> get zoomScaleStateStream => const Stream.empty();
+
+  @override
+  Widget buildCameraView() => const SizedBox.shrink();
+  @override
+  Future<MobileScannerViewAttributes> start(StartOptions options) async =>
+      const MobileScannerViewAttributes(
+        cameraDirection: CameraFacing.back,
+        currentTorchMode: TorchState.off,
+        size: Size(320, 320),
+      );
+  @override
+  Future<void> stop() async {}
+  @override
+  Future<void> dispose() async {}
+}
+
+void main() {
+  final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  final code = jsonEncode({
+    'v': 1,
+    'k': base64Encode(List.filled(32, 0)),
+    'p': 47821,
+    'h': ['mac.local'],
+  });
+  final alert = NotificationResponse(
+    notificationResponseType: NotificationResponseType.selectedNotification,
+    payload: const AlertTarget('session').encode(),
+  );
+  const taskChannel = MethodChannel('flutter_foreground_task/methods');
+  const updateChannel = MethodChannel('dev.fluorine/update');
+  late _Camera camera;
+  late void Function(NotificationResponse) tapAlert;
+  late bool serviceRunning;
+  Future<bool>? serviceCheck;
+
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
+    final previousCamera = MobileScannerPlatform.instance;
+    camera = _Camera();
+    MobileScannerPlatform.instance = camera;
+    serviceRunning = true;
+    serviceCheck = null;
+    final messenger = binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(taskChannel, (call) async {
+      switch (call.method) {
+        case 'isRunningService':
+          return await serviceCheck ?? serviceRunning;
+        case 'stopService':
+          serviceRunning = false;
+        case 'checkNotificationPermission':
+          return NotificationPermission.granted.index;
+        case 'isIgnoringBatteryOptimizations':
+          return true;
+      }
+      return null;
+    });
+    final previousSkip = FlutterForegroundTask.skipServiceResponseCheck;
+    FlutterForegroundTask.skipServiceResponseCheck = true;
+    messenger.setMockMethodCallHandler(
+      updateChannel,
+      (_) async => throw PlatformException(code: 'unavailable'),
+    );
+    addTearDown(() async {
+      MobileScannerPlatform.instance = previousCamera;
+      await camera.captures.close();
+      FlutterForegroundTask.skipServiceResponseCheck = previousSkip;
+      messenger.setMockMethodCallHandler(taskChannel, null);
+      messenger.setMockMethodCallHandler(updateChannel, null);
+    });
+  });
+
+  testWidgets('alert navigation follows live pairing state', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MainApp(
+        startAlerts: ({required onResponse}) async {
+          tapAlert = onResponse;
+          return null;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsOneWidget);
+    tapAlert(alert);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsNothing);
+
+    camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    tapAlert(alert);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+      callback({'type': 'connection', 'state': 'connecting', 'host': null});
+    }
+    await tester.pumpAndSettle();
+    expect(find.text('Reconnecting…'), findsOneWidget);
+    tapAlert(alert);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Show menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Re-pair'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsOneWidget);
+    tapAlert(alert);
+    await tester.pumpAndSettle();
+    expect(find.byType(PairScreen), findsOneWidget);
+    expect(find.byType(ChatScreen), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('launch alert waits for existing pairing to initialize', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    final ready = Completer<bool>();
+    serviceCheck = ready.future;
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => alert),
+    );
+    await tester.pump();
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(ChatScreen), findsNothing);
+    ready.complete(true);
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsOneWidget);
+  });
+}

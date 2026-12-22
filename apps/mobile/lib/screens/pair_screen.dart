@@ -11,8 +11,9 @@ import '../ui/theme.dart';
 import 'sessions_screen.dart';
 
 class PairScreen extends StatefulWidget {
-  const PairScreen({super.key});
+  const PairScreen({super.key, required this.onPaired});
   static const route = '/pair';
+  final VoidCallback onPaired;
 
   @override
   State<PairScreen> createState() => _PairScreenState();
@@ -53,6 +54,7 @@ class _PairScreenState extends State<PairScreen> {
       final started = await startService();
       if (!mounted) return;
       if (started is ServiceRequestSuccess) {
+        widget.onPaired();
         unawaited(
           Navigator.pushReplacementNamed<void, void>(
             context,

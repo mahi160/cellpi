@@ -312,6 +312,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     fallbackTheme.warning,
                   ),
                   answer: store.answer,
+                  questionnaireDraft: store.questionnaireDraftFor,
                   open: (id) => _openChat(context, id),
                 ),
             ],

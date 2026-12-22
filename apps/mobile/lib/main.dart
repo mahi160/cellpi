@@ -22,7 +22,11 @@ void main() {
 }
 
 class MainApp extends StatefulWidget {
-  const MainApp({super.key});
+  const MainApp({super.key, this.startAlerts = initializeAlerts});
+
+  final Future<NotificationResponse?> Function({
+    required void Function(NotificationResponse) onResponse,
+  }) startAlerts;
 
   @override
   State<MainApp> createState() => _MainAppState();
@@ -30,7 +34,7 @@ class MainApp extends StatefulWidget {
 
 class _MainAppState extends State<MainApp> {
   late final _store = FluorineStore();
-  late final _paired = _bootstrap();
+  late final _startup = _bootstrap();
   final _navigator = GlobalKey<NavigatorState>();
   FluorineTheme? _cachedTheme;
 
@@ -42,7 +46,7 @@ class _MainAppState extends State<MainApp> {
   }
 
   Future<void> _listenForAlerts() async {
-    final response = await initializeAlerts(onResponse: _handleAlert);
+    final response = await widget.startAlerts(onResponse: _handleAlert);
     if (mounted && response != null) _handleAlert(response);
   }
 
@@ -56,15 +60,14 @@ class _MainAppState extends State<MainApp> {
   }
 
   Future<void> _openAlertChat(String sessionId) async {
-    final bool paired;
     try {
-      paired = await _paired;
-    } on StateError {
+      await _startup;
+    } catch (_) {
       return;
     }
-    if (!mounted || !paired) return;
+    if (!mounted || !_store.isPaired) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) {
+      if (mounted && _store.isPaired) {
         unawaited(
           _navigator.currentState?.pushNamed<void>(
             ChatScreen.route,
@@ -87,6 +90,7 @@ class _MainAppState extends State<MainApp> {
     if (await startService() is! ServiceRequestSuccess) {
       throw StateError('Could not start the connection service');
     }
+    if (mounted) _store.markPaired();
     return true;
   }
 
@@ -106,7 +110,7 @@ class _MainAppState extends State<MainApp> {
         navigatorKey: _navigator,
         theme: buildTheme(_store.theme ?? _cachedTheme ?? fallbackTheme),
         home: FutureBuilder<bool>(
-          future: _paired,
+          future: _startup,
           builder: (context, snapshot) {
             if (snapshot.hasError) {
               return const Scaffold(
@@ -119,7 +123,7 @@ class _MainAppState extends State<MainApp> {
             }
             return switch (snapshot.data) {
               true => SessionsScreen(store: _store),
-              false => const PairScreen(),
+              false => PairScreen(onPaired: _store.markPaired),
               null => const Scaffold(
                 body: Center(child: CircularProgressIndicator()),
               ),
@@ -127,7 +131,7 @@ class _MainAppState extends State<MainApp> {
           },
         ),
         routes: {
-          PairScreen.route: (_) => const PairScreen(),
+          PairScreen.route: (_) => PairScreen(onPaired: _store.markPaired),
           SessionsScreen.route: (_) => SessionsScreen(store: _store),
           ChatScreen.route: (context) {
             final sessionId = ModalRoute.of(context)?.settings.arguments;

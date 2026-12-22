@@ -27,33 +27,50 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
-  int? _openedEpoch;
-  bool _writing = false;
+  final _draft = TextEditingController();
+  String? _deferredQuestionId;
+  String? _selectedQuestionId;
+  int _questionIndex = 0;
 
   @override
   void initState() {
     super.initState();
+    _syncQuestions();
     widget.store.addListener(_updated);
-    _openWhenConnected();
+    widget.store.open(widget.sessionId, refresh: true);
     _scrollAfterLayout();
     unawaited(cancelAlert(widget.sessionId));
   }
 
-  void _openWhenConnected() {
-    final epoch = widget.store.connectionEpoch;
-    if (widget.store.connection.state != BrokerState.connected ||
-        _openedEpoch == epoch) {
-      return;
-    }
-    _openedEpoch = epoch;
-    widget.store.open(widget.sessionId);
-  }
-
   void _updated() {
-    _openWhenConnected();
+    widget.store.open(widget.sessionId);
+    _syncQuestions();
     final atBottom = !_scroll.hasClients || _scroll.position.extentAfter <= 32;
     setState(() {});
     if (atBottom) _scrollAfterLayout();
+  }
+
+  void _syncQuestions() {
+    final questions =
+        widget.store.questionsBySession[widget.sessionId] ?? const <Question>[];
+    final index = questions.indexWhere((q) => q.id == _selectedQuestionId);
+    _questionIndex = questions.isEmpty
+        ? 0
+        : index >= 0
+        ? index
+        : _questionIndex.clamp(0, questions.length - 1);
+    _selectedQuestionId = questions.isEmpty
+        ? null
+        : questions[_questionIndex].id;
+    if (_selectedQuestionId != _deferredQuestionId) _deferredQuestionId = null;
+  }
+
+  void _selectQuestion(List<Question> questions, int index) {
+    setState(() {
+      _questionIndex = index;
+      _selectedQuestionId = questions[index].id;
+      _deferredQuestionId = null;
+    });
   }
 
   void _scrollAfterLayout() {
@@ -74,9 +91,20 @@ class _ChatScreenState extends State<ChatScreen> {
     final items = store.itemsBySession[id] ?? const <ChatItem>[];
     final questions = store.questionsBySession[id] ?? const <Question>[];
     final connected = store.connection.state == BrokerState.connected;
+    final history = store.historyState(id);
+    final historyNotice = switch (history) {
+      ChatHistoryState.reconnecting => 'Reconnect to load this conversation.',
+      ChatHistoryState.waiting => 'Waiting for the session list…',
+      ChatHistoryState.loading => 'Loading conversation…',
+      ChatHistoryState.failed => 'Could not load this conversation.',
+      ChatHistoryState.ended => 'This session has ended.',
+      ChatHistoryState.loaded when items.isEmpty && questions.isEmpty =>
+        'Send a message to pi to start.',
+      ChatHistoryState.loaded => null,
+    };
     final palette = store.theme ?? fallbackTheme;
-    final question = questions.firstOrNull;
-    final asking = question != null && !_writing;
+    final question = questions.isEmpty ? null : questions[_questionIndex];
+    final asking = question != null && question.id != _deferredQuestionId;
     return Scaffold(
       appBar: AppBar(
         toolbarHeight: 76,
@@ -113,17 +141,26 @@ class _ChatScreenState extends State<ChatScreen> {
       body: Column(
         children: [
           Expanded(
-            child: items.isEmpty && questions.isEmpty
+            child: historyNotice != null
                 ? Center(
-                    child: Padding(
+                    child: SingleChildScrollView(
                       padding: const EdgeInsets.all(24),
-                      child: Text(
-                        !connected
-                            ? 'Reconnect to load this conversation.'
-                            : session == null
-                            ? 'Waiting for the session.'
-                            : 'Send a message to pi to start.',
-                        textAlign: TextAlign.center,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Semantics(
+                            liveRegion: true,
+                            child: Text(
+                              historyNotice,
+                              textAlign: TextAlign.center,
+                            ),
+                          ),
+                          if (history == ChatHistoryState.failed)
+                            TextButton(
+                              onPressed: () => store.open(id, retry: true),
+                              child: const Text('Retry'),
+                            ),
+                        ],
                       ),
                     ),
                   )
@@ -148,8 +185,31 @@ class _ChatScreenState extends State<ChatScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (questions.length > 1)
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        IconButton.filledTonal(
+                          tooltip: 'Previous question',
+                          onPressed: () => _selectQuestion(
+                            questions,
+                            (_questionIndex - 1 + questions.length) %
+                                questions.length,
+                          ),
+                          icon: const Icon(Icons.chevron_left),
+                        ),
+                        IconButton.filledTonal(
+                          tooltip: 'Next question',
+                          onPressed: () => _selectQuestion(
+                            questions,
+                            (_questionIndex + 1) % questions.length,
+                          ),
+                          icon: const Icon(Icons.chevron_right),
+                        ),
+                      ],
+                    ),
                   QuestionPanel(
-                    key: ValueKey(question.id),
+                    key: ValueKey((id, question.id)),
                     question: question,
                     enabled: connected,
                     highlight: themeColor(
@@ -157,12 +217,14 @@ class _ChatScreenState extends State<ChatScreen> {
                       fallbackTheme.warning,
                     ),
                     answer: (value) => store.answer(id, question.id, value),
+                    questionnaireDraft: (question) =>
+                        store.questionnaireDraftFor(id, question),
                     source: Padding(
                       padding: const EdgeInsets.only(bottom: 4),
                       child: Text(
                         questions.length == 1
                             ? 'pi is asking'
-                            : 'pi is asking, 1 of ${questions.length}',
+                            : 'pi is asking, ${_questionIndex + 1} of ${questions.length}',
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(
                               color: Theme.of(
@@ -173,7 +235,8 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                   TextButton(
-                    onPressed: () => setState(() => _writing = true),
+                    onPressed: () =>
+                        setState(() => _deferredQuestionId = question.id),
                     child: const Text('Write to pi instead'),
                   ),
                 ],
@@ -182,17 +245,18 @@ class _ChatScreenState extends State<ChatScreen> {
           else ...[
             if (question != null)
               TextButton(
-                onPressed: () => setState(() => _writing = false),
+                onPressed: () => setState(() => _deferredQuestionId = null),
                 child: const Text('Back to the question'),
               ),
             Composer(
-            connected: connected && session != null,
-            working: session?.status == SessionStatus.working,
-            waiting: session?.status == SessionStatus.waiting,
-            commands: store.commandsFor(id),
-            send: (text, mode) => store.prompt(id, text, deliverAs: mode),
-            stop: () => store.abort(id),
-          ),
+              controller: _draft,
+              connected: connected && session != null,
+              working: session?.status == SessionStatus.working,
+              waiting: session?.status == SessionStatus.waiting,
+              commands: store.commandsFor(id),
+              send: (text, mode) => store.prompt(id, text, deliverAs: mode),
+              stop: () => store.abort(id),
+            ),
           ],
         ],
       ),
@@ -203,6 +267,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void dispose() {
     widget.store.removeListener(_updated);
     _scroll.dispose();
+    _draft.dispose();
     super.dispose();
   }
 }

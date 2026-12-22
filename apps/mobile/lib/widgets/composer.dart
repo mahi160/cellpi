@@ -1,11 +1,13 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../protocol/input_limits.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
 
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
+    required this.controller,
     required this.connected,
     required this.working,
     required this.waiting,
@@ -13,6 +15,7 @@ class Composer extends StatefulWidget {
     required this.send,
     required this.stop,
   });
+  final TextEditingController controller;
   final bool connected;
   final bool working;
   final bool waiting;
@@ -27,7 +30,7 @@ class Composer extends StatefulWidget {
 class _ComposerState extends State<Composer> {
   static final _commandName = RegExp(r'^/([^\s]+)');
   static final _commandPrefix = RegExp(r'^/[^\s]*$');
-  final _text = TextEditingController();
+  TextEditingController get _text => widget.controller;
   DeliverAs _mode = DeliverAs.followUp;
 
   @override
@@ -47,7 +50,7 @@ class _ComposerState extends State<Composer> {
   bool get _canSend =>
       widget.connected &&
       _text.text.trim().isNotEmpty &&
-      _text.text.length <= 20000 &&
+      textLimitError(_text.text.trim()) == null &&
       !_blockedCommand;
 
   void _select(SlashCommand command) {
@@ -153,17 +156,20 @@ class _ComposerState extends State<Composer> {
                 crossAxisAlignment: CrossAxisAlignment.end,
                 children: [
                   Expanded(
-                    child: TextField(
-                      controller: _text,
-                      enabled: widget.connected,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: 20000,
-                      decoration: InputDecoration(
-                        hintText: widget.connected
-                            ? 'Message pi'
-                            : 'Disconnected',
-                        counterText: '',
+                    child: ListenableBuilder(
+                      listenable: _text,
+                      builder: (context, _) => TextField(
+                        controller: _text,
+                        enabled: widget.connected,
+                        minLines: 1,
+                        maxLines: 5,
+                        onSubmitted: (_) => _send(),
+                        decoration: InputDecoration(
+                          hintText: widget.connected
+                              ? 'Message pi'
+                              : 'Disconnected',
+                          errorText: textLimitError(_text.text.trim()),
+                        ),
                       ),
                     ),
                   ),
@@ -190,11 +196,5 @@ class _ComposerState extends State<Composer> {
         ),
       ),
     );
-  }
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
   }
 }

@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../protocol/input_limits.dart';
 import '../protocol/models.dart';
+import '../state/questionnaire_draft.dart';
 import '../ui/theme.dart';
 
 const _tall = Size.fromHeight(54);
@@ -12,12 +14,14 @@ class QuestionPanel extends StatelessWidget {
     required this.enabled,
     required this.highlight,
     required this.answer,
+    required this.questionnaireDraft,
     this.source,
   });
   final Question question;
   final bool enabled;
   final Color highlight;
   final ValueChanged<AnswerValue> answer;
+  final QuestionnaireDraft Function(Question) questionnaireDraft;
   final Widget? source;
 
   @override
@@ -74,10 +78,18 @@ class QuestionPanel extends StatelessWidget {
                     padding: const EdgeInsets.only(bottom: 8),
                     child: FilledButton(
                       style: quiet,
-                      onPressed: enabled
+                      onPressed: enabled && textLimitError(option) == null
                           ? () => answer(AnswerText(option))
                           : null,
-                      child: Text(option),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(option),
+                          if (textLimitError(option) case final error?)
+                            Text(error),
+                        ],
+                      ),
                     ),
                   ),
               ],
@@ -88,7 +100,7 @@ class QuestionPanel extends StatelessWidget {
               onAnswer: (value) => answer(AnswerText(value)),
             ),
             QuestionKind.questionnaire => _Questionnaire(
-              items: question.items ?? const [],
+              draft: questionnaireDraft(question),
               enabled: enabled,
               onAnswer: answer,
             ),
@@ -149,29 +161,39 @@ class _AnswerInput extends StatefulWidget {
 class _AnswerInputState extends State<_AnswerInput> {
   final _text = TextEditingController();
 
+  void _send() {
+    if (widget.enabled && textLimitError(_text.text) == null) {
+      widget.onAnswer(_text.text);
+    }
+  }
+
   @override
-  Widget build(BuildContext context) => Row(
-    children: [
-      Expanded(
-        child: TextField(
-          controller: _text,
-          enabled: widget.enabled,
-          onSubmitted: (value) {
-            if (widget.enabled) widget.onAnswer(value);
-          },
-          decoration: InputDecoration(
-            hintText: widget.placeholder ?? 'Your answer',
-            fillColor: Theme.of(context).colorScheme.surface,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _text,
+    builder: (context, _) => Row(
+      children: [
+        Expanded(
+          child: TextField(
+            controller: _text,
+            enabled: widget.enabled,
+            onSubmitted: (_) => _send(),
+            decoration: InputDecoration(
+              hintText: widget.placeholder ?? 'Your answer',
+              fillColor: Theme.of(context).colorScheme.surface,
+              errorText: textLimitError(_text.text),
+            ),
           ),
         ),
-      ),
-      const SizedBox(width: 8),
-      IconButton.filled(
-        tooltip: 'Send answer',
-        onPressed: widget.enabled ? () => widget.onAnswer(_text.text) : null,
-        icon: const Icon(Icons.arrow_upward),
-      ),
-    ],
+        const SizedBox(width: 8),
+        IconButton.filled(
+          tooltip: 'Send answer',
+          onPressed: widget.enabled && textLimitError(_text.text) == null
+              ? _send
+              : null,
+          icon: const Icon(Icons.arrow_upward),
+        ),
+      ],
+    ),
   );
 
   @override
@@ -181,102 +203,95 @@ class _AnswerInputState extends State<_AnswerInput> {
   }
 }
 
-class _Questionnaire extends StatefulWidget {
+class _Questionnaire extends StatelessWidget {
   const _Questionnaire({
-    required this.items,
+    required this.draft,
     required this.enabled,
     required this.onAnswer,
   });
-  final List<QuestionnaireItem> items;
+  final QuestionnaireDraft draft;
   final bool enabled;
   final ValueChanged<AnswerValue> onAnswer;
 
   @override
-  State<_Questionnaire> createState() => _QuestionnaireState();
-}
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: draft,
+    builder: (context, _) {
+      final item = draft.item;
+      if (item == null) return const Text('Answer in the terminal');
+      final last = draft.step + 1 == draft.items.length;
+      void advance() {
+        if (!enabled || !draft.canAdvance) return;
+        final answer = draft.advance();
+        if (answer != null) onAnswer(answer);
+      }
 
-class _QuestionnaireState extends State<_Questionnaire> {
-  final _other = TextEditingController();
-  final _answers = <AnswerSelection>[];
-  QuestionOption? _selection;
-
-  @override
-  Widget build(BuildContext context) {
-    if (_answers.length >= widget.items.length) {
-      return const Text('Answer in the terminal');
-    }
-    final item = widget.items[_answers.length];
-    final last = _answers.length + 1 == widget.items.length;
-    final custom = _other.text.trim();
-    final selected = _selection;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          '${_answers.length + 1} of ${widget.items.length}: ${item.label}',
-          style: Theme.of(context).textTheme.bodySmall,
-        ),
-        Text(item.prompt),
-        const SizedBox(height: 8),
-        Wrap(
-          spacing: 8,
-          runSpacing: 4,
-          children: [
-            for (final option in item.options)
-              ChoiceChip(
-                label: Text(option.label),
-                selected: option == _selection,
-                onSelected: widget.enabled
-                    ? (selected) => setState(() {
-                        _selection = selected ? option : null;
-                        _other.clear();
-                      })
-                    : null,
-              ),
-          ],
-        ),
-        if (item.allowOther) ...[
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${draft.step + 1} of ${draft.items.length}: ${item.label}',
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          Text(item.prompt),
           const SizedBox(height: 8),
-          TextField(
-            controller: _other,
-            enabled: widget.enabled,
-            decoration: InputDecoration(
-              hintText: 'Other…',
-              fillColor: Theme.of(context).colorScheme.surface,
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final option in item.options)
+                ChoiceChip(
+                  label: Text(option.label),
+                  selected: option.value == draft.selection?.value,
+                  onSelected: enabled
+                      ? (selected) => draft.select(selected ? option : null)
+                      : null,
+                ),
+            ],
+          ),
+          if (item.allowOther) ...[
+            const SizedBox(height: 8),
+            TextField(
+              controller: draft.other,
+              enabled: enabled,
+              onSubmitted: (_) => advance(),
+              decoration: InputDecoration(
+                hintText: 'Other…',
+                fillColor: Theme.of(context).colorScheme.surface,
+              ),
             ),
-            onChanged: (_) => setState(() => _selection = null),
+          ],
+          if (draft.limitError case final error?)
+            Text(
+              error,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              if (draft.step > 0) ...[
+                Expanded(
+                  child: TextButton(
+                    style: TextButton.styleFrom(minimumSize: _tall),
+                    onPressed: enabled ? draft.back : null,
+                    child: const Text('Back'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              Expanded(
+                child: FilledButton(
+                  style: FilledButton.styleFrom(minimumSize: _tall),
+                  onPressed: enabled && draft.canAdvance ? advance : null,
+                  child: Text(last ? 'Submit' : 'Next'),
+                ),
+              ),
+            ],
           ),
         ],
-        const SizedBox(height: 12),
-        FilledButton(
-          style: FilledButton.styleFrom(minimumSize: _tall),
-          onPressed: widget.enabled && (selected != null || custom.isNotEmpty)
-              ? () {
-                  final response = AnswerSelection(
-                    id: item.id,
-                    value: selected?.value ?? custom,
-                    label: selected?.label ?? custom,
-                  );
-                  if (last) {
-                    widget.onAnswer(AnswerItems([..._answers, response]));
-                  } else {
-                    setState(() {
-                      _answers.add(response);
-                      _selection = null;
-                      _other.clear();
-                    });
-                  }
-                }
-              : null,
-          child: Text(last ? 'Submit' : 'Next'),
-        ),
-      ],
-    );
-  }
-
-  @override
-  void dispose() {
-    _other.dispose();
-    super.dispose();
-  }
+      );
+    },
+  );
 }

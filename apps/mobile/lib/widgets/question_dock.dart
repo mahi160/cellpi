@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../protocol/models.dart';
+import '../state/questionnaire_draft.dart';
 import 'question_panel.dart';
 
 typedef PendingQuestion = ({SessionSummary session, Question question});
@@ -57,6 +58,7 @@ class QuestionDock extends StatefulWidget {
     required this.highlight,
     required this.answer,
     required this.open,
+    required this.questionnaireDraft,
   });
   final List<PendingQuestion> pending;
   final bool enabled;
@@ -64,6 +66,8 @@ class QuestionDock extends StatefulWidget {
   final void Function(String sessionId, String questionId, AnswerValue value)
   answer;
   final ValueChanged<String> open;
+  final QuestionnaireDraft Function(String sessionId, Question question)
+  questionnaireDraft;
 
   @override
   State<QuestionDock> createState() => _QuestionDockState();
@@ -73,11 +77,28 @@ class _QuestionDockState extends State<QuestionDock> {
   int _index = 0;
 
   @override
+  void didUpdateWidget(QuestionDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.pending.isEmpty || oldWidget.pending.isEmpty) {
+      _index = 0;
+      return;
+    }
+    final selected = oldWidget.pending[_index];
+    final index = widget.pending.indexWhere(
+      (entry) =>
+          entry.session.id == selected.session.id &&
+          entry.question.id == selected.question.id,
+    );
+    _index = index >= 0 ? index : _index.clamp(0, widget.pending.length - 1);
+  }
+
+  @override
   Widget build(BuildContext context) {
+    if (widget.pending.isEmpty) return const SizedBox.shrink();
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final count = widget.pending.length;
-    final index = _index.clamp(0, count - 1);
+    final index = _index;
     final (:session, :question) = widget.pending[index];
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
@@ -115,11 +136,13 @@ class _QuestionDockState extends State<QuestionDock> {
             ],
           ),
           QuestionPanel(
-            key: ValueKey(question.id),
+            key: ValueKey((session.id, question.id)),
             question: question,
             enabled: widget.enabled,
             highlight: widget.highlight,
             answer: (value) => widget.answer(session.id, question.id, value),
+            questionnaireDraft: (question) =>
+                widget.questionnaireDraft(session.id, question),
             source: Align(
               alignment: Alignment.centerLeft,
               child: TextButton(
