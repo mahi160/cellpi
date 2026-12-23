@@ -12,41 +12,77 @@ import 'questionnaire_draft.dart';
 
 enum ChatHistoryState { reconnecting, waiting, loading, loaded, failed, ended }
 
-class FluorineStore extends ChangeNotifier {
+class _Changes extends ChangeNotifier {
+  bool get watched => hasListeners;
+  void publish() => notifyListeners();
+}
+
+class FluorineStore {
   static const _chatItemLimit = 50;
+  static const _searching = (state: BrokerState.connecting, host: null);
 
   FluorineStore() {
     FlutterForegroundTask.addTaskDataCallback(_receive);
     FlutterForegroundTask.sendDataToTask(requestSnapshot);
   }
 
-  BrokerStatus _connection = (state: BrokerState.connecting, host: null);
+  final _connection = ValueNotifier<BrokerStatus>(_searching);
+  final _directory = _Changes();
+  final _chatChanges = <String, _Changes>{};
   bool _isPaired = false;
   bool _hasDirectory = false;
   int _nextHistoryId = 0;
   final _pendingHistory = <String, ({String id, Timer timer})>{};
   final _historyResults = <String, ChatHistoryState>{};
   List<SessionSummary> _sessions = const [];
+  Map<String, SessionSummary> _sessionsById = const {};
   final _items = <String, Map<String, ChatItem>>{};
   final _questions = <String, Map<String, Question>>{};
   final _commands = <String, List<SlashCommand>>{};
   final _questionnaireDrafts = <(String, String), QuestionnaireDraft>{};
   final themeChanges = ValueNotifier<FluorineTheme?>(null);
 
-  BrokerStatus get connection => _connection;
+  BrokerStatus get connection => _connection.value;
+  ValueListenable<BrokerStatus> get connectionChanges => _connection;
+  Listenable get directoryChanges => _directory;
   bool get isPaired => _isPaired;
+
+  VoidCallback listenToChat(String sessionId, VoidCallback listener) {
+    final changes = _chatChanges.putIfAbsent(sessionId, _Changes.new);
+    changes.addListener(listener);
+    return () {
+      changes.removeListener(listener);
+      _releaseChatChanges(sessionId, changes);
+    };
+  }
+
+  @visibleForTesting
+  int get watchedChatCount => _chatChanges.length;
+
+  void _notifyChat(String sessionId) {
+    final changes = _chatChanges[sessionId];
+    if (changes == null) return;
+    changes.publish();
+    _releaseChatChanges(sessionId, changes);
+  }
+
+  void _releaseChatChanges(String sessionId, _Changes changes) {
+    if (changes.watched || _chatChanges[sessionId] != changes) return;
+    _chatChanges.remove(sessionId);
+    changes.dispose();
+  }
+
   ChatHistoryState historyState(String sessionId) {
-    if (_connection.state != BrokerState.connected) {
+    if (connection.state != BrokerState.connected) {
       return ChatHistoryState.reconnecting;
     }
     if (!_hasDirectory) return ChatHistoryState.waiting;
-    if (!_sessions.any((session) => session.id == sessionId)) {
-      return ChatHistoryState.ended;
-    }
+    if (!_sessionsById.containsKey(sessionId)) return ChatHistoryState.ended;
     return _historyResults[sessionId] ?? ChatHistoryState.loading;
   }
 
   List<SessionSummary> get sessions => _sessions;
+  SessionSummary? sessionFor(String sessionId) => _sessionsById[sessionId];
   FluorineTheme? get theme => themeChanges.value;
 
   List<ChatItem> itemsFor(String sessionId) {
@@ -103,14 +139,13 @@ class FluorineStore extends ChangeNotifier {
             state: data.readEnum('state', BrokerState.values),
             host: data.read<String?>('host'),
           );
-          if (status == _connection) return;
-          _connection = status;
+          if (status == connection) return;
           _clearHistoryRequests();
           if (status.state == BrokerState.connected) {
             // The broker replays every pending question after connecting.
             _questions.clear();
           }
-          notifyListeners();
+          _connection.value = status;
         case 'broker':
           final message = BrokerMessage.fromJson(data.read<JsonMap>('message'));
           if (message == null) return;
@@ -135,19 +170,7 @@ class FluorineStore extends ChangeNotifier {
   void apply(BrokerMessage message) {
     switch (message) {
       case SessionsMessage(:final sessions):
-        _sessions = sessions;
-        _hasDirectory = true;
-        final live = {for (final session in sessions) session.id};
-        _historyResults.removeWhere((id, _) => !live.contains(id));
-        _pendingHistory.removeWhere((id, request) {
-          if (live.contains(id)) return false;
-          request.timer.cancel();
-          return true;
-        });
-        _items.removeWhere((sessionId, _) => !live.contains(sessionId));
-        _questions.removeWhere((sessionId, _) => !live.contains(sessionId));
-        _commands.removeWhere((sessionId, _) => !live.contains(sessionId));
-        _discardDraftsWhere((key, _) => !live.contains(key.$1));
+        _applyDirectory(sessions);
       case HistoryMessage(
         :final sessionId,
         :final items,
@@ -162,20 +185,29 @@ class FluorineStore extends ChangeNotifier {
           _retainItem(retained, item);
         }
         _items[sessionId] = retained;
+        final hadQuestions = _questions[sessionId]?.isNotEmpty ?? false;
         _questions[sessionId] = {
           for (final question in questions) question.id: question,
         };
         _reconcileDrafts(sessionId);
+        _notifyChat(sessionId);
+        if (hadQuestions || questions.isNotEmpty) _directory.publish();
       case HistoryErrorMessage(:final sessionId):
         _historyResults[sessionId] = ChatHistoryState.failed;
+        _notifyChat(sessionId);
       case ItemMessage(:final sessionId, :final item):
         _retainItem(_items[sessionId] ??= {}, item);
+        _notifyChat(sessionId);
       case QuestionMessage(:final sessionId, :final question):
         (_questions[sessionId] ??= {})[question.id] = question;
         _reconcileDrafts(sessionId, questionId: question.id);
+        _notifyChat(sessionId);
+        _directory.publish();
       case QuestionClosedMessage(:final sessionId, :final questionId):
-        _questions[sessionId]?.remove(questionId);
+        final closed = _questions[sessionId]?.remove(questionId);
         _discardDraftsWhere((key, _) => key == (sessionId, questionId));
+        _notifyChat(sessionId);
+        if (closed != null) _directory.publish();
       case ThemeMessage(:final theme):
         themeChanges.value = theme;
       case ChallengeMessage() ||
@@ -184,8 +216,38 @@ class FluorineStore extends ChangeNotifier {
           SyncedMessage():
         return;
     }
-    notifyListeners();
   }
+
+  void _applyDirectory(List<SessionSummary> sessions) {
+    final previous = _sessionsById;
+    final first = !_hasDirectory;
+    _sessions = sessions;
+    final live = _sessionsById = {
+      for (final session in sessions) session.id: session,
+    };
+    _hasDirectory = true;
+    _historyResults.removeWhere((id, _) => !live.containsKey(id));
+    _pendingHistory.removeWhere((id, request) {
+      if (live.containsKey(id)) return false;
+      request.timer.cancel();
+      return true;
+    });
+    _items.removeWhere((id, _) => !live.containsKey(id));
+    _questions.removeWhere((id, _) => !live.containsKey(id));
+    _commands.removeWhere((id, _) => !live.containsKey(id));
+    _discardDraftsWhere((key, _) => !live.containsKey(key.$1));
+    for (final id in _chatChanges.keys.toList()) {
+      if (first || _chatHeader(previous[id]) != _chatHeader(live[id])) {
+        _notifyChat(id);
+      }
+    }
+    _directory.publish();
+  }
+
+  (String, String?, SessionStatus)? _chatHeader(SessionSummary? session) =>
+      session == null
+      ? null
+      : (session.project, session.tmux?.label, session.status);
 
   void _retainItem(Map<String, ChatItem> items, ChatItem item) {
     items[item.id] = item;
@@ -196,14 +258,21 @@ class FluorineStore extends ChangeNotifier {
 
   void resetPairing() {
     _isPaired = false;
-    _connection = (state: BrokerState.connecting, host: null);
     _sessions = const [];
+    _sessionsById = const {};
     _clearHistoryRequests();
     _items.clear();
     _questions.clear();
     _commands.clear();
     _discardDraftsWhere((_, _) => true);
-    notifyListeners();
+    if (connection == _searching) {
+      for (final id in _chatChanges.keys.toList()) {
+        _notifyChat(id);
+      }
+    } else {
+      _connection.value = _searching;
+    }
+    _directory.publish();
   }
 
   void open(String sessionId, {bool retry = false, bool refresh = false}) {
@@ -224,7 +293,7 @@ class FluorineStore extends ChangeNotifier {
     _historyResults.remove(sessionId);
     _pendingHistory[sessionId] = (id: id, timer: timer);
     _send(OpenMessage(sessionId, id));
-    if (retry) notifyListeners();
+    if (retry) _notifyChat(sessionId);
   }
 
   bool _takeHistoryRequest(String sessionId, String? id) {
@@ -255,12 +324,16 @@ class FluorineStore extends ChangeNotifier {
   void _send(AppMessage message) =>
       FlutterForegroundTask.sendDataToTask(message.toJson());
 
-  @override
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_receive);
     _clearHistoryRequests();
     themeChanges.dispose();
+    _connection.dispose();
+    _directory.dispose();
+    for (final changes in _chatChanges.values) {
+      changes.dispose();
+    }
+    _chatChanges.clear();
     _discardDraftsWhere((_, _) => true);
-    super.dispose();
   }
 }

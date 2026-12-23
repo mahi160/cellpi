@@ -129,7 +129,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: store,
+    listenable: Listenable.merge([
+      store.directoryChanges,
+      store.connectionChanges,
+      store.themeChanges,
+    ]),
     builder: (context, _) {
       final palette = store.theme ?? fallbackTheme;
       final colors = Theme.of(context).colorScheme;

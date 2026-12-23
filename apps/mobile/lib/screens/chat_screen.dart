@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:collection';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -44,17 +43,54 @@ class _ChatScreenState extends State<ChatScreen> {
   int _questionIndex = 0;
   late String? _targetQuestionId = widget.questionId;
   bool _targetClosed = false;
+  late VoidCallback _stopChatUpdates;
 
   @override
   void initState() {
     super.initState();
-    widget.store.addListener(_updated);
     widget.alerts?.addListener(_alerted);
-    widget.store.open(widget.sessionId, refresh: true);
-    // After open: a cached history must not count as proof the target closed.
-    _syncQuestions();
+    _watchChat();
     _scrollAfterLayout();
     unawaited(cancelAlert(widget.sessionId));
+  }
+
+  void _watchChat() {
+    final store = widget.store;
+    _stopChatUpdates = store.listenToChat(widget.sessionId, _updated);
+    store.connectionChanges.addListener(_updated);
+    store.themeChanges.addListener(_updated);
+    store.open(widget.sessionId, refresh: true);
+    // After open: a cached history must not count as proof the target closed.
+    _syncQuestions();
+  }
+
+  void _unwatchChat(FluorineStore store) {
+    _stopChatUpdates();
+    store.connectionChanges.removeListener(_updated);
+    store.themeChanges.removeListener(_updated);
+  }
+
+  @override
+  void didUpdateWidget(ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.alerts != widget.alerts) {
+      oldWidget.alerts?.removeListener(_alerted);
+      widget.alerts?.addListener(_alerted);
+    }
+    final changedSession = oldWidget.sessionId != widget.sessionId;
+    if (!changedSession && oldWidget.store == widget.store) return;
+    _unwatchChat(oldWidget.store);
+    if (changedSession) {
+      _draft.clear();
+      _deferredQuestionId = null;
+      _selectedQuestionId = null;
+      _questionIndex = 0;
+      _targetQuestionId = widget.questionId;
+      _targetClosed = false;
+      unawaited(cancelAlert(widget.sessionId));
+    }
+    _watchChat();
+    _scrollAfterLayout();
   }
 
   void _alerted() {
@@ -124,9 +160,7 @@ class _ChatScreenState extends State<ChatScreen> {
   Widget build(BuildContext context) {
     final store = widget.store;
     final id = widget.sessionId;
-    final session = store.sessions
-        .where((session) => session.id == id)
-        .firstOrNull;
+    final session = store.sessionFor(id);
     final items = store.itemsFor(id);
     final questions = store.questionsFor(id);
     final connected = store.connection.state == BrokerState.connected;
@@ -317,7 +351,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   @override
   void dispose() {
-    widget.store.removeListener(_updated);
+    _unwatchChat(widget.store);
     widget.alerts?.removeListener(_alerted);
     _scroll.dispose();
     _draft.dispose();

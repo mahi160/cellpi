@@ -1,6 +1,6 @@
 # 47 — Rebuild only affected conversations
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** 45
@@ -20,6 +20,6 @@ Use existing Flutter primitives. Separate directory, per-session and connection 
 
 ## Done when
 
-- [ ] Relevant session status, questions, theme and connection changes still reach their consumers. Removed chats and disposed routes release listeners. Preserve scroll-follow behavior.
-- [ ] Instrument widget builds or listener counts for two sessions. Verify item-only isolation, question visibility, reconnect, reset and repeated route disposal.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Relevant session status, questions, theme and connection changes still reach their consumers. Removed chats and disposed routes release listeners. Preserve scroll-follow behavior.
+- [x] Instrument widget builds or listener counts for two sessions. Verify item-only isolation, question visibility, reconnect, reset and repeated route disposal.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
