@@ -109,7 +109,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 
 - [ ] [63 — Recover interrupted installs without downloading twice](63-update-recovery.md) · S · blocked by 23
 - [x] [64 — Reject invalid or colliding Android versions](64-release-versions.md) · S
-- [ ] [65 — Gate publication on JS and Flutter verification](65-release-gates.md) · S
+- [x] [65 — Gate publication on JS and Flutter verification](65-release-gates.md) · S
 
 ### Device acceptance
 
