@@ -32,6 +32,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Release? _update;
   bool _downloading = false;
   double? _progress;
+  List<SessionSummary>? _journalSource;
+  List<JournalEntry> _journal = const [];
 
   @override
   void initState() {
@@ -165,7 +167,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
           status.state == BrokerState.disconnected ||
           status.state == BrokerState.notPaired;
       final sessions = store.sessions;
-      final visible = sessionJournal(sessions);
+      if (!identical(sessions, _journalSource)) {
+        _journal = sessionJournal(sessions);
+        _journalSource = sessions;
+      }
+      final visible = _journal;
       final pending = <PendingQuestion>[
         for (final entry in visible)
           for (final session in entry.sessions)

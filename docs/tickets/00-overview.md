@@ -85,7 +85,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [45 — Read one session without copying all histories](45-session-accessors.md) · S
 - [x] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
 - [x] [47 — Rebuild only affected conversations](47-scoped-updates.md) · M · blocked by 45
-- [ ] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
+- [x] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
 - [ ] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M
 - [ ] [50 — Stream only the visible conversation](50-active-subscription.md) · L · blocked by 33, 47
 - [ ] [51 — Bound extension history transformation](51-bounded-history.md) · M · blocked by 44

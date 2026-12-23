@@ -20,11 +20,9 @@ List<JournalEntry> sessionJournal(List<SessionSummary> sessions) {
     }
   }
 
-  final ordered = [...sessions]
-    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   final entries = <JournalEntry>[];
   final groups = <String, List<SessionSummary>>{};
-  for (final session in ordered) {
+  for (final session in _newestFirst(sessions)) {
     final workspace = workspaceById[session.id];
     if (workspace == null || workspaceCounts[workspace] == 1) {
       entries.add((workspace: null, sessions: [session]));
@@ -39,4 +37,18 @@ List<JournalEntry> sessionJournal(List<SessionSummary> sessions) {
         .add(session);
   }
   return entries;
+}
+
+Iterable<SessionSummary> _newestFirst(List<SessionSummary> sessions) {
+  for (var i = 1; i < sessions.length; i++) {
+    if (sessions[i - 1].updatedAt < sessions[i].updatedAt) {
+      final ranked = sessions.indexed.toList()
+        ..sort((a, b) {
+          final newest = b.$2.updatedAt.compareTo(a.$2.updatedAt);
+          return newest == 0 ? a.$1.compareTo(b.$1) : newest;
+        });
+      return ranked.map((entry) => entry.$2);
+    }
+  }
+  return sessions;
 }
