@@ -66,7 +66,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [31 — Revise previous questionnaire answers](31-questionnaire-back.md) · S · blocked by 30
 - [x] [32 — Validate prompt and answer limits consistently](32-input-limits.md) · S
 - [x] [33 — Make chat history loading and retry explicit](33-history-states.md) · M
-- [ ] [34 — Report prompt delivery without losing text](34-prompt-delivery.md) · L · blocked by 26
+- [x] [34 — Report prompt delivery without losing text](34-prompt-delivery.md) · L · blocked by 26
 
 ### Notifications and connection reliability
 

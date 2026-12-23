@@ -98,8 +98,15 @@ void main() {
     await tester.tap(stop);
     await tester.pumpAndSettle();
     expect(sent, [
-      {'t': 'prompt', 'sessionId': 's', 'text': multiline, 'deliverAs': 'steer'},
+      {
+        't': 'prompt',
+        'sessionId': 's',
+        'text': multiline,
+        'deliverAs': 'steer',
+        'requestId': isA<String>(),
+      },
       {'t': 'abort', 'sessionId': 's'},
     ]);
+    store.resetPairing();
   });
 }

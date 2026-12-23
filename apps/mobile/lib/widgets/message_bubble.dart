@@ -5,9 +5,22 @@ import 'package:material_ui/material_ui.dart';
 import '../protocol/models.dart';
 import '../ui/theme.dart';
 
-class MessageBubble extends StatelessWidget {
+class MessageBubble extends StatefulWidget {
   const MessageBubble({super.key, required this.item});
   final ChatItem item;
+
+  @override
+  State<MessageBubble> createState() => _MessageBubbleState();
+}
+
+class _MessageBubbleState extends State<MessageBubble> {
+  // Redrawing a growing reply would drop the selection, so it holds still meanwhile.
+  late ChatItem _shown = widget.item;
+  bool _selected = false;
+
+  void _selection(bool selected) {
+    if (selected != _selected) setState(() => _selected = selected);
+  }
 
   Future<void> _showLink(BuildContext context, String href) async {
     final uri = Uri.tryParse(href);
@@ -39,6 +52,18 @@ class MessageBubble extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (!_selected) _shown = widget.item;
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (!focused) _selection(false);
+      },
+      child: _bubble(context, _shown),
+    );
+  }
+
+  Widget _bubble(BuildContext context, ChatItem item) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     if (item.role == ChatRole.notice) {
@@ -79,6 +104,8 @@ class MessageBubble extends StatelessWidget {
                 ),
                 child: SelectableText(
                   item.text,
+                  onSelectionChanged: (selection, _) =>
+                      _selection(!selection.isCollapsed),
                   style: TextStyle(color: readableOn(colors.onPrimaryContainer, fill)),
                 ),
               ),
@@ -105,6 +132,8 @@ class MessageBubble extends StatelessWidget {
           child: MarkdownBody(
             data: item.text,
             selectable: true,
+            onSelectionChanged: (_, selection, _) =>
+                _selection(!selection.isCollapsed),
             contextMenuBuilder: (_, state) =>
                 AdaptiveTextSelectionToolbar.editableText(editableTextState: state),
             onTapLink: (_, href, _) {

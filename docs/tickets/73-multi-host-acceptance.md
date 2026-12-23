@@ -28,3 +28,4 @@ Verify the installed app against real hosts and record the result without publis
 - Pending: Pair the Linux host on this phone, confirm both brokers via MagicDNS while off the LAN, and exercise the remaining device cases above. The Ubuntu systemd smoke test in ticket 66 was not a two-host phone test.
 - Passed: `vp check`, `vp test` (43 tests), `flutter analyze`, and `flutter test` (78 tests).
 - Ticket 74 changed the application ID, so the upgrade check and command alias are gone. A signed 0.1.1 (code 101) `dev.cellpi.app` APK is installed on the phone and paired with the Mac over the LAN. The Linux, Tailscale and multi-host checks remain.
+- Linux host terrorcastle (Arch, Node 26): v0.2.0 broker runs as the `cellpi-broker` systemd user service with linger on, Pi's extension reports connected, and TCP 47821 is reachable from the Mac by tailnet name. Not yet paired with the phone or checked after a reboot.

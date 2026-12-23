@@ -107,13 +107,25 @@ void main() {
 
     await tester.tap(find.byTooltip('Send prompt'));
     await tester.pumpAndSettle();
-    expect(editingValue().text, isEmpty);
-    expect(
-      sent.whereType<Map>().where((message) => message['t'] == 'prompt'),
-      [
-        {'t': 'prompt', 'sessionId': 'first', 'text': draft.text},
-      ],
+    expect(editingValue().text, draft.text);
+    final prompt = sent.whereType<Map>().singleWhere(
+      (message) => message['t'] == 'prompt',
     );
+    expect(prompt, {
+      't': 'prompt',
+      'sessionId': 'first',
+      'text': draft.text,
+      'requestId': isA<String>(),
+    });
+    store.apply(
+      PromptResultMessage(
+        'first',
+        prompt['requestId'] as String,
+        PromptOutcome.accepted,
+      ),
+    );
+    await tester.pump();
+    expect(editingValue().text, isEmpty);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 }

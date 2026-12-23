@@ -215,13 +215,27 @@ void main() {
     await _until(
       () => store.historyState(macSession) == ChatHistoryState.reconnecting,
     );
+    expect(store.promptDraftFor(macSession).sending, isFalse);
+    expect(store.promptDraftFor(macSession).error, contains("Couldn't confirm"));
     store.prompt(macSession, 'offline');
+    expect(store.promptDraftFor(macSession).error, 'Not connected. Not sent.');
     expect(store.historyState(linuxSession), ChatHistoryState.loaded);
     a.connect();
     a.snapshot('mac');
     a.onMessage({'t': 'synced'});
     await _until(() => store.questionsFor(macSession).isEmpty);
     expect(a.sent.whereType<PromptMessage>(), hasLength(1));
+    store.prompt(macSession, 'again');
+    await _until(() => a.sent.whereType<PromptMessage>().length == 2);
+    a.onMessage({
+      't': 'prompt_result',
+      'sessionId': 'same-session',
+      'requestId': a.sent.whereType<PromptMessage>().last.requestId,
+      'outcome': 'rejected',
+      'error': 'Pi is busy.',
+    });
+    await _until(() => !store.promptDraftFor(macSession).sending);
+    expect(store.promptDraftFor(macSession).error, 'Pi is busy.');
     b.question();
     await _until(() => store.questionsFor(linuxSession).isNotEmpty);
 

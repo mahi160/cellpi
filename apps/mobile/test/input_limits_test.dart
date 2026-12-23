@@ -110,7 +110,12 @@ void main() {
           sent.whereType<Map>().where((message) => message['t'] == type),
           [
             if (kind == 'prompt')
-              {'t': 'prompt', 'sessionId': 'session', 'text': limit}
+              {
+                't': 'prompt',
+                'sessionId': 'session',
+                'text': limit,
+                'requestId': isA<String>(),
+              }
             else
               {
                 't': 'answer',
@@ -125,6 +130,8 @@ void main() {
           ],
         );
         await tester.pumpWidget(const SizedBox.shrink());
+        // The store outlives the widget tree; stop its delivery timer.
+        store.resetPairing();
       });
     }
   }

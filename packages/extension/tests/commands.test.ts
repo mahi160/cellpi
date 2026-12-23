@@ -116,6 +116,27 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
             item: { role: "notice", text: "Run /cellpi pair in the terminal." },
           });
         }
+        send({ t: "prompt", text: "/cellpi pair", deliverAs: "steer", requestId: "local" });
+        expect(await receive()).toEqual({
+          t: "prompt_result",
+          requestId: "local",
+          error: "Run /cellpi pair in the terminal.",
+        });
+        send({ t: "prompt", text: "/echo busy", deliverAs: "steer", requestId: "blocked" });
+        expect(await receive()).toEqual({
+          t: "prompt_result",
+          requestId: "blocked",
+          error: "Pi is busy; the command was not run.",
+        });
+        send({ t: "prompt", text: "hello", deliverAs: "steer", requestId: "idle" });
+        const replies = [await receive(), await receive()];
+        expect(replies).toContainEqual({ t: "prompt_result", requestId: "idle" });
+        expect(replies).toContainEqual(
+          expect.objectContaining({
+            t: "item",
+            item: expect.objectContaining({ text: "Input: hello" }),
+          }),
+        );
         send({ t: "prompt", text: "/cellpi:42", deliverAs: "steer" });
         expect(await receive()).toMatchObject({
           t: "item",

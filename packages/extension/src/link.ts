@@ -64,7 +64,14 @@ function parseAction(line: string): Action | null {
         "deliverAs" in value &&
         (value.deliverAs === "steer" || value.deliverAs === "followUp")
       ) {
-        return { t: "prompt", text: value.text, deliverAs: value.deliverAs };
+        return {
+          t: "prompt",
+          text: value.text,
+          deliverAs: value.deliverAs,
+          ...("requestId" in value && typeof value.requestId === "string"
+            ? { requestId: value.requestId }
+            : {}),
+        };
       }
       break;
     case "abort":

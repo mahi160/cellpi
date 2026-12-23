@@ -467,6 +467,74 @@ test("a second runtime takes over a session without inheriting old requests or q
   });
 });
 
+test("reports each prompt's outcome only to the phone that sent it", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await fixture(async ({ key, url, path, registry }) => {
+      const ext = await extension(path, registry, "one");
+      const app = await phone(url, key);
+      const observer = await phone(url, key);
+      for (const client of [app, observer]) {
+        client.hello();
+        await client.receive();
+        await client.receive();
+      }
+
+      async function prompt(requestId: string) {
+        app.send({ t: "prompt", sessionId: "one", text: "Go", requestId });
+        const message = await ext.receive();
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          !("requestId" in message) ||
+          typeof message.requestId !== "string"
+        ) {
+          throw new Error("Expected an extension prompt request");
+        }
+        expect(message).toMatchObject({ t: "prompt", text: "Go" });
+        expect(message.requestId).not.toBe(requestId);
+        return message.requestId;
+      }
+      const result = (requestId: string, outcome: string) => ({
+        t: "prompt_result",
+        sessionId: "one",
+        requestId,
+        outcome,
+      });
+
+      ext.send({ t: "prompt_result", requestId: await prompt("ok") });
+      expect(await app.receive()).toEqual(result("ok", "accepted"));
+
+      ext.send({ t: "prompt_result", requestId: await prompt("busy"), error: "Pi is busy" });
+      expect(await app.receive()).toEqual({ ...result("busy", "rejected"), error: "Pi is busy" });
+
+      const late = await prompt("slow");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await app.receive()).toEqual(result("slow", "unknown"));
+      ext.send({ t: "prompt_result", requestId: late });
+      ext.send({ t: "prompt_result", requestId: await prompt("next") });
+      expect(await app.receive()).toEqual(result("next", "accepted"));
+
+      app.send({ t: "prompt", sessionId: "missing", text: "Go", requestId: "gone" });
+      expect(await app.receive()).toEqual({
+        t: "prompt_result",
+        sessionId: "missing",
+        requestId: "gone",
+        outcome: "rejected",
+        error: "This session has ended.",
+      });
+
+      await prompt("dropped");
+      ext.close();
+      expect(await app.receive()).toEqual(result("dropped", "unknown"));
+      expect(await app.receive()).toEqual({ t: "sessions", sessions: [] });
+      expect(await observer.receive()).toEqual({ t: "sessions", sessions: [] });
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("correlates a timed-out open, retry, and session removal on one connection", async () => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {

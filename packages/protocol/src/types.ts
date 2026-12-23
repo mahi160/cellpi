@@ -52,6 +52,8 @@ export type SlashCommand = {
   source: "extension" | "prompt" | "skill";
 };
 
+export type PromptOutcome = "accepted" | "rejected" | "unknown";
+
 export type ExtToBroker =
   | { t: "register"; session: SessionInfo }
   | { t: "status"; status: Status; lastLine?: string }
@@ -60,11 +62,12 @@ export type ExtToBroker =
   | { t: "question"; question: Question }
   | { t: "question_closed"; questionId: string }
   | { t: "settled"; outcome: "done" | "error" | "aborted"; preview: string; durationMs: number }
-  | { t: "pair"; requestId: string };
+  | { t: "pair"; requestId: string }
+  | { t: "prompt_result"; requestId: string; error?: string };
 
 export type BrokerToExt =
   | { t: "open"; requestId: string }
-  | { t: "prompt"; text: string; deliverAs: "steer" | "followUp" }
+  | { t: "prompt"; text: string; deliverAs: "steer" | "followUp"; requestId?: string }
   | { t: "abort" }
   | { t: "answer"; questionId: string; value: AnswerValue }
   | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload };
@@ -73,7 +76,13 @@ export type AppToBroker =
   | { t: "hello"; c: string; client: string; visibleChat?: true }
   | { t: "open"; sessionId: string; requestId?: string }
   | { t: "close" }
-  | { t: "prompt"; sessionId: string; text: string; deliverAs?: "steer" | "followUp" }
+  | {
+      t: "prompt";
+      sessionId: string;
+      text: string;
+      deliverAs?: "steer" | "followUp";
+      requestId?: string;
+    }
   | { t: "abort"; sessionId: string }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };
 
@@ -89,6 +98,13 @@ export type BrokerToApp =
       commands: SlashCommand[];
     }
   | { t: "history_error"; sessionId: string; requestId: string }
+  | {
+      t: "prompt_result";
+      sessionId: string;
+      requestId: string;
+      outcome: PromptOutcome;
+      error?: string;
+    }
   | { t: "item"; sessionId: string; item: ChatItem }
   | { t: "question"; sessionId: string; question: Question }
   | { t: "question_closed"; sessionId: string; questionId: string }

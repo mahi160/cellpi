@@ -9,7 +9,11 @@ import '../connection/task.dart';
 import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
+import 'prompt_draft.dart';
 import 'questionnaire_draft.dart';
+
+const _unconfirmed =
+    "Couldn't confirm that Pi got this. Check the chat before sending again.";
 
 enum ChatHistoryState { reconnecting, waiting, loading, loaded, failed, ended }
 
@@ -51,6 +55,8 @@ class CellPiStore {
   final _questions = <String, Map<String, Question>>{};
   final _commands = <String, List<SlashCommand>>{};
   final _questionnaireDrafts = <(String, String), QuestionnaireDraft>{};
+  final _prompts = <String, PromptDraft>{};
+  var _nextPromptId = 0;
 
   BrokerStatus get connection => _connection.value;
   ValueListenable<BrokerStatus> get connectionChanges => _connection;
@@ -176,6 +182,9 @@ class CellPiStore {
             host: data.read<String?>('host'),
           );
           if (status == connection) return;
+          if (status.state != BrokerState.connected) {
+            _abandonPrompts((id) => splitSessionId(id) == null);
+          }
           if (hosts.isNotEmpty) {
             _connection.value = status;
             return;
@@ -247,6 +256,7 @@ class CellPiStore {
     if (hosts[hostId]?.revision != revision) return;
     _hostChanges.value = Map.unmodifiable({...hosts}..remove(hostId));
     _resetHostConnection(hostId);
+    _discardPromptsWhere((id) => splitSessionId(id)?.hostId == hostId);
     _hostSessions.remove(hostId);
     _applyMergedDirectory();
     _notifyHostChats(hostId);
@@ -254,6 +264,7 @@ class CellPiStore {
   }
 
   void _resetHostConnection(String hostId) {
+    _abandonPrompts((id) => splitSessionId(id)?.hostId == hostId);
     _authoritativeHosts.remove(hostId);
     _hostSupportsClose.remove(hostId);
     _questionReplay.remove(hostId);
@@ -387,6 +398,13 @@ class CellPiStore {
         _discardDraftsWhere((key, _) => key == (sessionId, questionId));
         _notifyChat(sessionId);
         if (closed != null) _directory.publish();
+      case PromptResultMessage(
+        :final sessionId,
+        :final requestId,
+        :final outcome,
+        :final error,
+      ):
+        _settlePrompt(sessionId, requestId, outcome, error);
       case ChallengeMessage() ||
           ErrorMessage() ||
           NotifyMessage() ||
@@ -443,6 +461,7 @@ class CellPiStore {
     _questions.clear();
     _commands.clear();
     _discardDraftsWhere((_, _) => true);
+    _discardPromptsWhere((_) => true);
     if (connection == _searching) {
       for (final id in _chatChanges.keys.toList()) {
         _notifyChat(id);
@@ -528,24 +547,87 @@ class CellPiStore {
     _historyResults.clear();
   }
 
-  void prompt(String sessionId, String text, {DeliverAs? deliverAs}) =>
-      _send(PromptMessage(sessionId, text, deliverAs: deliverAs));
+  PromptDraft promptDraftFor(String sessionId) =>
+      _prompts[sessionId] ??= PromptDraft();
+
+  /// Sends one prompt per session at a time; the draft keeps the text until
+  /// the host answers.
+  void prompt(String sessionId, String text, {DeliverAs? deliverAs}) {
+    final draft = promptDraftFor(sessionId);
+    if (draft.sending) return;
+    final id = '${DateTime.now().microsecondsSinceEpoch}-${++_nextPromptId}';
+    final sent = _send(
+      PromptMessage(sessionId, text, deliverAs: deliverAs, requestId: id),
+    );
+    draft.error = sent ? null : 'Not connected. Not sent.';
+    if (sent) {
+      draft.pending = (
+        id: id,
+        text: text,
+        timeout: Timer(
+          const Duration(seconds: 10),
+          () => _settlePrompt(sessionId, id, PromptOutcome.unknown),
+        ),
+      );
+    }
+    _notifyChat(sessionId);
+  }
+
+  void _settlePrompt(
+    String sessionId,
+    String requestId,
+    PromptOutcome outcome, [
+    String? error,
+  ]) {
+    final draft = _prompts[sessionId];
+    final pending = draft?.pending;
+    if (draft == null || pending == null || pending.id != requestId) return;
+    pending.timeout.cancel();
+    draft.pending = null;
+    switch (outcome) {
+      case PromptOutcome.accepted:
+        if (draft.text.text.trim() == pending.text) draft.text.clear();
+      case PromptOutcome.rejected:
+        draft.error = error ?? 'Pi rejected this prompt.';
+      case PromptOutcome.unknown:
+        draft.error = _unconfirmed;
+    }
+    _notifyChat(sessionId);
+  }
+
+  void _abandonPrompts(bool Function(String sessionId) test) {
+    for (final MapEntry(:key, :value) in _prompts.entries.toList()) {
+      if (value.pending case final pending? when test(key)) {
+        _settlePrompt(key, pending.id, PromptOutcome.unknown);
+      }
+    }
+  }
+
+  void _discardPromptsWhere(bool Function(String sessionId) test) {
+    _prompts.removeWhere((sessionId, draft) {
+      if (!test(sessionId)) return false;
+      draft.pending?.timeout.cancel();
+      return true;
+    });
+  }
 
   void abort(String sessionId) => _send(AbortMessage(sessionId));
 
   void answer(String sessionId, String questionId, AnswerValue value) =>
       _send(AnswerMessage(sessionId, questionId, value));
 
-  void _send(AppMessage message, {String? sessionId}) {
+  bool _send(AppMessage message, {String? sessionId}) {
     final data = message.toJson();
     final localId = sessionId ?? data['sessionId'];
     final scope = localId is String ? splitSessionId(localId) : null;
     if (scope == null) {
       FlutterForegroundTask.sendDataToTask(data);
-      return;
+      return true;
     }
     final host = hosts[scope.hostId];
-    if (host == null || host.status.state != BrokerState.connected) return;
+    if (host == null || host.status.state != BrokerState.connected) {
+      return false;
+    }
     FlutterForegroundTask.sendDataToTask({
       'hostId': scope.hostId,
       'revision': host.revision,
@@ -554,11 +636,13 @@ class CellPiStore {
         if (data.containsKey('sessionId')) 'sessionId': scope.sessionId,
       },
     });
+    return true;
   }
 
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_receive);
     _clearHistoryRequests();
+    _discardPromptsWhere((_) => true);
     _connection.dispose();
     _hostChanges.dispose();
     _directory.dispose();

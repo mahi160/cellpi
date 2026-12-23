@@ -5,6 +5,7 @@ import type {
   BrokerToExt,
   ChatItem,
   ExtToBroker,
+  PromptOutcome,
   Question,
   SessionSummary,
   SlashCommand,
@@ -17,10 +18,16 @@ type HistoryRequest = {
   reject: (error: Error) => void;
   timer: ReturnType<typeof setTimeout>;
 };
+type PromptResult = { outcome: PromptOutcome; error?: string };
+type PromptRequest = {
+  resolve: (result: PromptResult) => void;
+  timer: ReturnType<typeof setTimeout>;
+};
 type Entry = {
   summary: SessionSummary;
   questions: Map<string, Question>;
   history: Map<string, HistoryRequest>;
+  prompts: Map<string, PromptRequest>;
 };
 type Settled = Extract<ExtToBroker, { t: "settled" }>;
 
@@ -45,18 +52,19 @@ export class Registry extends EventEmitter<RegistryEvents> {
       if (entry?.summary.id === message.session.id) {
         Object.assign(entry.summary, message.session, { updatedAt: Date.now() });
       } else {
-        if (entry) this.#cancelHistory(entry);
+        if (entry) this.#cancelRequests(entry);
         const replaced = this.#find(message.session.id);
         this.#entries.set(connection, {
           summary: { ...message.session, status: "idle", lastLine: "", updatedAt: Date.now() },
           questions: new Map(),
           history: new Map(),
+          prompts: new Map(),
         });
         if (replaced) {
           const [displaced, previous] = replaced;
           this.#retired.add(displaced);
           this.#entries.delete(displaced);
-          this.#cancelHistory(previous);
+          this.#cancelRequests(previous);
           for (const questionId of previous.questions.keys()) {
             this.emit("question_closed", message.session.id, questionId);
           }
@@ -103,6 +111,18 @@ export class Registry extends EventEmitter<RegistryEvents> {
       }
       case "pair":
         return;
+      case "prompt_result": {
+        const request = entry.prompts.get(message.requestId);
+        if (!request) return;
+        clearTimeout(request.timer);
+        entry.prompts.delete(message.requestId);
+        request.resolve(
+          message.error === undefined
+            ? { outcome: "accepted" }
+            : { outcome: "rejected", error: message.error },
+        );
+        return;
+      }
     }
 
     summary.updatedAt = Date.now();
@@ -121,7 +141,7 @@ export class Registry extends EventEmitter<RegistryEvents> {
     const entry = this.#entries.get(connection);
     if (!entry) return;
     this.#entries.delete(connection);
-    this.#cancelHistory(entry);
+    this.#cancelRequests(entry);
     this.emit("sessions", entry.summary.id);
   }
 
@@ -171,8 +191,24 @@ export class Registry extends EventEmitter<RegistryEvents> {
     });
   }
 
-  prompt(sessionId: string, text: string, deliverAs: "steer" | "followUp"): boolean {
-    return this.#route(sessionId, { t: "prompt", text, deliverAs });
+  prompt(
+    sessionId: string,
+    text: string,
+    deliverAs: "steer" | "followUp",
+    onResult?: (result: PromptResult) => void,
+  ): boolean {
+    if (!onResult) return this.#route(sessionId, { t: "prompt", text, deliverAs });
+    const match = this.#find(sessionId);
+    if (!match) return false;
+    const [connection, { prompts }] = match;
+    const requestId = randomUUID();
+    const timer = setTimeout(() => {
+      prompts.delete(requestId);
+      onResult({ outcome: "unknown" });
+    }, 5_000);
+    prompts.set(requestId, { resolve: onResult, timer });
+    connection({ t: "prompt", text, deliverAs, requestId });
+    return true;
   }
 
   abort(sessionId: string): boolean {
@@ -196,7 +232,12 @@ export class Registry extends EventEmitter<RegistryEvents> {
     return true;
   }
 
-  #cancelHistory({ history }: Entry) {
+  #cancelRequests({ history, prompts }: Entry) {
+    for (const request of prompts.values()) {
+      clearTimeout(request.timer);
+      request.resolve({ outcome: "unknown" });
+    }
+    prompts.clear();
     for (const request of history.values()) {
       clearTimeout(request.timer);
       request.reject(new Error("Session disconnected or changed"));
