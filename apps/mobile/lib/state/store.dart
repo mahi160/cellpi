@@ -13,6 +13,8 @@ import 'questionnaire_draft.dart';
 enum ChatHistoryState { reconnecting, waiting, loading, loaded, failed, ended }
 
 class FluorineStore extends ChangeNotifier {
+  static const _chatItemLimit = 50;
+
   FluorineStore() {
     FlutterForegroundTask.addTaskDataCallback(_receive);
     FlutterForegroundTask.sendDataToTask(requestSnapshot);
@@ -155,7 +157,11 @@ class FluorineStore extends ChangeNotifier {
         _pendingHistory.remove(sessionId)?.timer.cancel();
         _historyResults[sessionId] = ChatHistoryState.loaded;
         _commands[sessionId] = commands;
-        _items[sessionId] = {for (final item in items) item.id: item};
+        final retained = <String, ChatItem>{};
+        for (final item in items) {
+          _retainItem(retained, item);
+        }
+        _items[sessionId] = retained;
         _questions[sessionId] = {
           for (final question in questions) question.id: question,
         };
@@ -163,7 +169,7 @@ class FluorineStore extends ChangeNotifier {
       case HistoryErrorMessage(:final sessionId):
         _historyResults[sessionId] = ChatHistoryState.failed;
       case ItemMessage(:final sessionId, :final item):
-        (_items[sessionId] ??= {})[item.id] = item;
+        _retainItem(_items[sessionId] ??= {}, item);
       case QuestionMessage(:final sessionId, :final question):
         (_questions[sessionId] ??= {})[question.id] = question;
         _reconcileDrafts(sessionId, questionId: question.id);
@@ -179,6 +185,11 @@ class FluorineStore extends ChangeNotifier {
         return;
     }
     notifyListeners();
+  }
+
+  void _retainItem(Map<String, ChatItem> items, ChatItem item) {
+    items[item.id] = item;
+    if (items.length > _chatItemLimit) items.remove(items.keys.first);
   }
 
   void markPaired() => _isPaired = true;

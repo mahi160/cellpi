@@ -36,7 +36,7 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | LaunchAgent label | `dev.fluorine.broker` |
 | Bonjour service | `fluorine._fluorine._tcp.local.`, port `47821` |
 | Discovery window | 5 s per connection attempt |
-| History sent on open | last 50 chat items |
+| History sent on open / mobile chat retention | 50 chat items per session |
 | Mac "active" threshold | HID idle time < 120 000 ms |
 | Min run length to notify | 3 000 ms (same as pi-notify) |
 | Clip lengths | item text 4 000 chars, `lastLine` 120, notify preview 100 |
@@ -88,7 +88,7 @@ type ChatItem = {
 - Tool items come from `tool_execution_start` / `tool_execution_end`. `id` = `toolCallId`. `text` = tool name plus a one-line argument summary (e.g. `bash: pnpm test`, `read: src/x.ts`), clipped to 120 chars.
 - `notice` is for `ctx.ui.notify` messages and errors.
 - History (on `open`) is built from `ctx.sessionManager.buildContextEntries()`, mapped with the same rules, last 50 items.
-- The mobile store returns ordered, read-only item and question snapshots for the requested session only. No stored entries for that ID means an empty list.
+- The mobile store returns ordered, read-only item and question snapshots for the requested session only. No stored entries for that ID means an empty list. A history snapshot replaces the retained items. Each new live item appends in arrival order and evicts the oldest retained item if the 50-item window is full. Updating a retained ID keeps its position and does not evict anything. Pending questions are not part of this window.
 
 ## Questions
 

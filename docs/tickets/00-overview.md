@@ -83,7 +83,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 
 - [x] [44 — Remove the unused broker chat cache](44-remove-item-cache.md) · S
 - [x] [45 — Read one session without copying all histories](45-session-accessors.md) · S
-- [ ] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
+- [x] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
 - [ ] [47 — Rebuild only affected conversations](47-scoped-updates.md) · M · blocked by 45
 - [ ] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
 - [ ] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M

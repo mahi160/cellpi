@@ -28,15 +28,18 @@ Question question(String id, String title) => Question(
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
+  late FluorineStore store;
 
-  test('session reads are ordered, read-only and isolated by ID', () {
+  setUp(() {
     const channel = MethodChannel('flutter_foreground_task/methods');
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (_) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final store = FluorineStore();
+    store = FluorineStore();
     addTearDown(store.dispose);
+  });
 
+  test('session reads are ordered, read-only and isolated by ID', () {
     final one = session('one');
     final two = session('two');
     final first = item('shared', 'Draft');
@@ -72,5 +75,47 @@ void main() {
     expect(store.questionsFor(one.id), isEmpty);
     expect(store.itemsFor(two.id), [other]);
     expect(store.questionsFor(two.id), [otherQuestion]);
+  });
+
+  test('live items retain the most recent 50 distinct items per session', () {
+    final one = session('one');
+    final two = session('two');
+    final history = List.generate(50, (i) => item('$i', 'History'));
+    final pending = question('q', 'Pending?');
+    final other = item('0', 'In two');
+    store.apply(SessionsMessage([one, two]));
+    store.apply(HistoryMessage(one.id, history, [pending], []));
+    store.apply(HistoryMessage(two.id, [other], [], []));
+    expect(store.itemsFor(one.id), history);
+
+    for (var i = 0; i < 10; i++) {
+      store.apply(ItemMessage(one.id, item('0', 'Revision $i')));
+    }
+    final revised = store.itemsFor(one.id);
+    expect(revised.first.id, '0');
+    expect(revised.first.text, 'Revision 9');
+    expect(revised.skip(1), history.skip(1));
+
+    final live = List.generate(80, (i) => item('${50 + i}', 'Live'));
+    store.apply(ItemMessage(one.id, live.first));
+    expect(store.itemsFor(one.id), [...history.skip(1), live.first]);
+    for (final entry in live.skip(1)) {
+      store.apply(ItemMessage(one.id, entry));
+    }
+    expect(store.itemsFor(one.id), live.skip(30));
+    expect(store.questionsFor(one.id), [pending]);
+    expect(store.itemsFor(two.id), [other]);
+
+    final reopened = [item('reopened', 'From the new snapshot'), live.last];
+    store.apply(HistoryMessage(one.id, reopened, [pending], []));
+    final afterOpen = item('after-open', 'New live item');
+    store.apply(ItemMessage(one.id, afterOpen));
+    expect(store.itemsFor(one.id), [...reopened, afterOpen]);
+    expect(store.questionsFor(one.id), [pending]);
+
+    store.apply(SessionsMessage([two]));
+    expect(store.itemsFor(one.id), isEmpty);
+    expect(store.questionsFor(one.id), isEmpty);
+    expect(store.itemsFor(two.id), [other]);
   });
 }
