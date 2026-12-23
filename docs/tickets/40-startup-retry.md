@@ -7,7 +7,7 @@
 
 ## Goal
 
-Retry failed startup or camera initialization without relaunching Fluorine.
+Retry failed startup or camera initialization without relaunching CellPi.
 
 ## Read first
 

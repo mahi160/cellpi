@@ -3,8 +3,8 @@ import 'dart:ui';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fluorine/notifications/alerts.dart';
-import 'package:fluorine/notifications/scoped_alerts.dart';
+import 'package:cellpi/notifications/alerts.dart';
+import 'package:cellpi/notifications/scoped_alerts.dart';
 
 void main() {
   final payload = const ScopedAlertTarget('host', 'revision', 'session', 'question').encode();

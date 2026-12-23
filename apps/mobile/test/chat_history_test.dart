@@ -1,5 +1,5 @@
-import 'package:fluorine/screens/chat_screen.dart';
-import 'package:fluorine/state/store.dart';
+import 'package:cellpi/screens/chat_screen.dart';
+import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -20,7 +20,7 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final store = FluorineStore();
+    final store = CellPiStore();
     addTearDown(store.dispose);
 
     void receive(Map<String, Object?> data) {

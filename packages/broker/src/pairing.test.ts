@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parsePairingPayload } from "@fluorine/protocol";
+import { parsePairingPayload } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import { createPairing } from "./pairing.ts";
 import { resolvePaths } from "./paths.ts";
@@ -36,7 +36,7 @@ test.each([
 });
 
 test("keeps broker identity when a restarted broker rotates its pairing key", async () => {
-  const home = mkdtempSync(join(tmpdir(), "fluorine-"));
+  const home = mkdtempSync(join(tmpdir(), "cellpi-"));
   const paths = resolvePaths(home);
   const options = { paths, platform: "linux" as const, run: async () => "{}" };
   try {

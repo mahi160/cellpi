@@ -20,11 +20,11 @@ class _Changes extends ChangeNotifier {
   void publish() => notifyListeners();
 }
 
-class FluorineStore {
+class CellPiStore {
   static const _chatItemLimit = 50;
   static const _searching = (state: BrokerState.connecting, host: null);
 
-  FluorineStore() {
+  CellPiStore() {
     FlutterForegroundTask.addTaskDataCallback(_receive);
     FlutterForegroundTask.sendDataToTask(attachUi);
   }

@@ -77,5 +77,5 @@ jobs:
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
         run: |
           flutter build apk --release --no-pub --build-name "${GITHUB_REF_NAME#v}" --build-number "$BUILD_NUMBER"
-          cp build/app/outputs/flutter-apk/app-release.apk fluorine.apk
-          gh release create "$GITHUB_REF_NAME" fluorine.apk --verify-tag --title "$GITHUB_REF_NAME" --generate-notes
+          cp build/app/outputs/flutter-apk/app-release.apk cellpi.apk
+          gh release create "$GITHUB_REF_NAME" cellpi.apk --verify-tag --title "$GITHUB_REF_NAME" --generate-notes

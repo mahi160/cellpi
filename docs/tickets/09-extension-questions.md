@@ -17,7 +17,7 @@ When an extension calls `ctx.ui.select`, `confirm` or `input` on the session's s
 ## Do
 
 1. `src/questions.ts`, a class `Questions`:
-   - `install(ui)` wraps `select`, `confirm`, `input`, `editor`, `custom` on the shared ui object, once. Store the originals under `Symbol.for("fluorine.questions.originals")` so a reload wraps pi's originals, not the old wrappers. If assignment doesn't stick, record a `problem` string and leave the ui untouched.
+   - `install(ui)` wraps `select`, `confirm`, `input`, `editor`, `custom` on the shared ui object, once. Store the originals under `Symbol.for("cellpi.questions.originals")` so a reload wraps pi's originals, not the old wrappers. If assignment doesn't stick, record a `problem` string and leave the ui untouched.
    - `select` / `confirm` / `input` → `ask()`: add a `Question` (id = 8 random bytes in hex, `answerable: true`), send `question`, run the original with a merged `AbortSignal`. A phone answer resolves the promise with the value and aborts the terminal dialog. A terminal answer resolves normally. Both paths send `question_closed` exactly once.
    - Cancel from the phone (`value: null`) resolves like Escape: `undefined` for select/input, `false` for confirm.
    - `editor` / `custom` → a `view` question (`answerable: false`) for as long as the original runs.

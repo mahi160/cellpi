@@ -35,7 +35,7 @@ class MainApp extends StatefulWidget {
 }
 
 class _MainAppState extends State<MainApp> {
-  late final _store = FluorineStore();
+  late final _store = CellPiStore();
   late Future<bool> _startup = _bootstrap();
   final _navigator = GlobalKey<NavigatorState>();
   final _alerts = ValueNotifier<AlertTarget?>(null);

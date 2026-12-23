@@ -11,7 +11,7 @@ Bring Signal’s routing mark, rounded status controls, and quiet activity journ
 ## Read first
 
 - `docs/design.md`: App screens and Theme
-- `docs/prototypes/fluorine/signal.html`
+- `docs/prototypes/cellpi/signal.html`
 
 ## Done when
 

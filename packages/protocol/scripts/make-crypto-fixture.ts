@@ -7,7 +7,7 @@ const key = Buffer.alloc(32);
 const envelopes: Envelope[] = [
   {
     seq: 1,
-    msg: { t: "hello", c: "AAECAwQFBgcICQoLDA0ODw==", client: "fluorine-android/0.1.0" },
+    msg: { t: "hello", c: "AAECAwQFBgcICQoLDA0ODw==", client: "cellpi-android/0.1.0" },
   },
   {
     seq: 2,

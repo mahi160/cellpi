@@ -26,7 +26,7 @@ class ChatScreen extends StatefulWidget {
   final String? questionId;
   /// Notification taps that reuse an open chat.
   final ValueListenable<AlertTarget?>? alerts;
-  final FluorineStore store;
+  final CellPiStore store;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -76,7 +76,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _syncQuestions();
   }
 
-  void _unwatchChat(FluorineStore store) {
+  void _unwatchChat(CellPiStore store) {
     store.hideChat(this);
     _stopChatUpdates();
     store.connectionChanges.removeListener(_updated);

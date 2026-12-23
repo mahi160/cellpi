@@ -11,7 +11,7 @@ import {
   open,
   parseAppMessage,
   seal,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import WebSocket, { WebSocketServer } from "ws";
 import type { Registry } from "./registry.ts";
 

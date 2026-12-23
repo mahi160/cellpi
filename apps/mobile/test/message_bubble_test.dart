@@ -1,5 +1,5 @@
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/widgets/message_bubble.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/widgets/message_bubble.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';

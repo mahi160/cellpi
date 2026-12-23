@@ -12,7 +12,7 @@ Distinguish searching, retrying, intentionally stopped and actionable pairing pr
 ## Read first
 
 - `docs/design.md` — focus on Pairing and finding the Mac; App screens.
-- BrokerConnector host race, FluorineTask, FluorineStore, SessionsScreen.
+- BrokerConnector host race, CellPiTask, CellPiStore, SessionsScreen.
 
 ## Scope
 

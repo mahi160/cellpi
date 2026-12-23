@@ -1,8 +1,8 @@
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/screens/chat_screen.dart';
-import 'package:fluorine/screens/sessions_screen.dart';
-import 'package:fluorine/state/store.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/screens/chat_screen.dart';
+import 'package:cellpi/screens/sessions_screen.dart';
+import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,8 +46,8 @@ SessionSummary session(String id) => SessionSummary(
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   const taskChannel = MethodChannel('flutter_foreground_task/methods');
-  const updateChannel = MethodChannel('dev.fluorine/update');
-  late FluorineStore store;
+  const updateChannel = MethodChannel('dev.cellpi/update');
+  late CellPiStore store;
   late List<Object?> sent;
 
   setUp(() {
@@ -62,7 +62,7 @@ void main() {
       updateChannel,
       (_) async => throw PlatformException(code: 'unavailable'),
     );
-    store = FluorineStore();
+    store = CellPiStore();
   });
   tearDown(() {
     store.dispose();

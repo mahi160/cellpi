@@ -22,9 +22,9 @@
  */
 import { randomBytes } from "node:crypto";
 import type { ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
-import type { AnswerValue, ExtToBroker, Question, QuestionnaireItem } from "@fluorine/protocol";
+import type { AnswerValue, ExtToBroker, Question, QuestionnaireItem } from "@cellpi/protocol";
 
-const originalsKey = Symbol.for("fluorine.questions.originals");
+const originalsKey = Symbol.for("cellpi.questions.originals");
 const dialogKeys = ["select", "confirm", "input", "editor", "custom"] as const;
 type Dialogs = Pick<ExtensionUIContext, (typeof dialogKeys)[number]>;
 type UI = Dialogs & { [originalsKey]?: { owner: Questions; dialogs: Dialogs } };
@@ -57,7 +57,7 @@ export class Questions {
       (symbol ? !symbol.configurable : !Object.isExtensible(ui)) ||
       dialogKeys.some((key) => !before[key]?.writable)
     ) {
-      this.problem = "Fluorine cannot wrap this Pi UI; answer dialogs in the terminal.";
+      this.problem = "CellPi cannot wrap this Pi UI; answer dialogs in the terminal.";
       return;
     }
 
@@ -131,7 +131,7 @@ export class Questions {
         const descriptor = before[key];
         if (descriptor) Reflect.defineProperty(ui, key, descriptor);
       }
-      this.problem = "Fluorine cannot wrap this Pi UI; answer dialogs in the terminal.";
+      this.problem = "CellPi cannot wrap this Pi UI; answer dialogs in the terminal.";
     }
   }
 

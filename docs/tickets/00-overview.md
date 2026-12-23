@@ -2,7 +2,7 @@
 
 - **Status:** open
 
-The original Fluorine tickets track the single-host baseline. Tickets 66–73 track the CellPi multi-host release described in [`../design.md`](../design.md).
+The first tickets track the single-host baseline. Tickets 66–73 track the CellPi multi-host release described in [`../design.md`](../design.md).
 
 ## Model guide
 
@@ -40,7 +40,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [07 — broker: bundle and LaunchAgent install](07-broker-launchd.md) · S
 - [x] [08 — extension: register, status, chat items, history, prompt, abort](08-extension-core.md) · L
 - [x] [09 — extension: answer dialogs from the phone](09-extension-questions.md) · L
-- [x] [10 — extension: /fluorine pair](10-extension-pair.md) · S
+- [x] [10 — extension: /cellpi pair](10-extension-pair.md) · S
 - [x] [11 — pi-ask: event-bus bridge (setthemacup repo)](11-pi-ask-bridge.md) · M
 - [x] [12 — mobile: protocol models and crypto](12-mobile-protocol.md) · M
 - [x] [13 — mobile: connection service in a foreground task](13-mobile-connection.md) · L
@@ -123,8 +123,9 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [69 — Connect to all hosts and route by host](69-concurrent-host-routing.md) · L · blocked by 68, 50
 - [x] [70 — Replace Pi theme syncing with CellPi appearance](70-cellpi-appearance.md) · M
 - [x] [71 — Redesign the inbox, chat and host management](71-messenger-inbox.md) · L · blocked by 69, 70
-- [ ] [72 — Rebrand the app and pairing command to CellPi](72-cellpi-brand.md) · M · blocked by 71
+- [x] [72 — Rebrand the app and pairing command to CellPi](72-cellpi-brand.md) · M · blocked by 71
 - [ ] [73 — Verify CellPi with macOS and Linux over Tailscale](73-multi-host-acceptance.md) · M · blocked by 66, 72 · human runs it on real devices
+- [x] [74 — Remove the old name everywhere](74-rename-to-cellpi.md) · M
 
 ## Deferred audit proposals
 

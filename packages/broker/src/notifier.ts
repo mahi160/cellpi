@@ -1,4 +1,4 @@
-import type { BrokerToApp, ExtToBroker, Question } from "@fluorine/protocol";
+import type { BrokerToApp, ExtToBroker, Question } from "@cellpi/protocol";
 import type { Registry } from "./registry.ts";
 
 type Notify = Extract<BrokerToApp, { t: "notify" }>;

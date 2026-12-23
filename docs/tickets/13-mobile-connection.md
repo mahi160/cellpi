@@ -30,7 +30,7 @@ While paired, a foreground service keeps one live, authenticated connection to t
    - Backoff 1 s, 2 s, 5 s, then 10 s; reset after a successful handshake.
    - Forward each opened broker message to the UI as JSON via `sendDataToMain`. Accept `AppMessage` JSON from the UI via `onReceiveData` and send it sealed.
    - Keep the service notification text in sync with the state: "Connected · <host>" / "Connecting…" / "Not paired". Add a "Disconnect" button that stops the service.
-   - Expose a `SendPort` via `IsolateNameServer.registerPortWithName(port, "fluorine.task")` that accepts `AppMessage` JSON, for ticket 18's notification actions.
+   - Expose a `SendPort` via `IsolateNameServer.registerPortWithName(port, "cellpi.task")` that accepts `AppMessage` JSON, for ticket 18's notification actions.
 4. `lib/state/store.dart`, a `ChangeNotifier` in the UI isolate: `connection` (state + host), `sessions`, `itemsBySession` (replace by id), `questionsBySession`, `theme`. It applies `BrokerMessage`s from the task and has methods `open(sessionId)`, `prompt(…)`, `abort(…)`, `answer(…)` that send `AppMessage`s to the task.
 5. `lib/connection/service.dart`: `startService()` / `stopService()` wrappers, the notification permission request, and the battery-optimization exemption request (the plugin provides it).
 

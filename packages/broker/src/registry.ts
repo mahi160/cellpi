@@ -8,7 +8,7 @@ import type {
   Question,
   SessionSummary,
   SlashCommand,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 
 type Connection = (message: BrokerToExt) => void;
 type History = { items: ChatItem[]; questions: Question[]; commands: SlashCommand[] };

@@ -12,7 +12,7 @@ An item update in A does not rebuild chat B or the session browser merely becaus
 ## Read first
 
 - `docs/design.md` — focus on App screens; Chat items.
-- FluorineStore notifications, SessionsScreen, ChatScreen and MainApp theme listener.
+- CellPiStore notifications, SessionsScreen, ChatScreen and MainApp theme listener.
 
 ## Scope
 

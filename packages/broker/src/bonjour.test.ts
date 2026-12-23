@@ -26,7 +26,7 @@ test("retries once per failed advertiser and stops retrying after recovery", () 
   try {
     expect(spawn).toHaveBeenCalledWith(
       "/usr/bin/dns-sd",
-      ["-R", "fluorine", "_fluorine._tcp", "local", "47821"],
+      ["-R", "cellpi", "_cellpi._tcp", "local", "47821"],
       { stdio: "ignore" },
     );
     first.emit("error", new Error("sensitive failure detail"));

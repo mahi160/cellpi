@@ -12,4 +12,4 @@ git -C "$root" fetch --quiet origin main
 
 git -C "$root" tag -a "v$version" -m "v$version"
 git -C "$root" push origin "v$version"
-echo "Pushed v$version. Follow the build with: gh run watch --repo mahi160/fluorine"
+echo "Pushed v$version. Follow the build with: gh run watch --repo mahi160/cellpi"

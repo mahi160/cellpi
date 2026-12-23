@@ -216,7 +216,7 @@ class _Host {
     final key = wire.deriveHelloKey(pairingKey, challenge.challenge);
     final hello = HelloMessage(
       challenge.challenge,
-      'fluorine-android/0.1.0',
+      'cellpi-android/0.1.0',
       visibleChat: true,
     );
     final frame = wire.seal(key, _outgoing, hello.toJson());

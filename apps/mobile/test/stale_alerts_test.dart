@@ -1,15 +1,15 @@
 import 'dart:convert';
 
-import 'package:fluorine/connection/connector.dart';
-import 'package:fluorine/connection/host_session.dart';
-import 'package:fluorine/connection/saved_hosts.dart';
-import 'package:fluorine/connection/task.dart';
-import 'package:fluorine/notifications/alerts.dart';
-import 'package:fluorine/notifications/scoped_alerts.dart';
-import 'package:fluorine/protocol/json.dart';
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/state/store.dart';
+import 'package:cellpi/connection/connector.dart';
+import 'package:cellpi/connection/host_session.dart';
+import 'package:cellpi/connection/saved_hosts.dart';
+import 'package:cellpi/connection/task.dart';
+import 'package:cellpi/notifications/alerts.dart';
+import 'package:cellpi/notifications/scoped_alerts.dart';
+import 'package:cellpi/protocol/json.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -117,7 +117,7 @@ void main() {
     final macSession = localSessionId(mac.id, 'same-session');
     final linuxSession = localSessionId(linux.id, 'same-session');
     final connectors = <String, _Connection>{};
-    final task = FluorineTask(
+    final task = CellPiTask(
       hostStore: hosts,
       connect: (host, status, message) =>
           connectors[host.id] = _Connection(host.name, status, message),
@@ -133,7 +133,7 @@ void main() {
       return null;
     });
     FlutterForegroundTask.initCommunicationPort();
-    final store = FluorineStore();
+    final store = CellPiStore();
     addTearDown(() async {
       store.dispose();
       await task.onDestroy(DateTime.now(), false);

@@ -1,8 +1,8 @@
 import 'dart:ui' show SemanticsAction;
 
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/ui/theme.dart';
-import 'package:fluorine/widgets/session_card.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/ui/theme.dart';
+import 'package:cellpi/widgets/session_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 

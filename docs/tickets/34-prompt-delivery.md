@@ -12,7 +12,7 @@ Tell users whether Pi accepted a prompt, rejected it or could not confirm delive
 ## Read first
 
 - `docs/design.md` — focus on Extension ↔ broker protocol; Broker ↔ app protocol; App screens.
-- Composer, FluorineStore, FluorineTask, BrokerConnector, app server, Registry and extension prompt dispatch.
+- Composer, CellPiStore, CellPiTask, BrokerConnector, app server, Registry and extension prompt dispatch.
 
 ## Scope
 

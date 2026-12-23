@@ -15,15 +15,15 @@ A signed release APK on the phone, with v1 checked end to end.
 
 ## Do
 
-1. **Human:** create an upload keystore outside the repo (for example `~/.config/fluorine/release.jks`) and a `apps/mobile/android/key.properties` pointing to it. Gitignore `key.properties`. The agent writes the Gradle signing config and never prints passwords.
+1. **Human:** create an upload keystore outside the repo (for example `~/.config/cellpi/release.jks`) and a `apps/mobile/android/key.properties` pointing to it. Gitignore `key.properties`. The agent writes the Gradle signing config and never prints passwords.
 2. `flutter build apk --release`; install with `adb install -r build/app/outputs/flutter-apk/app-release.apk`.
 3. Run the checklist below with the user on the real phone. Write pass/fail per line into Notes.
 
 ## Checklist
 
-- [x] Broker runs under launchd (`fluorine-broker status`)
-- [ ] An unrelated QR shows `Not a fluorine code`; scanning stays active.
-- [x] `/fluorine pair` → scan → connected over LAN (debug APK)
+- [x] Broker runs under launchd (`cellpi-broker status`)
+- [ ] An unrelated QR shows `Not a cellpi code`; scanning stays active.
+- [x] `/cellpi pair` → scan → connected over LAN (debug APK)
 - [ ] Wi-Fi off, Tailscale on → reconnects through Tailscale
 - [ ] Two tmux sessions show the correct labels and Working → Idle transitions. A confirmation shows Needs you and appears in the dock. Rows stay newest first, not waiting first.
 - [ ] Select a dock question, trigger activity in another session, collapse and reopen. The same question and draft remain selected; only the intended session receives the answer.

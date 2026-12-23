@@ -1,6 +1,6 @@
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/state/store.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -28,14 +28,14 @@ Question question(String id, String title) => Question(
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  late FluorineStore store;
+  late CellPiStore store;
 
   setUp(() {
     const channel = MethodChannel('flutter_foreground_task/methods');
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (_) async => null);
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    store = FluorineStore();
+    store = CellPiStore();
     addTearDown(store.dispose);
   });
 

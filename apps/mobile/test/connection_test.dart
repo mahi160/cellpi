@@ -3,9 +3,9 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:fluorine/connection/connector.dart';
-import 'package:fluorine/protocol/crypto.dart' as wire;
-import 'package:fluorine/protocol/json.dart';
+import 'package:cellpi/connection/connector.dart';
+import 'package:cellpi/protocol/crypto.dart' as wire;
+import 'package:cellpi/protocol/json.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const challenge = 'AAECAwQFBgcICQoLDA0ODw==';

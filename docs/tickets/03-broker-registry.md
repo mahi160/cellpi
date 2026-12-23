@@ -17,7 +17,7 @@ The broker accepts pi extensions on the Unix socket, keeps a registry of session
 
 1. `src/paths.ts`: resolves the socket path, state dir and config dir from `os.homedir()`. Tests can override the base dir.
 2. `src/ext-server.ts`:
-   - Create `~/.local/state/fluorine/` with mode `0700`. Remove a stale socket file before `listen`.
+   - Create `~/.local/state/cellpi/` with mode `0700`. Remove a stale socket file before `listen`.
    - One connection = one extension. Parse NDJSON lines; ignore lines that aren't JSON objects with a string `t` (log the type only).
    - `send(conn, msg: BrokerToExt)` writes `JSON.stringify(msg) + "\n"`.
 3. `src/registry.ts`: a class `Registry extends EventEmitter` holding, per connection:

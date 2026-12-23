@@ -3,12 +3,12 @@
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",
-      "client": "fluorine-android/0.1.0"
+      "client": "cellpi-android/0.1.0"
     },
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",
-      "client": "fluorine-android/0.1.0",
+      "client": "cellpi-android/0.1.0",
       "visibleChat": true
     },
     {

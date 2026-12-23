@@ -6,7 +6,7 @@
 
 ## Goal
 
-`@fluorine/protocol` exports every message type from the design, a validator for app→broker messages, NaCl seal/open helpers, and a fixture set that the Dart app (ticket 12) tests against too.
+`@cellpi/protocol` exports every message type from the design, a validator for app→broker messages, NaCl seal/open helpers, and a fixture set that the Dart app (ticket 12) tests against too.
 
 ## Read first
 

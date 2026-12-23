@@ -22,7 +22,7 @@ export function startBonjour(port: number, spawnAdvertiser: SpawnAdvertiser = sp
     try {
       advertiser = spawnAdvertiser(
         "/usr/bin/dns-sd",
-        ["-R", "fluorine", "_fluorine._tcp", "local", String(port)],
+        ["-R", "cellpi", "_cellpi._tcp", "local", String(port)],
         { stdio: "ignore" },
       );
     } catch {

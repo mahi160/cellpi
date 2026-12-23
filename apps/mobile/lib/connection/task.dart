@@ -14,9 +14,9 @@ import 'discovery.dart';
 import 'pairing_store.dart';
 import 'saved_hosts.dart';
 
-const disconnectButton = 'fluorine.disconnect';
-const requestSnapshot = 'fluorine.snapshot';
-const attachUi = 'fluorine.attach';
+const disconnectButton = 'cellpi.disconnect';
+const requestSnapshot = 'cellpi.snapshot';
+const attachUi = 'cellpi.attach';
 const reloadHosts = 'cellpi.reloadHosts';
 
 typedef HostConnector = BrokerConnector Function(
@@ -57,12 +57,12 @@ class _Peer {
 }
 
 @pragma('vm:entry-point')
-void startFluorineTask() {
-  FlutterForegroundTask.setTaskHandler(FluorineTask());
+void startCellPiTask() {
+  FlutterForegroundTask.setTaskHandler(CellPiTask());
 }
 
-class FluorineTask extends TaskHandler {
-  FluorineTask({HostConnector connect = _connect, SavedHostStore? hostStore})
+class CellPiTask extends TaskHandler {
+  CellPiTask({HostConnector connect = _connect, SavedHostStore? hostStore})
     : _connectHost = connect,
       _hostStore = hostStore ?? savedHosts;
 

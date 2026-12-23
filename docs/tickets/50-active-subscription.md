@@ -12,7 +12,7 @@ Stop sending live chat items for conversations the user has left, while keeping 
 ## Read first
 
 - `docs/design.md` — focus on Broker ↔ app protocol; App screens; Notifications.
-- App server peer subscriptions, Registry.requestHistory, mobile protocol, FluorineTask, FluorineStore and chat navigation.
+- App server peer subscriptions, Registry.requestHistory, mobile protocol, CellPiTask, CellPiStore and chat navigation.
 
 ## Scope
 

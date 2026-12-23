@@ -1,5 +1,5 @@
 import type { MessageStartEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { ChatItem, ExtToBroker } from "@fluorine/protocol";
+import type { ChatItem, ExtToBroker } from "@cellpi/protocol";
 
 type Message = MessageStartEvent["message"];
 type Content = Extract<Message, { role: "user" | "assistant" }>["content"];

@@ -1,7 +1,7 @@
-import 'package:fluorine/update/updater.dart';
+import 'package:cellpi/update/updater.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-Map<String, Object?> release(String tag, {String asset = 'fluorine.apk'}) => {
+Map<String, Object?> release(String tag, {String asset = 'cellpi.apk'}) => {
   'tag_name': tag,
   'assets': [
     {'name': 'notes.txt', 'browser_download_url': 'https://example.test/notes'},

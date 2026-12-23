@@ -31,7 +31,7 @@ class SessionsScreen extends StatefulWidget {
     this.checkRelease = checkForUpdate,
   });
   static const route = '/sessions';
-  final FluorineStore store;
+  final CellPiStore store;
   final DateTime Function() now;
   final Appearance? appearance;
   final Future<Release?> Function() checkRelease;
@@ -41,7 +41,7 @@ class SessionsScreen extends StatefulWidget {
 }
 
 class _SessionsScreenState extends State<SessionsScreen> {
-  FluorineStore get store => widget.store;
+  CellPiStore get store => widget.store;
   Release? _update;
   bool _downloading = false;
   double? _progress;
@@ -102,7 +102,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final release = await widget.checkRelease();
       if (!mounted) return;
       setState(() => _update = release);
-      if (manual && release == null) _say('Fluorine is up to date.');
+      if (manual && release == null) _say('CellPi is up to date.');
     } catch (_) {
       if (manual) _say('Could not check for updates.');
     }
@@ -117,7 +117,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final opened = await installUpdate(release, (progress) {
         if (mounted) setState(() => _progress = progress);
       });
-      if (!opened) _say('Allow installs from Fluorine, then tap Update again.');
+      if (!opened) _say('Allow installs from CellPi, then tap Update again.');
     } catch (_) {
       _say('Could not download the update.');
     } finally {

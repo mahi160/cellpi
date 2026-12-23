@@ -12,7 +12,7 @@ Continue a partially completed questionnaire from either the dock or chat.
 ## Read first
 
 - `docs/design.md` — focus on Questions; App screens.
-- QuestionPanel, QuestionDock, ChatScreen, FluorineStore.
+- QuestionPanel, QuestionDock, ChatScreen, CellPiStore.
 
 ## Scope
 

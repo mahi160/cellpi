@@ -12,7 +12,7 @@ Opening one conversation reads only that session’s items and questions.
 ## Read first
 
 - `docs/design.md` — focus on Chat items; Questions.
-- FluorineStore history and question getters, ChatScreen, SessionsScreen.
+- CellPiStore history and question getters, ChatScreen, SessionsScreen.
 
 ## Scope
 

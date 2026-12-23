@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { QuestionnaireItem } from "@fluorine/protocol";
+import type { QuestionnaireItem } from "@cellpi/protocol";
 import type { Questions } from "./questions.ts";
 
 function isOption(value: unknown): value is QuestionnaireItem["options"][number] {

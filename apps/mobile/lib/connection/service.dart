@@ -6,7 +6,7 @@ void initializeConnectionService() {
   FlutterForegroundTask.initCommunicationPort();
   FlutterForegroundTask.init(
     androidNotificationOptions: AndroidNotificationOptions(
-      channelId: 'fluorine_connection',
+      channelId: 'cellpi_connection',
       channelName: 'CellPi connection',
       onlyAlertOnce: true,
     ),
@@ -45,7 +45,7 @@ Future<ServiceRequestResult> startService({bool refreshHosts = false}) async {
     notificationButtons: const [
       NotificationButton(id: disconnectButton, text: 'Disconnect'),
     ],
-    callback: startFluorineTask,
+    callback: startCellPiTask,
   );
 }
 

@@ -19,12 +19,12 @@ An empty but working workspace: a Vite+ pnpm monorepo with three TS packages and
 2. Scaffold the monorepo in the repo root with `vp create vite:monorepo --package-manager pnpm --no-agent --no-interactive`. The directory already holds `AGENTS.md` and `docs/`. If `vp create` refuses a non-empty directory, scaffold into a temp dir and copy everything except its `AGENTS.md`/docs over. Keep our `AGENTS.md` and `docs/`.
 3. Remove any sample apps or packages the template created.
 4. Create three TS packages with the library template, or by hand following the template's package layout:
-   - `packages/protocol` — name `@fluorine/protocol`
-   - `packages/extension` — name `@fluorine/extension`
-   - `packages/broker` — name `@fluorine/broker`
+   - `packages/protocol` — name `@cellpi/protocol`
+   - `packages/extension` — name `@cellpi/extension`
+   - `packages/broker` — name `@cellpi/broker`
    Each has `src/index.ts` exporting nothing yet, plus one trivial passing test so `vp test` runs.
 5. In `packages/extension/package.json`, add the pi package manifest: `"keywords": ["pi-package"]`, `"pi": { "extensions": ["./src/index.ts"] }`, and `peerDependencies` `{ "@earendil-works/pi-coding-agent": "*", "@earendil-works/pi-tui": "*" }`. Add the same two packages as `devDependencies` at the version `pi --version` reports, for types only.
-6. Create the Flutter app: `flutter create --org dev.fluorine --project-name fluorine --platforms android apps/mobile`. Set `minSdkVersion` 26.
+6. Create the Flutter app: `flutter create --org dev.cellpi --project-name cellpi --platforms android apps/mobile`. Set `minSdkVersion` 26.
 7. Add `.gitignore` entries for `node_modules/`, `dist/`, Flutter's `build/` and `.dart_tool/`.
 8. `git init` if the template didn't. Don't commit.
 

@@ -21,7 +21,7 @@ import {
   type PairingPayload,
   newKey,
   pairingHostIdPattern,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import QRCode from "qrcode";
 import * as v from "valibot";
 import { resolvePaths } from "./paths.ts";

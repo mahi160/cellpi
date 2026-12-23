@@ -1,13 +1,13 @@
 // Theme switcher plus preview-only interactions shared by all four demos.
 const root = document.documentElement;
-const saved = localStorage.getItem('fluorine-theme');
+const saved = localStorage.getItem('cellpi-theme');
 if (saved) root.dataset.theme = saved;
 
 for (const button of document.querySelectorAll('[data-set-theme]')) {
   button.setAttribute('aria-pressed', String((root.dataset.theme || 'kanagawa') === button.dataset.setTheme));
   button.addEventListener('click', () => {
     root.dataset.theme = button.dataset.setTheme;
-    localStorage.setItem('fluorine-theme', button.dataset.setTheme);
+    localStorage.setItem('cellpi-theme', button.dataset.setTheme);
     for (const b of document.querySelectorAll('[data-set-theme]')) b.setAttribute('aria-pressed', String(b === button));
   });
 }

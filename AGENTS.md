@@ -1,6 +1,6 @@
-# AGENTS.md — fluorine
+# AGENTS.md — cellpi
 
-fluorine: an Android app plus a pi extension and a Mac broker for watching and nudging pi sessions from the phone.
+cellpi: an Android app plus a pi extension and a Mac broker for watching and nudging pi sessions from the phone.
 
 - **Design:** `docs/design.md` is the single source of truth for architecture, protocol, constants and decisions. Read it before any ticket.
 - **Work:** tickets live in `docs/tickets/`; `00-overview.md` has the order and dependencies. Do one ticket at a time, and only what it asks.

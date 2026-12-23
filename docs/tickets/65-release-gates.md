@@ -30,4 +30,4 @@ Implemented: `.github/workflows/release.yml` runs `scripts/verify.sh` on pull re
 
 Checked locally: `bash scripts/verify.sh` passed (43 JS tests, 90 Flutter tests), it exits 1 when `flutter` fails, and `actionlint` and `shellcheck` pass. The publication gate is confirmed only by reading the workflow: `needs` skips `apk` when `verify` fails or is skipped.
 
-Hosted run: [run 51372958387](https://github.com/mahi160/fluorine/actions/runs/51372958387) on pull request #1 passed `verify` (43 JS tests, 90 Flutter tests) and skipped `apk`. A failing hosted `verify` was not exercised, and no tag was created.
+Hosted run: [run 51372958387](https://github.com/mahi160/cellpi/actions/runs/51372958387) on pull request #1 passed `verify` (43 JS tests, 90 Flutter tests) and skipped `apk`. A failing hosted `verify` was not exercised, and no tag was created.

@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CellPi — Margin prototype</title>
+  <link rel="stylesheet" href="prototype.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body class="margin">
+  <main class="preview">
+    <header class="concept">
+      <p>CellPi design study</p>
+      <div class="app-icon"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4h17v20H5z" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M10 9v10m4-8h10m-10 5h5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square"/></svg></div>
+      <h1>Margin</h1>
+      <p class="tag">A quiet activity journal</p>
+      <p class="description">Read what Pi did while you were away. The latest event tells you where to pick up.</p>
+    </header>
+    <section class="app" aria-label="CellPi app preview">
+      <header class="app-header">
+        <span class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 4h17v20H5z" fill="none" stroke="currentColor" stroke-width="2.6"/><path d="M10 9v10m4-8h10m-10 5h5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="square"/></svg> cellpi</span>
+        <span class="connection">Mac connected</span>
+      </header>
+      <div class="app-body">
+        <div class="app-title"><h2>Activity</h2><p>3 sessions on the Mac</p></div>
+        <section class="journal"><h2>Today</h2><ol><li><time>Now</time><details class="session"><summary><span class="row-head"><strong>cellpi</strong><span class="status waiting">Needs you</span></span><span class="meta">mobile:2</span><span class="last-line">Allow Pi to write apps/mobile/lib/widgets/composer.dart?</span></summary><div class="detail"><p>Pi is adding slash-command suggestions to the chat composer.</p><div class="actions"><button type="button" data-answer="Allowed">Allow</button><button type="button" data-answer="Denied">Deny</button></div><p class="answer" role="status"></p></div></details></li><li><time>2 min ago</time><details class="session"><summary><span class="row-head"><strong>ruby</strong><span class="status working">Working</span></span><span class="meta">api:1</span><span class="last-line">Running the integration tests for reconnects.</span></summary><div class="detail"><p>The first 12 tests passed. Pi is checking what happens when the socket closes mid-run.</p></div></details></li><li><time>18 min ago</time><details class="session"><summary><span class="row-head"><strong>dotfiles</strong><span class="status idle">Idle</span></span><span class="meta">mac:3</span><span class="last-line">Finished updating the tmux keybindings.</span></summary><div class="detail"><p>The new bindings are in tmux.conf. No further action needed.</p></div></details></li></ol></section>
+      </div>
+    </section>
+  </main>
+  <nav class="variants" aria-label="Design variations"><a href="relay.html">Relay</a><a href="switchyard.html">Switchyard</a><a href="margin.html" aria-current="page">Margin</a><a href="duplex.html">Duplex</a><a href="signal.html">Signal</a></nav>
+</body>
+</html>

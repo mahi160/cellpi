@@ -23,4 +23,4 @@ Run the broker on a systemd Linux host as the same non-root user as Pi. Pair fro
 
 ## Notes
 
-Verified in an Ubuntu 24.04 ARM64 VM with Node 24.24.0 and Pi 1.7.0: a transient systemd user service started and restarted with a new PID, Pi registered over the per-user socket, and `/fluorine pair` rendered the QR without logging it. `vp check`, `vp test` (44 tests), and the broker bundle build passed. A real phone over Tailscale remains part of ticket 73.
+Verified in an Ubuntu 24.04 ARM64 VM with Node 24.24.0 and Pi 1.7.0: a transient systemd user service started and restarted with a new PID, Pi registered over the per-user socket, and `/cellpi pair` rendered the QR without logging it. `vp check`, `vp test` (44 tests), and the broker bundle build passed. A real phone over Tailscale remains part of ticket 73.

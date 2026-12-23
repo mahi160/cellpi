@@ -1,6 +1,6 @@
 # 72 — Rebrand the app and pairing command to CellPi
 
-- **Status:** blocked
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** 71
@@ -16,12 +16,12 @@ Ship the name CellPi and a new logo without making users reinstall or re-pair.
 
 ## Done when
 
-- [x] Show CellPi in the launcher and app, with a new launcher icon and in-app mark. Keep application ID, signing identity, update asset and service/internal paths.
-- [x] Show `/cellpi pair` as the primary Pi command. `/fluorine pair` stays an alias; neither is listed or run from the phone.
-- [ ] Pass `vp check` and `vp test` at root; `flutter analyze`, `flutter test`, and `flutter build apk --release` in `apps/mobile`. Verify the built manifest and icon assets.
+- [x] Show CellPi in the launcher and app, with a new launcher icon and in-app mark. Keep application ID, signing identity, update asset and service/internal paths (superseded by ticket 74).
+- [x] Show `/cellpi pair` as the primary Pi command. The earlier command stays an alias (removed in ticket 74); neither is listed or run from the phone.
+- [x] Pass `vp check` and `vp test` at root; `flutter analyze`, `flutter test`, and `flutter build apk --release` in `apps/mobile`. Verify the built manifest and icon assets.
 
 ## Notes
 
-`vp check`, `vp test` (43 tests), `flutter analyze`, and `flutter test` (78 tests) passed. The release manifest intermediate contains `dev.fluorine.fluorine`, the CellPi label, and the launcher drawable reference; the new vector was compiled. `flutter build apk --release` timed out without producing an APK. Gradle's `:app:validateSigningRelease` confirmed `Keystore file not set for signing config release`; `apps/mobile/android/key.properties` is absent locally. Verify the final APK using the existing production signing configuration. Do not substitute a new key.
+`vp check`, `vp test` (43 tests), `flutter analyze` and `flutter test` (90 tests) passed. `flutter build apk --release --build-name 0.1.1 --build-number 101` produced an APK signed with the same certificate as the published v0.1.0. Badging shows the application ID of that time, label CellPi, the new launcher drawable and no debuggable flag. The key came from `~/.config/cellpi/signing/`; `android/key.properties` existed only for that build.
 
-A clean debug build was installed and launched on the phone. APK badging confirmed the existing application ID, the CellPi label, and the new launcher drawable. This does not verify the production-signed release.
+Upgrade over an installed release is verified in ticket 73.

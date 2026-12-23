@@ -1,4 +1,4 @@
-package dev.fluorine.fluorine
+package dev.cellpi.app
 
 import android.content.Intent
 import android.net.Uri
@@ -12,7 +12,7 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.fluorine/update")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.cellpi/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "version" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
@@ -27,7 +27,7 @@ class MainActivity : FlutterActivity() {
                             )
                             result.success(false)
                         } else {
-                            val apk = File(cacheDir, "updates/fluorine.apk")
+                            val apk = File(cacheDir, "updates/cellpi.apk")
                             val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
                             startActivity(
                                 Intent(Intent.ACTION_VIEW)

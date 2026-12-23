@@ -5,7 +5,7 @@ import type {
   ExtensionFactory,
   MessageStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import type { BrokerToExt, ChatItem, SessionInfo, Status } from "@fluorine/protocol";
+import type { BrokerToExt, ChatItem, SessionInfo, Status } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
 import { createLink } from "./link.ts";
 import {
@@ -22,11 +22,10 @@ import { Questions } from "./questions.ts";
 type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 
 const pairingCommand = "cellpi";
-const pairingAlias = "fluorine";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 
-const fluorine: ExtensionFactory = (pi) => {
+const cellpi: ExtensionFactory = (pi) => {
   if (process.env.PI_CHILD) return;
 
   const link = createLink();
@@ -94,8 +93,7 @@ const fluorine: ExtensionFactory = (pi) => {
   function isLocalCommand(name: string, command?: ReturnType<typeof pi.getCommands>[number]) {
     return (
       name === pairingCommand ||
-      name === pairingAlias ||
-      (/^(cellpi|fluorine):\d+$/.test(name) &&
+      (/^cellpi:\d+$/.test(name) &&
         command?.source === "extension" &&
         command.description === pairingDescription)
     );
@@ -204,7 +202,6 @@ const fluorine: ExtensionFactory = (pi) => {
     },
   };
   pi.registerCommand(pairingCommand, pairingOptions);
-  pi.registerCommand(pairingAlias, pairingOptions);
 
   pi.on("session_start", async (_, ctx) => {
     if (ctx.mode !== "tui") return;
@@ -339,4 +336,4 @@ const fluorine: ExtensionFactory = (pi) => {
   });
 };
 
-export default fluorine;
+export default cellpi;

@@ -6,8 +6,8 @@ import 'package:flutter/services.dart';
 import '../protocol/json.dart';
 
 const _latestRelease =
-    'https://api.github.com/repos/mahi160/fluorine/releases/latest';
-const _channel = MethodChannel('dev.fluorine/update');
+    'https://api.github.com/repos/mahi160/cellpi/releases/latest';
+const _channel = MethodChannel('dev.cellpi/update');
 
 typedef Release = ({String version, Uri apk});
 
@@ -23,7 +23,7 @@ int? _versionCode(String value) {
   return code >= 1 && code <= 2100000000 ? code : null;
 }
 
-/// Returns the release when it is newer than [installed] and has `fluorine.apk`.
+/// Returns the release when it is newer than [installed] and has `cellpi.apk`.
 Release? newerRelease(JsonMap json, String installed) {
   final tag = json['tag_name'];
   final assets = json['assets'];
@@ -34,7 +34,7 @@ Release? newerRelease(JsonMap json, String installed) {
   if (next == null || current == null || next <= current) return null;
   for (final asset in assets) {
     if (asset case {
-      'name': 'fluorine.apk',
+      'name': 'cellpi.apk',
       'browser_download_url': final String url,
     }) {
       return (version: version, apk: Uri.parse(url));
@@ -66,14 +66,14 @@ Future<Release?> checkForUpdate() async {
 }
 
 /// Downloads the APK and opens the installer. Returns false when Android
-/// first needs the user to allow installs from Fluorine.
+/// first needs the user to allow installs from CellPi.
 Future<bool> installUpdate(
   Release release,
   void Function(double? progress) onProgress,
 ) async {
   final cache = await _channel.invokeMethod<String>('cacheDir');
   if (cache == null) throw StateError('No cache directory');
-  final file = File('$cache/updates/fluorine.apk');
+  final file = File('$cache/updates/cellpi.apk');
   await file.parent.create(recursive: true);
   final client = HttpClient();
   try {

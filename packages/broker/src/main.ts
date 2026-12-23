@@ -46,6 +46,6 @@ switch (process.argv[2]) {
     await printBrokerStatus(port);
     break;
   default:
-    console.error("Usage: fluorine-broker [run|install|uninstall|status]");
+    console.error("Usage: cellpi-broker [run|install|uninstall|status]");
     process.exitCode = 1;
 }

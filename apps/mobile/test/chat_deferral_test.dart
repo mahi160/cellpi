@@ -1,7 +1,7 @@
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/screens/chat_screen.dart';
-import 'package:fluorine/state/store.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/screens/chat_screen.dart';
+import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -29,7 +29,7 @@ void main() {
           null,
         );
       });
-      final store = FluorineStore();
+      final store = CellPiStore();
       addTearDown(store.dispose);
       store.apply(QuestionMessage('session', question('A')));
       await tester.pumpWidget(

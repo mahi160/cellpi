@@ -1,6 +1,6 @@
 # CellPi — design
 
-The single source of truth for how fluorine works. Tickets point here; when a ticket and this file disagree, this file wins, and the ticket gets fixed.
+The single source of truth for how cellpi works. Tickets point here; when a ticket and this file disagree, this file wins, and the ticket gets fixed.
 
 ## What it is
 
@@ -13,7 +13,7 @@ Out of scope for v1: starting new sessions from the phone, model/thinking switch
 ```
 pi + extension ─┐  NDJSON over Unix socket        WebSocket, NaCl-sealed frames
 pi + extension ─┼──────────────────────────► broker ◄──────────────────────────── Android app (Flutter)
-pi + extension ─┘  ~/.local/state/fluorine/     (launchd/systemd)   ws://<host>:47821/   foreground service
+pi + extension ─┘  ~/.local/state/cellpi/     (launchd/systemd)   ws://<host>:47821/   foreground service
                    broker.sock
 ```
 
@@ -31,11 +31,11 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | Name | Value |
 |---|---|
 | Broker WebSocket port | `47821`, bound to `0.0.0.0` |
-| Extension socket | `~/.local/state/fluorine/broker.sock` (dir mode `0700`) |
-| Pairing file | `~/.config/fluorine/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
-| Host identity file | `~/.config/fluorine/host-id` (mode `0600`), one UUID retained across broker restarts and re-pairing |
-| LaunchAgent label | `dev.fluorine.broker` |
-| Bonjour service | `fluorine._fluorine._tcp.local.`, port `47821` |
+| Extension socket | `~/.local/state/cellpi/broker.sock` (dir mode `0700`) |
+| Pairing file | `~/.config/cellpi/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
+| Host identity file | `~/.config/cellpi/host-id` (mode `0600`), one UUID retained across broker restarts and re-pairing |
+| LaunchAgent label | `dev.cellpi.broker` |
+| Bonjour service | `cellpi._cellpi._tcp.local.`, port `47821` |
 | Discovery window | 5 s per connection attempt |
 | History sent on open / mobile chat retention | 50 chat items per session |
 | Mac "active" threshold | HID idle time < 120 000 ms |
@@ -99,7 +99,7 @@ pi gives extensions no API to answer another extension's dialog. The extension t
 `ask_user_question` (the local `pi-ask` extension in the setthemacup repo) draws its own `ctx.ui.custom` dialog. It joins through pi's shared event bus (`pi.events`), see ticket 11:
 
 - `pi-ask` emits `pi-ask:prompt` `{ requestId, questions: [{ id, label, prompt, options: [{ value, label, description? }], allowOther }] }` when it opens, and `pi-ask:closed` `{ requestId }` when it closes for any reason.
-- fluorine emits `pi-ask:answer` `{ requestId, answers: [{ id, value, label }] }`. `pi-ask` closes its dialog with those answers.
+- cellpi emits `pi-ask:answer` `{ requestId, answers: [{ id, value, label }] }`. `pi-ask` closes its dialog with those answers.
 
 ```ts
 type Question = {
@@ -125,11 +125,11 @@ Questionnaire progress lives in one in-memory draft per `(localHostId, sessionId
 
 ## Slash commands
 
-The phone can run extension commands, prompt templates, and `/skill:<name>` commands available in the current Pi session. Pi's built-in interactive commands are not dispatched. `/cellpi` and `/fluorine` are terminal-only: never list or execute them from the phone, including when either is typed manually.
+The phone can run extension commands, prompt templates, and `/skill:<name>` commands available in the current Pi session. Pi's built-in interactive commands are not dispatched. `/cellpi` is terminal-only: never list or execute it from the phone, including when typed manually.
 
-On chat open (including reopen on reconnect), the extension lists the current session's commands from `pi.getCommands()`, excluding `/cellpi`, `/fluorine` and their aliases. List each name once, preferring extension commands, then skills, then prompt templates, as Pi does at dispatch. Send only `{ name: string, description?: string, source: "extension" | "prompt" | "skill" }` per entry; `name` is the invokable name without `/`.
+On chat open (including reopen on reconnect), the extension lists the current session's commands from `pi.getCommands()`, excluding `/cellpi` and its `/cellpi:N` aliases. List each name once, preferring extension commands, then skills, then prompt templates, as Pi does at dispatch. Send only `{ name: string, description?: string, source: "extension" | "prompt" | "skill" }` per entry; `name` is the invokable name without `/`.
 
-Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/cellpi` and `/fluorine`. For a match, check that Pi is idle and no dialog visible to Fluorine is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, emit a chat notice and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
+Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/cellpi`. For a match, check that Pi is idle and no dialog visible to CellPi is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, emit a chat notice and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
 
 ## Extension ↔ broker protocol
 
@@ -166,10 +166,10 @@ WebSocket at `ws://<host>:47821/`. Text frames only.
 
 1. On connect, the broker sends one plaintext frame: `{"t":"challenge","v":1,"c":"<base64 16 random bytes>"}`.
 2. Every later frame in both directions is `base64( nonce(24 bytes) ‖ secretbox(utf8(json), nonce, key) )`, where `json` is an envelope `{ "seq": n, "msg": { "t": ..., ... } }`. The pairing key is not used directly to seal any frame.
-3. Both peers derive the hello key as `HMAC-SHA256(pairingKey, utf8("fluorine-v1/hello\0") ‖ utf8(c))`, using the base64 challenge string as received. The app sends `hello` `{ t: "hello", c: <the challenge>, client: "fluorine-android/<version>" }` with this key and a fresh secretbox nonce.
-4. Both peers derive the traffic keys as `HMAC-SHA256(helloKey, utf8(label) ‖ helloNonce)`, with `helloNonce` the first 24 decoded bytes of the hello frame. Use label `"fluorine-v1/app-to-broker\0"` for subsequent app frames and `"fluorine-v1/broker-to-app\0"` for all sealed broker frames. In all labels, `\0` is one NUL byte. The fresh nonce binds broker replies to this app's hello even if the plaintext challenge was replayed.
+3. Both peers derive the hello key as `HMAC-SHA256(pairingKey, utf8("cellpi-v1/hello\0") ‖ utf8(c))`, using the base64 challenge string as received. The app sends `hello` `{ t: "hello", c: <the challenge>, client: "cellpi-android/<version>" }` with this key and a fresh secretbox nonce.
+4. Both peers derive the traffic keys as `HMAC-SHA256(helloKey, utf8(label) ‖ helloNonce)`, with `helloNonce` the first 24 decoded bytes of the hello frame. Use label `"cellpi-v1/app-to-broker\0"` for subsequent app frames and `"cellpi-v1/broker-to-app\0"` for all sealed broker frames. In all labels, `\0` is one NUL byte. The fresh nonce binds broker replies to this app's hello even if the plaintext challenge was replayed.
 5. The broker closes with code `4001` when a frame does not open, `hello.c` does not match, `hello` is missing after 10 s, or `seq` is not exactly the previous `seq + 1`. Each direction starts at `seq: 1` per connection. Connection-specific keys prevent replay across connections, and the sequence check prevents replay within a connection.
-6. After `hello`, the broker sends `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending for that connection's host. Legacy brokers may send `theme` before `sessions`; CellPi ignores it and authenticates the first `sessions` snapshot. Upgrade Android before the broker: old Android builds require the retired `theme` frame.
+6. After `hello`, the broker sends `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending for that connection's host. Legacy brokers may send `theme` before `sessions`; CellPi ignores it and authenticates the first `sessions` snapshot.
 
 Opening a frame authenticates it and checks the envelope has an integer `seq` and a `msg` field. The message remains untrusted until validated. The broker checks the sequence before validating the app message. Invalid messages are dropped with an `error` reply; the connection stays open.
 
@@ -227,13 +227,13 @@ On macOS, keep the LaunchAgent and Bonjour behavior. On Linux, use the [headless
 
 CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach TCP `47821` under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
 
-`/cellpi pair` in Pi, including over SSH, asks the broker (`pair`). `/fluorine pair` remains a terminal-only alias. Neither is listed or executed remotely. The broker:
+`/cellpi pair` in Pi, including over SSH, asks the broker (`pair`). It is not listed or executed remotely. The broker:
 
 1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
 2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
 3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR and instructions together only when both fit the terminal; otherwise it shows resize guidance. Resizing restores the full display, and any key dismisses it.
 
-While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R fluorine _fluorine._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. LaunchAgent still owns the broker, not the advertiser separately.
+While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. LaunchAgent still owns the broker, not the advertiser separately.
 
 Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, credentials, and broker UUID when known. Migrate the old single record idempotently; do not delete it until the new collection is stored. **Add Host** never replaces credentials: a known UUID or matching saved key is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID and user-edited name, and rejects a conflicting UUID or credentials already assigned elsewhere. When a legacy entry has no known UUID, require explicit confirmation to adopt the scanned identity. Do not replace a known UUID with a legacy code that cannot establish identity. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke the broker key.
 
@@ -256,23 +256,23 @@ Use one CellPi palette with Material 3 light and dark variants. Default to **Sys
 
 The browser listens for directory and pending-question changes, not live item frames. A chat listens for its own items, history, questions and header changes; unrelated sessions and preview-only directory updates do not refresh it. Connection and appearance changes reach both screens. Mounted chats attach local store listeners and remove them on disposal; the broker's live item subscription follows only the visible chat. Chat follows new items and streamed replacements when at the end. Away from the end it preserves the reading position and shows Jump to latest, marking activity from that conversation until the user returns. A directory snapshot still distinguishes waiting for the directory from an ended session after reconnect.
 
-Typing `/` at the start of the chat composer shows the current session's commands, filtered by name as you type, with descriptions when available. Selecting a suggestion fills the command without sending it. Add arguments as text and press Send to run it. While working or waiting for a dialog visible to Fluorine, a matching command cannot be sent and the composer shows why; normal prompts keep their existing behavior.
+Typing `/` at the start of the chat composer shows the current session's commands, filtered by name as you type, with descriptions when available. Selecting a suggestion fills the command without sending it. Add arguments as text and press Send to run it. While working or waiting for a dialog visible to CellPi, a matching command cannot be sent and the composer shows why; normal prompts keep their existing behavior.
 
 **Messenger-style redesign:** the Sessions screen is one conversation inbox, ordered newest first across hosts. Each row shows the source host, project, latest preview, time and status. Workspaces group by host and tmux session, never across machines. Host management shows each host's status and offers Add Host, Rename, Re-pair and Remove. Chat uses a familiar bubble layout and shows the source host in its header. Keep Pi-specific prompt, stop, history and question controls and the inbox's question actions; visual changes must not weaken draft handling or hide state from assistive technology.
 
 The **Pair** screen shows `/cellpi pair` above the camera preview and tells the user whether they are adding a host or replacing a named host. Keep progress, camera permission and retry guidance; returning from Android settings tries the camera again. A startup retry makes one new attempt.
 
-Use **CellPi** as the visible name and replace the launcher and in-app routing mark with a new logo. Keep Android application ID `dev.fluorine.fluorine`, signing identity, the update asset `fluorine.apk`, internal paths and service names so existing installs can update in place.
+The app is **CellPi** everywhere: visible name, Android application ID `dev.cellpi.app`, update asset `cellpi.apk`, package names, paths, service names and protocol labels. Releases keep the same signing key. Builds published under the earlier name (up to v0.1.0) cannot update in place or talk to a CellPi broker: remove the old app, install CellPi and pair again.
 
 ## App updates
 
-Releases are published on GitHub (`mahi160/fluorine`, public) as tag `vX.Y.Z` with one asset named `fluorine.apk`, signed with the upload keystore. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+Releases are published on GitHub (`mahi160/cellpi`, public) as tag `vX.Y.Z` with one asset named `cellpi.apk`, signed with the upload keystore. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 Versions use three canonical ASCII decimal components (`0` or a nonzero digit followed by digits). Minor and patch are 0–99. The encoded build number must be 1–2,100,000,000 inclusive (Android release tooling’s supported range for this project). The local tag script and CI use the same validator before creating a tag or accessing signing credentials. The updater validates both versions and compares these encoded numbers.
 
 The release workflow runs the same verification on pull requests, pushes to `main`, and release tags. A tag must point to a commit in `main` history and its own revision must pass verification before the publishing job can access signing secrets or a write token. Workflow actions are pinned to full commit SHAs. Run `bash scripts/verify.sh` locally from the workspace with `vp` and Flutter 3.50.1 on `PATH`; it installs from both lockfiles, tests version boundaries, runs the JS `ready` task, and runs Flutter analysis and tests. It never signs or publishes.
 
-On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/fluorine/releases/latest` once. When `tag_name` without the `v` is a newer `X.Y.Z` than the installed version name and the release has `fluorine.apk`, a card offers the update. The menu has "Check for updates". Updating downloads the APK into the app cache and opens Android's package installer. The first time, Android asks to allow installs from CellPi. Android always asks for confirmation; there are no silent installs. Android rejects an APK signed with a different key, so a debug or profile build must be replaced by a release build once (uninstalling clears pairing).
+On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/cellpi/releases/latest` once. When `tag_name` without the `v` is a newer `X.Y.Z` than the installed version name and the release has `cellpi.apk`, a card offers the update. The menu has "Check for updates". Updating downloads the APK into the app cache and opens Android's package installer. The first time, Android asks to allow installs from CellPi. Android always asks for confirmation; there are no silent installs. Android rejects an APK signed with a different key, so a debug or profile build must be replaced by a release build once (uninstalling clears pairing).
 
 ## Security notes
 

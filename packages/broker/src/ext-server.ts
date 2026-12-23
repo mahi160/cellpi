@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { lstatSync, unlinkSync } from "node:fs";
 import { connect, createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
-import type { BrokerToExt } from "@fluorine/protocol";
+import type { BrokerToExt } from "@cellpi/protocol";
 import { parseExtensionLine } from "./ext-messages.ts";
 import { ensurePrivateStateDir, resolvePaths } from "./paths.ts";
 import type { Registry } from "./registry.ts";

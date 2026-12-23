@@ -12,7 +12,7 @@ Keep a bounded recent conversation even during long foreground-service connectio
 ## Read first
 
 - `docs/design.md` — focus on Constants; Chat items.
-- FluorineStore history replacement and live item handling.
+- CellPiStore history replacement and live item handling.
 
 ## Scope
 

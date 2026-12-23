@@ -6,7 +6,7 @@ import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensurePrivateStateDir, resolvePaths } from "./paths.ts";
 
-const label = "dev.fluorine.broker";
+const label = "dev.cellpi.broker";
 
 function launchAgent() {
   const uid = process.getuid?.();

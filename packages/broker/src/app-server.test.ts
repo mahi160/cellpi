@@ -13,7 +13,7 @@ import {
   open,
   parsePairingPayload,
   seal,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import { expect, test, vi } from "vite-plus/test";
 import WebSocket from "ws";
 import { startAppServer } from "./app-server.ts";
@@ -33,7 +33,7 @@ async function fixture(
     configDir: string;
   }) => Promise<void>,
 ) {
-  const home = mkdtempSync(join(tmpdir(), "fluorine-"));
+  const home = mkdtempSync(join(tmpdir(), "cellpi-"));
   const paths = resolvePaths(home);
   const registry = new Registry();
   try {
@@ -43,9 +43,9 @@ async function fixture(
       run: async (command) => {
         if (command === "tailscale") throw Object.assign(new Error(), { code: "ENOENT" });
         if (command === "/Applications/Tailscale.app/Contents/MacOS/Tailscale") {
-          return JSON.stringify({ Self: { DNSName: "fluorine.tailnet.test." } });
+          return JSON.stringify({ Self: { DNSName: "cellpi.tailnet.test." } });
         }
-        return "fluorine\n";
+        return "cellpi\n";
       },
     });
     const key = pairing.rotateKey();
@@ -152,7 +152,7 @@ async function phone(url: string, key: Uint8Array, autoPong = true) {
       const msg: AppToBroker = {
         t: "hello",
         c,
-        client: "fluorine-android/test",
+        client: "cellpi-android/test",
         ...(visibleChat ? { visibleChat: true } : {}),
       };
       const frame = seal(helloKey, { seq: ++outgoing, msg });
@@ -779,8 +779,8 @@ test("re-pairing replaces the private key and disconnects clients using it", asy
       expect("qr" in message && typeof message.qr === "string" && /\S/.test(message.qr)).toBe(true);
       const payload = parsePairingPayload(message.payload);
       if (!payload) throw new Error("Expected a valid pairing payload");
-      expect(payload.h[0]).toBe("fluorine.tailnet.test");
-      expect(payload.h.at(-1)).toBe("fluorine.local");
+      expect(payload.h[0]).toBe("cellpi.tailnet.test");
+      expect(payload.h.at(-1)).toBe("cellpi.local");
       const key = Buffer.from(payload.k, "base64");
       expect(key.length).toBe(32);
       return key;

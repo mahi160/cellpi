@@ -14,7 +14,7 @@ The phone notices a newer GitHub release and installs it in a couple of taps.
 
 ## Done when
 
-- [ ] `scripts/release.sh X.Y.Z` pushes tag `vX.Y.Z`, and the `Release` workflow builds a signed release APK and publishes it with the asset `fluorine.apk`.
+- [ ] `scripts/release.sh X.Y.Z` pushes tag `vX.Y.Z`, and the `Release` workflow builds a signed release APK and publishes it with the asset `cellpi.apk`.
 - [x] On launch, the Sessions screen offers a newer release. The menu can check manually and reports when the app is up to date or the check fails.
 - [x] Updating downloads the APK with visible progress and opens Android's installer, asking for the install permission first when needed.
 - [x] Version comparison and release parsing have unit tests.

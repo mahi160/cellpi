@@ -14,7 +14,7 @@ enum _HostAction { rename, pair, remove }
 class HostsScreen extends StatefulWidget {
   const HostsScreen({super.key, required this.store});
 
-  final FluorineStore store;
+  final CellPiStore store;
 
   @override
   State<HostsScreen> createState() => _HostsScreenState();

@@ -1,15 +1,15 @@
 import 'dart:async';
 import 'dart:convert';
 
-import 'package:fluorine/connection/host_session.dart';
-import 'package:fluorine/connection/pairing_store.dart';
-import 'package:fluorine/connection/service.dart';
-import 'package:fluorine/main.dart';
-import 'package:fluorine/notifications/scoped_alerts.dart';
-import 'package:fluorine/screens/chat_screen.dart';
-import 'package:fluorine/screens/hosts_screen.dart';
-import 'package:fluorine/screens/pair_screen.dart';
-import 'package:fluorine/screens/sessions_screen.dart';
+import 'package:cellpi/connection/host_session.dart';
+import 'package:cellpi/connection/pairing_store.dart';
+import 'package:cellpi/connection/service.dart';
+import 'package:cellpi/main.dart';
+import 'package:cellpi/notifications/scoped_alerts.dart';
+import 'package:cellpi/screens/chat_screen.dart';
+import 'package:cellpi/screens/hosts_screen.dart';
+import 'package:cellpi/screens/pair_screen.dart';
+import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -96,7 +96,7 @@ void main() {
     payload: jsonEncode({'sessionId': 'session'}),
   );
   const taskChannel = MethodChannel('flutter_foreground_task/methods');
-  const updateChannel = MethodChannel('dev.fluorine/update');
+  const updateChannel = MethodChannel('dev.cellpi/update');
   late _Camera camera;
   late void Function(NotificationResponse) tapAlert;
   late bool serviceRunning;

@@ -1,17 +1,17 @@
 import 'dart:async';
 
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/screens/chat_screen.dart';
-import 'package:fluorine/screens/sessions_screen.dart';
-import 'package:fluorine/state/store.dart';
-import 'package:fluorine/ui/theme.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/screens/chat_screen.dart';
+import 'package:cellpi/screens/sessions_screen.dart';
+import 'package:cellpi/state/store.dart';
+import 'package:cellpi/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-class _CountingStore extends FluorineStore {
+class _CountingStore extends CellPiStore {
   final chatBuilds = <String, int>{};
   int browserBuilds = 0;
 
@@ -59,7 +59,7 @@ void main() {
 
   setUp(() {
     const task = MethodChannel('flutter_foreground_task/methods');
-    const update = MethodChannel('dev.fluorine/update');
+    const update = MethodChannel('dev.cellpi/update');
     final messenger = binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(task, (_) async => null);
     messenger.setMockMethodCallHandler(

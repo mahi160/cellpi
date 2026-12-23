@@ -1,4 +1,4 @@
-import 'package:fluorine/main.dart' as app;
+import 'package:cellpi/main.dart' as app;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

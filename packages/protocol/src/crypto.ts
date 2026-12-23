@@ -51,7 +51,7 @@ export function open(key: Uint8Array, frame: string): { seq: number; msg: unknow
 
 export function deriveHelloKey(pairingKey: Uint8Array, challenge: string): Uint8Array {
   return createHmac("sha256", pairingKey)
-    .update("fluorine-v1/hello\0", "utf8")
+    .update("cellpi-v1/hello\0", "utf8")
     .update(challenge, "utf8")
     .digest();
 }
@@ -61,8 +61,8 @@ export function deriveTrafficKeys(helloKey: Uint8Array, helloFrame: string) {
   const derive = (label: string): Uint8Array =>
     createHmac("sha256", helloKey).update(label, "utf8").update(nonce).digest();
   return {
-    appToBroker: derive("fluorine-v1/app-to-broker\0"),
-    brokerToApp: derive("fluorine-v1/broker-to-app\0"),
+    appToBroker: derive("cellpi-v1/app-to-broker\0"),
+    brokerToApp: derive("cellpi-v1/broker-to-app\0"),
   };
 }
 

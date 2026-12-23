@@ -1,9 +1,9 @@
 import 'dart:convert';
 
-import 'package:fluorine/notifications/alerts.dart';
-import 'package:fluorine/notifications/scoped_alerts.dart';
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
+import 'package:cellpi/notifications/alerts.dart';
+import 'package:cellpi/notifications/scoped_alerts.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';

@@ -2,10 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:fluorine/protocol/crypto.dart';
-import 'package:fluorine/protocol/json.dart';
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
+import 'package:cellpi/protocol/crypto.dart';
+import 'package:cellpi/protocol/json.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 JsonMap fixture(String name) => jsonObject(
@@ -69,10 +69,10 @@ void main() {
       'v': 1,
       'k': fixture('handshake').read<String>('pairingKey'),
       'p': 47821,
-      'h': ['fluorine.local'],
+      'h': ['cellpi.local'],
     };
     final payload = PairingPayload.fromJson(json);
-    expect(payload.hosts, ['fluorine.local']);
+    expect(payload.hosts, ['cellpi.local']);
     expect(payload.hostId, isNull);
     expect(payload.toJson(), json);
     final identified = {

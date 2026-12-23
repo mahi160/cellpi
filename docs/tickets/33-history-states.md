@@ -12,7 +12,7 @@ Distinguish loading, loaded-empty, loaded, failed and ended chats, with Retry on
 ## Read first
 
 - `docs/design.md` — focus on Broker ↔ app protocol; App screens.
-- ChatScreen, FluorineStore, app server open handling, Registry.requestHistory.
+- ChatScreen, CellPiStore, app server open handling, Registry.requestHistory.
 
 ## Scope
 

@@ -7,8 +7,8 @@ import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform
 import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import 'package:fluorine/connection/saved_hosts.dart';
-import 'package:fluorine/protocol/models.dart';
+import 'package:cellpi/connection/saved_hosts.dart';
+import 'package:cellpi/protocol/models.dart';
 
 const _mac = 'b6f535e4-ce71-40b3-ae66-06b102aeeb28';
 const _linux = '34061388-de7b-46f3-b1ae-5015088a2852';

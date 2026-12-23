@@ -11,7 +11,7 @@ import '../protocol/messages.dart';
 import '../protocol/models.dart';
 import 'scoped_alerts.dart';
 
-const taskPortName = 'fluorine.task';
+const taskPortName = 'cellpi.task';
 final _plugin = FlutterLocalNotificationsPlugin();
 final scopedAlerts = ScopedAlerts(_plugin, SharedPreferencesAsync());
 
@@ -61,7 +61,7 @@ Future<NotificationResponse?> initializeAlerts({
   try {
     await _plugin.initialize(
       settings: const InitializationSettings(
-        android: AndroidInitializationSettings('ic_fluorine_alert'),
+        android: AndroidInitializationSettings('ic_cellpi_alert'),
       ),
       onDidReceiveNotificationResponse: onResponse,
       onDidReceiveBackgroundNotificationResponse: handleQuickAnswer,

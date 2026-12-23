@@ -1,4 +1,4 @@
-import type { BrokerToApp } from "@fluorine/protocol";
+import type { BrokerToApp } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import { startNotifier } from "./notifier.ts";
 import { Registry } from "./registry.ts";

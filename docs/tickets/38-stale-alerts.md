@@ -12,7 +12,7 @@ Remove notifications for questions that disappeared while the phone was offline 
 ## Read first
 
 - `docs/design.md` — focus on Notifications; Broker ↔ app protocol.
-- FluorineTask, alert IDs and cancellation, Registry.disconnect, app server question replay.
+- CellPiTask, alert IDs and cancellation, Registry.disconnect, app server question replay.
 
 ## Scope
 

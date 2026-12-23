@@ -1,10 +1,10 @@
 import 'dart:collection';
 
-import 'package:fluorine/protocol/messages.dart';
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/screens/sessions_screen.dart';
-import 'package:fluorine/state/store.dart';
-import 'package:fluorine/ui/session_journal.dart';
+import 'package:cellpi/protocol/messages.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/screens/sessions_screen.dart';
+import 'package:cellpi/state/store.dart';
+import 'package:cellpi/ui/session_journal.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -48,7 +48,7 @@ class _ObservedDirectory extends ListBase<SessionSummary> {
       throw UnsupportedError('Read-only directory');
 }
 
-class _ObservedStore extends FluorineStore {
+class _ObservedStore extends CellPiStore {
   _ObservedDirectory? _snapshot;
   int lookups = 0;
   int sessionReads = 0;
@@ -74,7 +74,7 @@ void main() {
   final sessions = [
     session('not-tmux', 8),
     session('ruby-root', 6, label: 'ruby:2 dev'),
-    session('fluorine', 7, label: 'fluorine:2 dev'),
+    session('cellpi', 7, label: 'cellpi:2 dev'),
     session(
       'ruby-edit',
       3,
@@ -98,7 +98,7 @@ void main() {
       ),
       [
         ['not-tmux'],
-        ['fluorine'],
+        ['cellpi'],
         ['ruby-root', 'ruby-server', 'ruby-edit'],
       ],
     );
@@ -125,7 +125,7 @@ void main() {
     tester,
   ) async {
     const task = MethodChannel('flutter_foreground_task/methods');
-    const update = MethodChannel('dev.fluorine/update');
+    const update = MethodChannel('dev.cellpi/update');
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(task, (_) async => null);
     messenger.setMockMethodCallHandler(
@@ -201,7 +201,7 @@ void main() {
 
   testWidgets('age ticks leave the directory alone', (tester) async {
     const task = MethodChannel('flutter_foreground_task/methods');
-    const update = MethodChannel('dev.fluorine/update');
+    const update = MethodChannel('dev.cellpi/update');
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(task, (_) async => null);
     messenger.setMockMethodCallHandler(

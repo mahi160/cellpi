@@ -2,7 +2,7 @@ import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { AnswerValue, BrokerToExt, ExtToBroker, PairingPayload } from "@fluorine/protocol";
+import type { AnswerValue, BrokerToExt, ExtToBroker, PairingPayload } from "@cellpi/protocol";
 
 type Action = Extract<BrokerToExt, { t: "open" | "prompt" | "abort" | "answer" | "pair_result" }>;
 
@@ -96,7 +96,7 @@ function parseAction(line: string): Action | null {
   return null;
 }
 
-export function createLink(path = join(homedir(), ".local", "state", "fluorine", "broker.sock")) {
+export function createLink(path = join(homedir(), ".local", "state", "cellpi", "broker.sock")) {
   let socket: Socket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let register: (() => void) | undefined;

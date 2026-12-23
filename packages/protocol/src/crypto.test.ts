@@ -7,7 +7,7 @@ import {
   newKey,
   open,
   seal,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import nacl from "tweetnacl";
 import { expect, test } from "vite-plus/test";
 import dartFixture from "../fixtures/crypto-from-dart.json" with { type: "json" };
@@ -32,7 +32,7 @@ test("a fresh hello nonce rejects old broker replies even with the same challeng
   const reply = seal(previous.brokerToApp, { seq: 1, msg: { t: "sessions", sessions: [] } });
   const newHello = seal(helloKey, {
     seq: 1,
-    msg: { t: "hello", c: handshake.challenge, client: "fluorine-android/fixture" },
+    msg: { t: "hello", c: handshake.challenge, client: "cellpi-android/fixture" },
   });
   const current = deriveTrafficKeys(helloKey, newHello);
   expect(open(current.brokerToApp, reply)).toBeNull();
