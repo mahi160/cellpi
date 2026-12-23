@@ -18,7 +18,7 @@ class FluorineStore extends ChangeNotifier {
     FlutterForegroundTask.sendDataToTask(requestSnapshot);
   }
 
-  BrokerStatus _connection = (state: BrokerState.notPaired, host: null);
+  BrokerStatus _connection = (state: BrokerState.connecting, host: null);
   bool _isPaired = false;
   bool _hasDirectory = false;
   int _nextHistoryId = 0;
@@ -185,7 +185,7 @@ class FluorineStore extends ChangeNotifier {
 
   void resetPairing() {
     _isPaired = false;
-    _connection = (state: BrokerState.notPaired, host: null);
+    _connection = (state: BrokerState.connecting, host: null);
     _sessions = const [];
     _clearHistoryRequests();
     _items.clear();

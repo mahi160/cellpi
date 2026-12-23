@@ -1,6 +1,6 @@
 # 41 — Explain connection failures and recovery
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Document connection states first. Do not infer a revoked key from one failed hos
 
 ## Done when
 
-- [ ] One losing host cannot override a successful race. Unknown failures give safe network and broker guidance. Intentional stop offers Connect. Success clears stale guidance.
-- [ ] Test a failed candidate plus a winner, all unreachable, an ambiguous handshake failure, manual stop and recovery. Verify visible status and actions.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] One losing host cannot override a successful race. Unknown failures give safe network and broker guidance. Intentional stop offers Connect. Success clears stale guidance.
+- [x] Test a failed candidate plus a winner, all unreachable, an ambiguous handshake failure, manual stop and recovery. Verify visible status and actions.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

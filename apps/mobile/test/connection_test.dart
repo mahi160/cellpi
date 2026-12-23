@@ -56,11 +56,12 @@ void main() {
       }
     });
     final received = Completer<JsonMap>();
+    final statuses = <BrokerStatus>[];
     final client = BrokerConnector(
       hosts: ['127.0.0.1'],
       port: server.port,
       pairingKey: key,
-      onStatus: (_) {},
+      onStatus: statuses.add,
       onMessage: received.complete,
     );
     final run = client.run();
@@ -69,6 +70,11 @@ void main() {
       expect(await successful.future, containsPair('c', challenge));
       expect(await successful.future, containsPair('t', 'hello'));
       expect(attempts, 2);
+      expect(statuses, [
+        (state: BrokerState.connecting, host: null),
+        (state: BrokerState.retryingHandshake, host: null),
+        (state: BrokerState.connected, host: '127.0.0.1'),
+      ]);
     } finally {
       client.stop();
       await run;
@@ -76,13 +82,20 @@ void main() {
     }
   });
 
-  test('connects through a discovered host when paired hosts fail', () async {
+  test('a failed paired host does not taint a discovered winner', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final key = Uint8List(32);
+    final rejected = Completer<void>();
     server.listen((request) async {
       final socket = await WebSocketTransformer.upgrade(request);
       final frames = StreamIterator<Object?>(socket);
       try {
+        if (request.headers.value(HttpHeaders.hostHeader) ==
+            '127.0.0.1:${server.port}') {
+          await socket.close(4001);
+          rejected.complete();
+          return;
+        }
         socket.add(jsonEncode({'t': 'challenge', 'v': 1, 'c': challenge}));
         if (!await frames.moveNext()) return;
         final frame = frames.current;
@@ -99,17 +112,54 @@ void main() {
     final statuses = <BrokerStatus>[];
     final received = Completer<JsonMap>();
     final client = BrokerConnector(
-      hosts: ['invalid.invalid'],
+      hosts: ['127.0.0.1'],
       port: server.port,
       pairingKey: key,
       onStatus: statuses.add,
       onMessage: received.complete,
-      discover: () => Stream.value('127.0.0.1'),
+      discover: () async* {
+        await rejected.future;
+        yield 'localhost';
+      },
     );
     final run = client.run();
     try {
       expect(await received.future.timeout(const Duration(seconds: 4)), theme);
-      expect(statuses.last, (state: BrokerState.connected, host: '127.0.0.1'));
+      expect(statuses, [
+        (state: BrokerState.connecting, host: null),
+        (state: BrokerState.connected, host: 'localhost'),
+      ]);
+    } finally {
+      client.stop();
+      await run;
+      await server.close(force: true);
+    }
+  });
+
+  test('uses generic retry feedback when no broker can be reached', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      await request.response.close();
+    });
+    final outcome = Completer<BrokerStatus>();
+    final client = BrokerConnector(
+      hosts: ['127.0.0.1'],
+      port: server.port,
+      pairingKey: Uint8List(32),
+      onStatus: (status) {
+        if (status.state != BrokerState.connecting && !outcome.isCompleted) {
+          outcome.complete(status);
+        }
+      },
+      onMessage: (_) => fail('An unreachable broker sent a message'),
+    );
+    final run = client.run();
+    try {
+      expect(await outcome.future.timeout(const Duration(seconds: 4)), (
+        state: BrokerState.retrying,
+        host: null,
+      ));
     } finally {
       client.stop();
       await run;

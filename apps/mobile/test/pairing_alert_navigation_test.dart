@@ -146,6 +146,71 @@ void main() {
     });
   });
 
+  testWidgets('connection feedback guides retries, stop and recovery', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> connection(String state, {String? host}) async {
+      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+        callback({'type': 'connection', 'state': state, 'host': host});
+      }
+      await tester.pumpAndSettle();
+    }
+
+    final retrying = find.text('Retrying connection…');
+    final network = find.textContaining('your phone can reach your Mac');
+    final handshake = find.textContaining('pairing could not be confirmed');
+    final repair = find.widgetWithText(TextButton, 'Re-pair');
+    final connect = find.widgetWithText(TextButton, 'Connect');
+
+    expect(find.text('Searching for the Mac…'), findsOneWidget);
+    await connection('retrying');
+    expect(retrying, findsOneWidget);
+    expect(network, findsOneWidget);
+    expect(repair, findsNothing);
+    expect(connect, findsNothing);
+
+    await connection('retryingHandshake');
+    expect(retrying, findsOneWidget);
+    expect(network, findsNothing);
+    expect(handshake, findsOneWidget);
+    await tester.tap(repair);
+    await tester.pumpAndSettle();
+    expect(find.text('Pair again?'), findsOneWidget);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    await connection('connected', host: 'mac.local');
+    expect(find.text('Connected to mac.local'), findsOneWidget);
+    expect(handshake, findsNothing);
+    expect(repair, findsNothing);
+
+    await connection('retrying');
+    await tester.tap(find.byTooltip('Show menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    expect(serviceCalls, contains('stopService'));
+    await connection('disconnected');
+    expect(find.text('Connection stopped'), findsOneWidget);
+    expect(network, findsNothing);
+
+    await tester.tap(connect);
+    await tester.pumpAndSettle();
+    expect(serviceCalls, containsAllInOrder(['stopService', 'startService']));
+    await connection('connecting');
+    expect(find.text('Searching for the Mac…'), findsOneWidget);
+    expect(connect, findsNothing);
+    await connection('connected', host: 'mac.local');
+    expect(find.text('Connected to mac.local'), findsOneWidget);
+    expect(retrying, findsNothing);
+  });
+
   testWidgets('alert navigation follows live pairing state', (
     tester,
   ) async {
@@ -176,7 +241,7 @@ void main() {
       callback({'type': 'connection', 'state': 'connecting', 'host': null});
     }
     await tester.pumpAndSettle();
-    expect(find.text('Reconnecting…'), findsOneWidget);
+    expect(find.text('Searching for the Mac…'), findsOneWidget);
     tapAlert(alert);
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);

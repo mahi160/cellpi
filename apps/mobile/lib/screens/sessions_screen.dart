@@ -134,17 +134,27 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final palette = store.theme ?? fallbackTheme;
       final colors = Theme.of(context).colorScheme;
       final status = store.connection;
-      final (label, color) = switch (status.state) {
+      final warning = themeColor(palette.warning, fallbackTheme.warning);
+      final (label, color, guidance) = switch (status.state) {
         BrokerState.connected => (
           'Connected',
           themeColor(palette.success, fallbackTheme.success),
+          null,
         ),
-        BrokerState.connecting => (
-          'Reconnecting…',
-          themeColor(palette.warning, fallbackTheme.warning),
+        BrokerState.connecting => ('Searching for the Mac…', warning, null),
+        BrokerState.retrying => (
+          'Retrying connection…',
+          warning,
+          'Check that your phone can reach your Mac and the Fluorine broker is running.',
         ),
-        BrokerState.disconnected ||
-        BrokerState.notPaired => ('Disconnected', colors.error),
+        BrokerState.retryingHandshake => (
+          'Retrying connection…',
+          warning,
+          'A host responded, but pairing could not be confirmed. Check the '
+              'broker on your Mac. If you made a new pairing code, scan it again.',
+        ),
+        BrokerState.disconnected => ('Connection stopped', colors.error, null),
+        BrokerState.notPaired => ('Not connected', colors.error, null),
       };
       final online = status.state == BrokerState.connected;
       final stopped =
@@ -168,16 +178,17 @@ class _SessionsScreenState extends State<SessionsScreen> {
           actions: [
             PopupMenuButton<_Menu>(
               onSelected: (action) => unawaited(_select(context, action)),
-              itemBuilder: (_) => const [
-                PopupMenuItem(
+              itemBuilder: (_) => [
+                const PopupMenuItem(
                   value: _Menu.update,
                   child: Text('Check for updates'),
                 ),
-                PopupMenuItem(value: _Menu.pair, child: Text('Re-pair')),
-                PopupMenuItem(
-                  value: _Menu.disconnect,
-                  child: Text('Disconnect'),
-                ),
+                const PopupMenuItem(value: _Menu.pair, child: Text('Re-pair')),
+                if (!stopped)
+                  const PopupMenuItem(
+                    value: _Menu.disconnect,
+                    child: Text('Disconnect'),
+                  ),
               ],
             ),
           ],
@@ -236,10 +247,26 @@ class _SessionsScreenState extends State<SessionsScreen> {
                       TextButton(
                         onPressed: () => unawaited(_connect(context)),
                         child: const Text('Connect'),
+                      )
+                    else if (status.state == BrokerState.retryingHandshake)
+                      TextButton(
+                        onPressed: () => unawaited(_repair(context)),
+                        child: const Text('Re-pair'),
                       ),
                   ],
                 ),
               ),
+              if (guidance != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(32, 0, 16, 8),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      guidance,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                  ),
+                ),
               Expanded(
                 child: sessions.isEmpty
                     ? Center(
@@ -256,7 +283,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                               ),
                               const SizedBox(height: 8),
                               Text(
-                                online ? 'Start pi in tmux on your Mac.' : 'Sessions appear when the connection is restored.',
+                                online
+                                    ? 'Start pi in tmux on your Mac.'
+                                    : stopped
+                                    ? 'Tap Connect to resume.'
+                                    : 'Sessions appear when the connection is restored.',
                                 textAlign: TextAlign.center,
                               ),
                             ],

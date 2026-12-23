@@ -39,7 +39,7 @@ Future<ServiceRequestResult> startService() async {
   return FlutterForegroundTask.startService(
     serviceId: 47821,
     notificationTitle: 'Fluorine',
-    notificationText: 'Connecting…',
+    notificationText: 'Searching for the Mac…',
     notificationButtons: const [
       NotificationButton(id: disconnectButton, text: 'Disconnect'),
     ],

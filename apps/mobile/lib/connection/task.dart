@@ -25,7 +25,7 @@ class FluorineTask extends TaskHandler {
   BrokerConnector? _connector;
   ReceivePort? _port;
   bool _destroyed = false;
-  BrokerStatus _status = (state: BrokerState.notPaired, host: null);
+  BrokerStatus _status = (state: BrokerState.connecting, host: null);
   JsonMap? _theme;
   JsonMap? _sessions;
   final _questions = <String, JsonMap>{};
@@ -77,8 +77,11 @@ class FluorineTask extends TaskHandler {
     _sendStatus();
     final notification = switch (status.state) {
       BrokerState.connected => 'Connected · ${status.host}',
-      BrokerState.connecting => 'Connecting…',
-      BrokerState.notPaired || BrokerState.disconnected => 'Not paired',
+      BrokerState.connecting => 'Searching for the Mac…',
+      BrokerState.retrying || BrokerState.retryingHandshake =>
+        'Retrying connection…',
+      BrokerState.notPaired => 'Not connected',
+      BrokerState.disconnected => 'Connection stopped',
     };
     unawaited(
       FlutterForegroundTask.updateService(notificationText: notification),
