@@ -113,3 +113,80 @@ test("rebuilds the active context as up to 50 recent items without tool output",
     tool: { name: "read", status: "ok" },
   });
 });
+
+test("keeps exact recent history with late results on both sides of the cutoff", () => {
+  const base = { type: "message", parentId: null, timestamp: "2026-01-01T00:00:00Z" } as const;
+  const oldUsers: SessionEntry[] = Array.from({ length: 5_000 }, (_, i) => ({
+    ...base,
+    id: `old-${i}`,
+    message: { role: "user", content: "Old text", timestamp: i },
+  }));
+  const recent = Array.from({ length: 47 }, (_, i) => ({
+    id: `recent-${i}`,
+    role: "user" as const,
+    text: `Recent ${i}`,
+    ts: 6_000 + i,
+  }));
+  const empty: SessionEntry[] = Array.from({ length: 80 }, (_, i) => ({
+    ...base,
+    id: `empty-${i}`,
+    message: { ...assistant, content: [{ type: "thinking", thinking: "Hidden" }] },
+  }));
+
+  const entries: SessionEntry[] = [
+    { ...base, id: "old-call", message: assistant },
+    ...oldUsers,
+    {
+      ...base,
+      id: "kept-call",
+      message: {
+        ...assistant,
+        content: [
+          { type: "toolCall", id: "kept-tool", name: "read", arguments: { path: "kept.md" } },
+        ],
+        timestamp: 5_999,
+      },
+    },
+    ...recent.map(({ id, text, ts }) => ({
+      ...base,
+      id,
+      message: { role: "user" as const, content: text, timestamp: ts },
+    })),
+    {
+      ...base,
+      id: "partial",
+      message: {
+        ...assistant,
+        content: [{ type: "text", text: "Partial answer" }],
+        stopReason: "error",
+        errorMessage: "Failed",
+        timestamp: 6_050,
+      },
+    },
+    ...empty,
+    ...["kept-tool", "tool-1"].map((toolCallId) => ({
+      ...base,
+      id: `result-${toolCallId}`,
+      message: {
+        role: "toolResult" as const,
+        toolCallId,
+        toolName: "read",
+        content: [{ type: "text" as const, text: "Do not show output" }],
+        isError: toolCallId === "kept-tool",
+        timestamp: 7_000,
+      },
+    })),
+  ];
+  expect(entriesToItems(entries)).toEqual([
+    {
+      id: "kept-tool",
+      role: "tool",
+      text: "read: kept.md",
+      ts: 5_999,
+      tool: { name: "read", status: "error" },
+    },
+    ...recent,
+    { id: "partial", role: "assistant", text: "Partial answer", ts: 6_050 },
+    { id: "partial:error", role: "notice", text: "Failed", ts: 6_050 },
+  ]);
+});

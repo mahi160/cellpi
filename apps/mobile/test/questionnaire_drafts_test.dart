@@ -290,6 +290,85 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
+  testWidgets('shows current questionnaire context and preserves described choices', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 780);
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+    }
+    const firstPrompt = 'How should Pi deploy?';
+    const rollout = 'Roll out to one region at a time';
+    const detail = 'Keep the previous version ready and check error rates before each new region.';
+    const longChoice = 'Wait for the morning shift to review all remaining release notes';
+    store.apply(QuestionMessage('project', Question(
+      id: 'release',
+      kind: QuestionKind.questionnaire,
+      title: firstPrompt,
+      answerable: true,
+      items: [
+        QuestionnaireItem(
+          id: 'strategy', label: 'Strategy', prompt: firstPrompt,
+          options: const [
+            QuestionOption(value: 'rolling', label: rollout, description: detail),
+            QuestionOption(value: 'now', label: 'All at once'),
+          ],
+          allowOther: false,
+        ),
+        QuestionnaireItem(
+          id: 'timing', label: 'Timing', prompt: 'When should it start?',
+          options: const [QuestionOption(value: 'later', label: longChoice)],
+          allowOther: true,
+        ),
+      ],
+    )));
+    await tester.pumpWidget(MaterialApp(home: ChatScreen(sessionId: 'project', store: store)));
+
+    Future<void> tap(Finder target) async {
+      await tester.ensureVisible(target);
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text('1 of 2: Strategy'), findsOneWidget);
+    expect(find.text(firstPrompt), findsOneWidget);
+    final choice = find.widgetWithText(RadioListTile<QuestionOption>, rollout);
+    expect(find.descendant(of: choice, matching: find.text(detail)), findsOneWidget);
+    expect(tester.getSize(find.text(detail)).height, greaterThan(tester.getSize(find.text('All at once')).height));
+    await tap(choice);
+    await tap(find.text('Next'));
+    expect(find.text('2 of 2: Timing'), findsOneWidget);
+    expect(find.text('When should it start?'), findsOneWidget);
+    expect(find.text(firstPrompt), findsNothing);
+    expect(find.text(detail), findsNothing);
+    await tap(find.widgetWithText(RadioListTile<QuestionOption>, longChoice));
+    final other = find.byType(TextField);
+    await tester.ensureVisible(other);
+    await tester.enterText(other, 'After the maintenance window');
+    await tester.pumpAndSettle();
+    await tap(find.text('Back'));
+    expect(tester.widget<RadioListTile<QuestionOption>>(choice).selected, isTrue);
+    await tap(find.text('Next'));
+    expect(find.text('After the maintenance window'), findsOneWidget);
+    await tap(find.text('Submit'));
+    expect(sent.whereType<Map>().where((message) => message['t'] == 'answer'), [
+      {
+        't': 'answer',
+        'sessionId': 'project',
+        'questionId': 'release',
+        'value': [
+          {'id': 'strategy', 'value': 'rolling', 'label': rollout},
+          {'id': 'timing', 'value': 'After the maintenance window', 'label': 'After the maintenance window'},
+        ],
+      },
+    ]);
+    expect(tester.takeException(), isNull);
+  });
+
   final resets = <String, void Function()>{
     'authoritative closure': () =>
         store.apply(const QuestionClosedMessage('project', 'form')),

@@ -159,7 +159,6 @@ void main() {
           body: QuestionPanel(
             question: question,
             enabled: true,
-            highlight: Colors.amber,
             questionnaireDraft: (_) => draft,
             answer: (answer) => sent.add(answer.toJson()),
           ),

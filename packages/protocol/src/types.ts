@@ -44,19 +44,7 @@ export type QuestionnaireItem = {
 
 export type AnswerValue = string | boolean | { id: string; value: string; label: string }[] | null;
 
-export type Theme = {
-  name: string;
-  bg: string;
-  surface: string;
-  text: string;
-  muted: string;
-  accent: string;
-  success: string;
-  warning: string;
-  error: string;
-};
-
-export type PairingPayload = { v: 1; k: string; p: 47821; h: string[] };
+export type PairingPayload = { v: 1; k: string; p: 47821; h: string[]; id?: string; name?: string };
 
 export type SlashCommand = {
   name: string;
@@ -82,15 +70,16 @@ export type BrokerToExt =
   | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload };
 
 export type AppToBroker =
-  | { t: "hello"; c: string; client: string }
+  | { t: "hello"; c: string; client: string; visibleChat?: true }
   | { t: "open"; sessionId: string; requestId?: string }
+  | { t: "close" }
   | { t: "prompt"; sessionId: string; text: string; deliverAs?: "steer" | "followUp" }
   | { t: "abort"; sessionId: string }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };
 
 export type BrokerToApp =
   | { t: "challenge"; v: 1; c: string }
-  | { t: "sessions"; sessions: SessionSummary[] }
+  | { t: "sessions"; sessions: SessionSummary[]; visibleChat?: true }
   | {
       t: "history";
       sessionId: string;
@@ -112,7 +101,6 @@ export type BrokerToApp =
       body: string;
       question?: Question;
     }
-  | { t: "theme"; theme: Theme }
   | { t: "error"; message: string };
 
 export type Envelope = { seq: number; msg: AppToBroker | BrokerToApp };

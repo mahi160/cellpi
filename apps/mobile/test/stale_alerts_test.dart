@@ -1,126 +1,249 @@
+import 'dart:convert';
+
 import 'package:fluorine/connection/connector.dart';
+import 'package:fluorine/connection/host_session.dart';
+import 'package:fluorine/connection/saved_hosts.dart';
 import 'package:fluorine/connection/task.dart';
 import 'package:fluorine/notifications/alerts.dart';
+import 'package:fluorine/notifications/scoped_alerts.dart';
+import 'package:fluorine/protocol/json.dart';
 import 'package:fluorine/protocol/messages.dart';
 import 'package:fluorine/protocol/models.dart';
+import 'package:fluorine/state/store.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+class _Connection extends BrokerConnector {
+  _Connection(
+    String name,
+    void Function(BrokerStatus) status,
+    void Function(JsonMap) message,
+  ) : super(
+        hosts: [name],
+        port: 47821,
+        pairingKey: Uint8List(32),
+        onStatus: status,
+        onMessage: message,
+      );
+
+  final sent = <AppMessage>[];
+  bool stopped = false;
+
+  @override
+  Future<void> run() async => connect();
+  @override
+  void stop() => stopped = true;
+  @override
+  void send(AppMessage message) => sent.add(message);
+
+  void connect() =>
+      onStatus((state: BrokerState.connected, host: hosts.single));
+  void disconnect() => onStatus((state: BrokerState.retrying, host: null));
+
+  void snapshot(String project) => onMessage({
+    't': 'sessions',
+    'visibleChat': true,
+    'sessions': [
+      {
+        'id': 'same-session',
+        'pid': 42,
+        'cwd': '/test',
+        'project': project,
+        'tmux': null,
+        'model': null,
+        'status': 'idle',
+        'lastLine': '',
+        'updatedAt': 0,
+      },
+    ],
+  });
+
+  void question() => onMessage({
+    't': 'question',
+    'sessionId': 'same-session',
+    'question': {
+      'id': 'same-question',
+      'kind': 'confirm',
+      'title': 'Continue?',
+      'answerable': true,
+    },
+  });
+
+  void closeQuestion() => onMessage({
+    't': 'question_closed',
+    'sessionId': 'same-session',
+    'questionId': 'same-question',
+  });
+
+  void history(OpenMessage open, String text) => onMessage({
+    't': 'history',
+    'sessionId': open.sessionId,
+    'requestId': open.requestId,
+    'questions': <Object>[],
+    'commands': <Object>[],
+    'items': [
+      {'id': 'chat', 'role': 'assistant', 'text': text, 'ts': 1},
+    ],
+  });
+}
+
+PairingPayload _pairing(int n, String name) => PairingPayload.fromJson({
+  'v': 1,
+  'p': 47821,
+  'k': base64Encode(List.filled(32, n)),
+  'h': ['$name.local'],
+});
+
+Future<void> _until(bool Function() condition) async {
+  final call = StackTrace.current.toString().split('\n')[1];
+  for (var attempt = 0; attempt < 100 && !condition(); attempt++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  expect(condition(), isTrue, reason: call);
+}
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  const notifications = MethodChannel(
-    'dexterous.com/flutter/local_notifications',
-  );
   const service = MethodChannel('flutter_foreground_task/methods');
-  // What Android is showing, as (id, tag).
-  late List<(int, String?)> shown;
-  late List<(int, String?)> cancelled;
 
-  (int, String) alertFor(String questionId) =>
-      (alertId(questionId, question: true), questionId);
-
-  setUp(() {
-    shown = [];
-    cancelled = [];
-    alertsEnabled = true;
-    AndroidFlutterLocalNotificationsPlugin.registerWith();
+  test('concurrent brokers route identical IDs and isolate reconnect, re-pair and removal', () async {
+    FlutterSecureStorage.setMockInitialValues({});
+    final hosts = SavedHostStore();
+    final mac = await hosts.add(_pairing(1, 'mac'));
+    final linux = await hosts.add(_pairing(2, 'linux'));
+    final macSession = localSessionId(mac.id, 'same-session');
+    final linuxSession = localSessionId(linux.id, 'same-session');
+    final connectors = <String, _Connection>{};
+    final task = FluorineTask(
+      hostStore: hosts,
+      connect: (host, status, message) =>
+          connectors[host.id] = _Connection(host.name, status, message),
+    );
     final messenger = binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(service, (_) async => null);
-    messenger.setMockMethodCallHandler(notifications, (call) async {
-      final arguments = call.arguments;
-      switch (call.method) {
-        case 'getActiveNotifications':
-          return [
-            for (final (id, tag) in shown) {'id': id, 'tag': tag},
-          ];
-        case 'show':
-          final map = arguments as Map;
-          shown.add((
-            map['id'] as int,
-            (map['platformSpecifics'] as Map)['tag'] as String?,
-          ));
-        case 'cancel':
-          final map = arguments as Map;
-          final alert = (map['id'] as int, map['tag'] as String?);
-          cancelled.add(alert);
-          shown.remove(alert);
+    messenger.setMockMethodCallHandler(service, (call) async {
+      if (call.arguments case final Object data
+          when call.method == 'sendData') {
+        if (jsonDecode(jsonEncode(data)) case final Object decoded) {
+          task.onReceiveData(decoded);
+        }
       }
       return null;
     });
-    addTearDown(() {
-      alertsEnabled = false;
+    FlutterForegroundTask.initCommunicationPort();
+    final store = FluorineStore();
+    addTearDown(() async {
+      store.dispose();
+      await task.onDestroy(DateTime.now(), false);
       messenger.setMockMethodCallHandler(service, null);
-      messenger.setMockMethodCallHandler(notifications, null);
     });
-  });
+    await task.onStart(DateTime.now(), TaskStarter.values.first);
+    final a = connectors[mac.id]!;
+    final b = connectors[linux.id]!;
+    a.snapshot('mac');
+    b.snapshot('linux');
+    a.question();
+    b.question();
+    await _until(
+      () =>
+          store.sessions.length == 2 &&
+          store.questionsFor(linuxSession).isNotEmpty,
+    );
+    expect(store.sessionFor(macSession)?.project, 'mac');
+    expect(store.sessionFor(linuxSession)?.project, 'linux');
+    expect(store.questionsFor(macSession).single.id, 'same-question');
+    expect(
+      store.questionnaireDraftFor(
+        macSession,
+        store.questionsFor(macSession).single,
+      ),
+      isNot(
+        same(
+          store.questionnaireDraftFor(
+            linuxSession,
+            store.questionsFor(linuxSession).single,
+          ),
+        ),
+      ),
+    );
 
-  Map<String, Object?> sessions(List<String> ids) => {
-    't': 'sessions',
-    'sessions': [
-      for (final id in ids) {'id': id},
-    ],
-  };
-  Map<String, Object?> question(String sessionId, String id) => {
-    't': 'question',
-    'sessionId': sessionId,
-    'question': {'id': id},
-  };
-  Future<void> show(String? questionId) => showAlert(
-    NotifyMessage(
-      sessionId: 'one',
-      kind: questionId == null ? NotifyKind.done : NotifyKind.waiting,
-      title: 'title',
-      body: 'body',
-      question: questionId == null
-          ? null
-          : Question(
-              id: questionId,
-              kind: QuestionKind.confirm,
-              title: 'Continue?',
-              answerable: true,
-            ),
-    ),
-  );
-
-  testWidgets('cancels only alerts whose question is gone', (tester) async {
-    final task = FluorineTask();
-    Future<void> receive(List<Map<String, Object?>> messages) async {
-      messages.forEach(task.forward);
-      await tester.pumpAndSettle();
-    }
-
-    Future<void> replay(List<Map<String, Object?>> messages) async {
-      task.publishStatus((state: BrokerState.connecting, host: null));
-      task.publishStatus((state: BrokerState.connected, host: 'mac'));
-      await receive([...messages, {'t': 'synced'}]);
-    }
-
-    await show(null);
-    await show('closed-offline');
-    await show('pending');
-    final done = (alertId('one'), null);
-    expect(shown, [done, alertFor('closed-offline'), alertFor('pending')]);
-
-    task.publishStatus((state: BrokerState.connecting, host: null));
-    await tester.pumpAndSettle();
-    expect(cancelled, isEmpty, reason: 'a disconnect proves nothing');
-
-    await replay([
-      sessions(['one', 'two']),
-      question('two', 'pending'),
+    store.prompt(macSession, 'prompt');
+    store.abort(linuxSession);
+    store.answer(macSession, 'same-question', const AnswerBool(true));
+    await _until(() => a.sent.length == 2 && b.sent.length == 1);
+    expect(a.sent.map((message) => message.toJson()['t']), [
+      'prompt',
+      'answer',
     ]);
-    expect(cancelled, [alertFor('closed-offline')]);
+    expect(b.sent.single, isA<AbortMessage>());
 
-    await receive([sessions(['one', 'two'])]);
-    await replay([
-      sessions(['one', 'two']),
-      question('two', 'pending'),
-    ]);
-    expect(cancelled, [alertFor('closed-offline')]);
+    final owner = Object();
+    store.showChat(owner, macSession);
+    await _until(() => a.sent.whereType<OpenMessage>().isNotEmpty);
+    final first = a.sent.whereType<OpenMessage>().single;
+    store.showChat(owner, linuxSession);
+    await _until(() => b.sent.whereType<OpenMessage>().isNotEmpty);
+    expect(a.sent.last, isA<CloseMessage>());
+    a.history(first, 'late history from Mac');
+    b.history(b.sent.whereType<OpenMessage>().single, 'Linux history');
+    await _until(
+      () => store.historyState(linuxSession) == ChatHistoryState.loaded,
+    );
+    expect(store.itemsFor(macSession), isEmpty);
+    expect(store.itemsFor(linuxSession).single.text, 'Linux history');
 
-    await receive([sessions(['one']), sessions(['one'])]);
-    expect(cancelled, [alertFor('closed-offline'), alertFor('pending')]);
-    expect(shown, [done]);
+    void quick(SavedHost host) => handleQuickAnswer(
+      NotificationResponse(
+        notificationResponseType:
+            NotificationResponseType.selectedNotificationAction,
+        actionId: 'confirm:yes',
+        payload: ScopedAlertTarget(
+          host.id,
+          host.pairingRevision,
+          'same-session',
+          'same-question',
+        ).encode(),
+      ),
+    );
+    quick(linux);
+    await _until(() => b.sent.whereType<AnswerMessage>().length == 1);
+    expect(a.sent.whereType<AnswerMessage>(), hasLength(1));
+
+    a.disconnect();
+    await _until(
+      () => store.historyState(macSession) == ChatHistoryState.reconnecting,
+    );
+    store.prompt(macSession, 'offline');
+    expect(store.historyState(linuxSession), ChatHistoryState.loaded);
+    a.connect();
+    a.snapshot('mac');
+    a.onMessage({'t': 'synced'});
+    await _until(() => store.questionsFor(macSession).isEmpty);
+    expect(a.sent.whereType<PromptMessage>(), hasLength(1));
+    b.question();
+    await _until(() => store.questionsFor(linuxSession).isNotEmpty);
+
+    final updated = await hosts.repair(linux.id, _pairing(3, 'linux'));
+    quick(linux);
+    task.onReceiveData(reloadHosts);
+    await _until(() => connectors[linux.id] != b);
+    final newLinux = connectors[linux.id]!;
+    newLinux.snapshot('new Linux');
+    b.closeQuestion();
+    b.snapshot('stale Linux');
+    await _until(() => store.sessionFor(linuxSession)?.project == 'new Linux');
+    expect(b.stopped, isTrue);
+    expect(a.stopped, isFalse);
+    expect(b.sent.whereType<AnswerMessage>(), hasLength(1));
+    expect(store.hosts[linux.id]?.revision, updated.pairingRevision);
+    expect(store.sessionFor(macSession)?.project, 'mac');
+
+    await hosts.remove(linux.id);
+    task.onReceiveData(reloadHosts);
+    await _until(() => !store.hosts.containsKey(linux.id));
+    expect(newLinux.stopped, isTrue);
+    expect(store.sessions.single.id, macSession);
   });
 }

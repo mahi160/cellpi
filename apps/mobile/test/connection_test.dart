@@ -9,7 +9,8 @@ import 'package:fluorine/protocol/json.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const challenge = 'AAECAwQFBgcICQoLDA0ODw==';
-const theme = {
+const sessions = {'t': 'sessions', 'sessions': <Object>[]};
+const legacyTheme = {
   't': 'theme',
   'theme': {
     'name': 'test',
@@ -47,7 +48,7 @@ void main() {
           return;
         }
         final traffic = wire.deriveTrafficKeys(helloKey, frame);
-        socket.add(wire.seal(traffic.brokerToApp, 1, theme));
+        socket.add(wire.seal(traffic.brokerToApp, 1, sessions));
         successful.complete(hello.msg);
         await frames.moveNext();
       } finally {
@@ -66,7 +67,7 @@ void main() {
     );
     final run = client.run();
     try {
-      expect(await received.future.timeout(const Duration(seconds: 4)), theme);
+      expect(await received.future.timeout(const Duration(seconds: 4)), sessions);
       expect(await successful.future, containsPair('c', challenge));
       expect(await successful.future, containsPair('t', 'hello'));
       expect(attempts, 2);
@@ -102,7 +103,8 @@ void main() {
         if (frame is! String) return;
         final helloKey = wire.deriveHelloKey(key, challenge);
         final traffic = wire.deriveTrafficKeys(helloKey, frame);
-        socket.add(wire.seal(traffic.brokerToApp, 1, theme));
+        socket.add(wire.seal(traffic.brokerToApp, 1, legacyTheme));
+        socket.add(wire.seal(traffic.brokerToApp, 2, sessions));
         await frames.moveNext();
       } finally {
         await frames.cancel();
@@ -124,7 +126,7 @@ void main() {
     );
     final run = client.run();
     try {
-      expect(await received.future.timeout(const Duration(seconds: 4)), theme);
+      expect(await received.future.timeout(const Duration(seconds: 4)), sessions);
       expect(statuses, [
         (state: BrokerState.connecting, host: null),
         (state: BrokerState.connected, host: 'localhost'),
@@ -181,9 +183,9 @@ void main() {
         if (frame is! String) return;
         final helloKey = wire.deriveHelloKey(key, challenge);
         final traffic = wire.deriveTrafficKeys(helloKey, frame);
-        socket.add(wire.seal(traffic.brokerToApp, 1, theme));
+        socket.add(wire.seal(traffic.brokerToApp, 1, sessions));
         socket.add(
-          wire.seal(traffic.brokerToApp, 3, {'t': 'sessions', 'sessions': []}),
+          wire.seal(traffic.brokerToApp, 3, sessions),
         );
         await frames.moveNext();
         if (!closed.isCompleted) closed.complete(socket.closeCode);
@@ -203,7 +205,7 @@ void main() {
     final run = client.run();
     try {
       expect(await closed.future.timeout(const Duration(seconds: 4)), 4001);
-      expect(received, [theme]);
+      expect(received, [sessions]);
     } finally {
       client.stop();
       await run;

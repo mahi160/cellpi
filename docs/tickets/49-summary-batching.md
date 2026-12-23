@@ -1,6 +1,6 @@
 # 49 — Coalesce streaming session summaries
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Document a maximum summary delay before coding. Coalesce item-driven directory u
 
 ## Done when
 
-- [ ] Flush the latest preview within the bound. Immediate events cannot be followed by stale summaries. Initial snapshots stay current and shutdown clears pending work.
-- [ ] Use deterministic time and a socket test to compare broadcast counts for a burst, check the final preview and verify immediate questions, status, disconnect and teardown.
-- [ ] Pass `vp check` and `vp test` at the repository root.
+- [x] Flush the latest preview within the bound. Immediate events cannot be followed by stale summaries. Initial snapshots stay current and shutdown clears pending work.
+- [x] Use deterministic time and a socket test to compare broadcast counts for a burst, check the final preview and verify immediate questions, status, disconnect and teardown.
+- [x] Pass `vp check` and `vp test` at the repository root.

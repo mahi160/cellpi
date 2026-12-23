@@ -1,6 +1,6 @@
 # 51 — Bound extension history transformation
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** 44
@@ -20,6 +20,10 @@ Bound transformed storage, not Pi’s own context construction. Do not simply ta
 
 ## Done when
 
-- [ ] Preserve output order, IDs, errors, tool start summaries and final tool status even across the window boundary. Avoid repeated full-history scans.
-- [ ] Compare exact output against existing mapping semantics on mixed long fixtures. Record retained-item or allocation evidence for a long session and a tool spanning the cutoff.
-- [ ] Pass `vp check` and `vp test` at the repository root.
+- [x] Preserve output order, IDs, errors, tool start summaries and final tool status even across the window boundary. Avoid repeated full-history scans.
+- [x] Compare exact output against existing mapping semantics on mixed long fixtures. Record retained-item or allocation evidence for a long session and a tool spanning the cutoff.
+- [x] Pass `vp check` and `vp test` at the repository root.
+
+## Notes
+
+- A synthetic run with 100,053 entries measured a peak of 50 retained mapped items. The retained tool kept its start summary and final error status; the late result for the evicted tool did not bring it back. Earlier IDs are retained as keys only.

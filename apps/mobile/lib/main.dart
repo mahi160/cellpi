@@ -1,19 +1,21 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'connection/host_session.dart';
 import 'connection/pairing_store.dart';
 import 'connection/service.dart';
 import 'notifications/alerts.dart';
-import 'protocol/models.dart';
+import 'notifications/scoped_alerts.dart';
 import 'screens/chat_screen.dart';
 import 'screens/pair_screen.dart';
 import 'screens/sessions_screen.dart';
 import 'state/store.dart';
+import 'ui/appearance.dart';
 import 'ui/theme.dart';
-import 'ui/theme_cache.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,12 +39,13 @@ class _MainAppState extends State<MainApp> {
   late Future<bool> _startup = _bootstrap();
   final _navigator = GlobalKey<NavigatorState>();
   final _alerts = ValueNotifier<AlertTarget?>(null);
-  FluorineTheme? _cachedTheme;
+  final _appearance = Appearance();
+  final _light = buildTheme(Brightness.light);
+  final _dark = buildTheme(Brightness.dark);
 
   @override
   void initState() {
     super.initState();
-    _store.themeChanges.addListener(_persistTheme);
     unawaited(_listenForAlerts());
   }
 
@@ -55,21 +58,36 @@ class _MainAppState extends State<MainApp> {
     if (response.notificationResponseType ==
         NotificationResponseType.selectedNotificationAction) {
       handleQuickAnswer(response);
-    } else if (AlertTarget.decode(response.payload) case final target?) {
+    } else if (ScopedAlertTarget.decode(response.payload) case final target?) {
       unawaited(_openAlertChat(target));
     }
   }
 
-  Future<void> _openAlertChat(AlertTarget target) async {
+  Future<void> _openAlertChat(ScopedAlertTarget scoped) async {
     try {
       await _startup;
+      if (!(await savedHosts.load()).any(
+        (host) =>
+            host.id == scoped.hostId &&
+            host.pairingRevision == scoped.pairingRevision,
+      )) {
+        return;
+      }
     } catch (_) {
       return;
     }
     if (!mounted || !_store.isPaired) return;
+    final target = AlertTarget(
+      localSessionId(scoped.hostId, scoped.sessionId),
+      scoped.questionId,
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final navigator = _navigator.currentState;
       if (!mounted || !_store.isPaired || navigator == null) return;
+      if (_store.hosts[scoped.hostId] case final host?
+          when host.revision != scoped.pairingRevision) {
+        return;
+      }
       if (_visibleChat(navigator) == target.sessionId) {
         _alerts.value = target;
       } else {
@@ -103,21 +121,17 @@ class _MainAppState extends State<MainApp> {
     };
   }
 
-  // Resetting drops whatever a previous pairing left behind.
-  Widget _pairScreen() => PairScreen(
-    onPaired: () => _store
-      ..resetPairing()
-      ..markPaired(),
-  );
+  Widget _pairScreen() => PairScreen(onPaired: _store.markPaired);
 
-  void _persistTheme() {
-    if (_store.theme case final theme?) unawaited(cacheTheme(theme));
-  }
+  Widget _sessionsScreen() => SessionsScreen(store: _store, appearance: _appearance);
 
   Future<bool> _bootstrap() async {
-    final cachedTheme = await loadCachedTheme();
-    if (mounted) setState(() => _cachedTheme = cachedTheme);
-    if (await loadPairing() == null) return false;
+    await _appearance.load();
+    try {
+      if ((await savedHosts.migrate()).isEmpty) return false;
+    } on PlatformException {
+      if ((await savedHosts.load()).isEmpty) return false;
+    }
     if (await startService() is! ServiceRequestSuccess) {
       throw StateError('Could not start the connection service');
     }
@@ -127,7 +141,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
-    _store.themeChanges.removeListener(_persistTheme);
+    _appearance.dispose();
     _store.dispose();
     _alerts.dispose();
     super.dispose();
@@ -136,11 +150,13 @@ class _MainAppState extends State<MainApp> {
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
-      listenable: _store.themeChanges,
+      listenable: _appearance,
       builder: (context, _) => MaterialApp(
-        title: 'Fluorine',
+        title: 'CellPi',
         navigatorKey: _navigator,
-        theme: buildTheme(_store.theme ?? _cachedTheme ?? fallbackTheme),
+        theme: _light,
+        darkTheme: _dark,
+        themeMode: _appearance.value,
         home: FutureBuilder<bool>(
           future: _startup,
           builder: (context, snapshot) {
@@ -156,7 +172,7 @@ class _MainAppState extends State<MainApp> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Could not start Fluorine.'),
+                      const Text('Could not start CellPi.'),
                       TextButton(
                         onPressed: () => setState(() {
                           _startup = _bootstrap();
@@ -168,14 +184,12 @@ class _MainAppState extends State<MainApp> {
                 ),
               );
             }
-            return snapshot.data == true
-                ? SessionsScreen(store: _store)
-                : _pairScreen();
+            return snapshot.data == true ? _sessionsScreen() : _pairScreen();
           },
         ),
         routes: {
           PairScreen.route: (_) => _pairScreen(),
-          SessionsScreen.route: (_) => SessionsScreen(store: _store),
+          SessionsScreen.route: (_) => _sessionsScreen(),
           ChatScreen.route: (context) =>
               switch (ModalRoute.of(context)?.settings.arguments) {
                 AlertTarget(:final sessionId, :final questionId) => ChatScreen(
@@ -189,7 +203,7 @@ class _MainAppState extends State<MainApp> {
                   store: _store,
                   alerts: _alerts,
                 ),
-                _ => SessionsScreen(store: _store),
+                _ => _sessionsScreen(),
               },
         },
       ),

@@ -5,7 +5,6 @@ import 'package:fluorine/protocol/models.dart';
 import 'package:fluorine/screens/sessions_screen.dart';
 import 'package:fluorine/state/store.dart';
 import 'package:fluorine/ui/session_journal.dart';
-import 'package:fluorine/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -159,15 +158,12 @@ void main() {
 
     final reads = store.sessionReads;
     final lookups = store.lookups;
-    store.apply(const ThemeMessage(fallbackTheme));
-    await tester.pumpAndSettle();
-    expect(store.lookups, greaterThan(lookups));
-    expect(store.sessionReads, reads);
     store.apply(QuestionMessage(solo.id, _question(solo.id)));
     store.apply(QuestionMessage(second.id, _question(second.id)));
     await tester.pumpAndSettle();
     expect(find.text('Question for solo'), findsOneWidget);
     expect(find.text('1 of 2'), findsOneWidget);
+    expect(store.lookups, greaterThan(lookups));
     expect(store.sessionReads, reads);
 
     final newest = session(second.id, 9, label: 'work:3 edit');
@@ -201,5 +197,73 @@ void main() {
     expect(row('solo'), findsNothing);
     expect(find.text('Question for solo'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('age ticks leave the directory alone', (tester) async {
+    const task = MethodChannel('flutter_foreground_task/methods');
+    const update = MethodChannel('dev.fluorine/update');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(task, (_) async => null);
+    messenger.setMockMethodCallHandler(
+      update,
+      (_) async => throw PlatformException(code: 'unavailable'),
+    );
+    final store = _ObservedStore();
+    addTearDown(() {
+      store.dispose();
+      messenger.setMockMethodCallHandler(task, null);
+      messenger.setMockMethodCallHandler(update, null);
+    });
+    var clockReads = 0;
+    DateTime clock() {
+      clockReads++;
+      return tester.binding.clock.now();
+    }
+
+    final start = clock();
+    int past(Duration duration) =>
+        start.subtract(duration).millisecondsSinceEpoch;
+    store.apply(
+      SessionsMessage([
+        session('future', past(const Duration(hours: -1))),
+        session('minute', past(const Duration(seconds: 50))),
+        session('hour', past(const Duration(minutes: 59, seconds: 50))),
+        session('day', past(const Duration(hours: 23, minutes: 59, seconds: 50))),
+      ]),
+    );
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpWidget(
+      MaterialApp(home: SessionsScreen(store: store, now: clock)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('now'), findsNWidgets(2));
+    expect(find.text('59m ago'), findsOneWidget);
+    expect(find.text('23h ago'), findsOneWidget);
+    final lookups = store.lookups;
+    final beforeTick = clockReads;
+
+    await tester.pump(const Duration(seconds: 15));
+    expect(clockReads, beforeTick + 1);
+    expect(find.text('now'), findsOneWidget);
+    expect(find.text('1m ago'), findsOneWidget);
+    expect(find.text('1h ago'), findsOneWidget);
+    expect(find.text('1d ago'), findsOneWidget);
+    expect(store.lookups, lookups);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+    final hiddenReads = clockReads;
+    await tester.pump(const Duration(minutes: 2));
+    expect(clockReads, hiddenReads);
+    expect(find.text('1m ago'), findsOneWidget);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+    expect(find.text('3m ago'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    final disposedReads = clockReads;
+    await tester.pump(const Duration(minutes: 1));
+    expect(clockReads, disposedReads);
   });
 }

@@ -1,8 +1,8 @@
-# fluorine v1 — overview
+# CellPi — ticket overview
 
 - **Status:** open
 
-Build v1 as described in [`../design.md`](../design.md).
+The original Fluorine tickets track the single-host baseline. Tickets 66–73 track the CellPi multi-host release described in [`../design.md`](../design.md).
 
 ## Model guide
 
@@ -26,7 +26,8 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 | J | 23 (after 22) |
 | K | 24 (after 22), 25 (after 05, 13) |
 | Audit | 26–65 (individual blockers below; 63 also waits for 23) |
-| Release | 19 (after everything) |
+| Baseline release | 19 (after the original v1 work) |
+| CellPi | 66–73 (individual blockers below) |
 
 ## Tickets
 
@@ -86,33 +87,44 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
 - [x] [47 — Rebuild only affected conversations](47-scoped-updates.md) · M · blocked by 45
 - [x] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
-- [ ] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M
-- [ ] [50 — Stream only the visible conversation](50-active-subscription.md) · L · blocked by 33, 47
-- [ ] [51 — Bound extension history transformation](51-bounded-history.md) · M · blocked by 44
-- [ ] [52 — Separate pairing presentation from session lifecycle](52-pairing-presentation.md) · S
+- [x] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M
+- [x] [50 — Stream only the visible conversation](50-active-subscription.md) · L · blocked by 33, 47
+- [x] [51 — Bound extension history transformation](51-bounded-history.md) · M · blocked by 44
+- [x] [52 — Separate pairing presentation from session lifecycle](52-pairing-presentation.md) · S
 
 ### Mobile UI and accessibility
 
-- [ ] [53 — Keep semantic text readable across Pi themes](53-theme-contrast.md) · S
-- [ ] [54 — Make session rows easier to scan](54-session-hierarchy.md) · S · blocked by 53
-- [ ] [55 — Refresh visible session ages](55-relative-time.md) · S
-- [ ] [56 — Fit answer sheets above the keyboard](56-responsive-sheets.md) · S
-- [ ] [57 — Fit the composer and command suggestions to available space](57-responsive-composer.md) · S
-- [ ] [58 — Show questionnaire context and option descriptions](58-questionnaire-details.md) · S · blocked by 31
-- [ ] [59 — Balance generic confirmation choices](59-confirm-actions.md) · S
-- [ ] [60 — Select and copy assistant responses](60-assistant-interaction.md) · S
-- [ ] [61 — Return to the latest chat activity](61-jump-latest.md) · S
-- [ ] [62 — Collapse and reopen the question dock](62-collapse-dock.md) · S · blocked by 28, 56
+- [x] [53 — Keep semantic text readable across Pi themes](53-theme-contrast.md) · S
+- [x] [54 — Make session rows easier to scan](54-session-hierarchy.md) · S · blocked by 53
+- [x] [55 — Refresh visible session ages](55-relative-time.md) · S
+- [x] [56 — Fit answer sheets above the keyboard](56-responsive-sheets.md) · S
+- [x] [57 — Fit the composer and command suggestions to available space](57-responsive-composer.md) · S
+- [x] [58 — Show questionnaire context and option descriptions](58-questionnaire-details.md) · S · blocked by 31
+- [x] [59 — Balance generic confirmation choices](59-confirm-actions.md) · S
+- [x] [60 — Select and copy assistant responses](60-assistant-interaction.md) · S
+- [x] [61 — Return to the latest chat activity](61-jump-latest.md) · S
+- [x] [62 — Collapse and reopen the question dock](62-collapse-dock.md) · S · blocked by 28, 56
 
 ### Updates and tooling
 
 - [ ] [63 — Recover interrupted installs without downloading twice](63-update-recovery.md) · S · blocked by 23
-- [ ] [64 — Reject invalid or colliding Android versions](64-release-versions.md) · S
+- [x] [64 — Reject invalid or colliding Android versions](64-release-versions.md) · S
 - [ ] [65 — Gate publication on JS and Flutter verification](65-release-gates.md) · S
 
 ### Device acceptance
 
 - [ ] [19 — End-to-end check and release APK](19-e2e-release.md) · M · human runs it on the phone
+
+### CellPi: multi-host and Linux
+
+- [x] [66 — Run the broker on headless Linux](66-linux-broker.md) · M
+- [x] [67 — Add stable broker identity to pairing QR codes](67-pairing-host-identity.md) · M
+- [x] [68 — Store and manage saved hosts](68-saved-hosts.md) · M · blocked by 67
+- [x] [69 — Connect to all hosts and route by host](69-concurrent-host-routing.md) · L · blocked by 68, 50
+- [x] [70 — Replace Pi theme syncing with CellPi appearance](70-cellpi-appearance.md) · M
+- [x] [71 — Redesign the inbox, chat and host management](71-messenger-inbox.md) · L · blocked by 69, 70
+- [ ] [72 — Rebrand the app and pairing command to CellPi](72-cellpi-brand.md) · M · blocked by 71
+- [ ] [73 — Verify CellPi with macOS and Linux over Tailscale](73-multi-host-acceptance.md) · M · blocked by 66, 72 · human runs it on real devices
 
 ## Deferred audit proposals
 

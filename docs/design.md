@@ -1,10 +1,10 @@
-# fluorine — design
+# CellPi — design
 
 The single source of truth for how fluorine works. Tickets point here; when a ticket and this file disagree, this file wins, and the ticket gets fixed.
 
 ## What it is
 
-A small Android app plus a pi extension and a Mac-side broker. It shows every running pi session (pi runs in tmux), notifies when a session finishes or needs you, and lets you answer pi's questions, send a prompt, or stop a turn. It is a status-and-quick-action app with a chat view, not a terminal.
+CellPi is a small Android app plus a Pi extension and a broker for macOS and headless Linux. One app connects to all saved hosts, shows their running Pi sessions together, notifies when a session finishes or needs you, and lets you answer Pi's questions, send a prompt, or stop a turn. It is a status-and-quick-action app with a chat view, not a terminal. Tickets 66–73 deliver this target; the existing single-host app is the migration baseline.
 
 Out of scope for v1: starting new sessions from the phone, model/thinking switching, Pi's built-in interactive commands, reach from outside the home network without Tailscale, iOS, Play Store.
 
@@ -13,7 +13,7 @@ Out of scope for v1: starting new sessions from the phone, model/thinking switch
 ```
 pi + extension ─┐  NDJSON over Unix socket        WebSocket, NaCl-sealed frames
 pi + extension ─┼──────────────────────────► broker ◄──────────────────────────── Android app (Flutter)
-pi + extension ─┘  ~/.local/state/fluorine/       (LaunchAgent)   ws://<host>:47821/   foreground service
+pi + extension ─┘  ~/.local/state/fluorine/     (launchd/systemd)   ws://<host>:47821/   foreground service
                    broker.sock
 ```
 
@@ -21,8 +21,8 @@ pi + extension ─┘  ~/.local/state/fluorine/       (LaunchAgent)   ws://<host
 |---|---|---|
 | `packages/protocol` | TypeScript | Message types, validators for app→broker messages, NaCl seal/open, shared JSON fixtures |
 | `packages/extension` | TypeScript | pi extension. One per pi process. Reports its session to the broker, carries phone actions back into pi. No runtime dependencies (type-only imports from protocol) |
-| `packages/broker` | TypeScript (Node 24) | Always-on process under launchd. Owns the pairing key, the session registry, the phone connection, theme and notification decisions. Bundled with `vp pack` to one file |
-| `apps/mobile` | Dart (Flutter) | Android app. A foreground-service isolate owns the connection and the notifications; the UI isolate renders two screens |
+| `packages/broker` | TypeScript (Node 24) | Always-on per-user process under launchd on macOS or systemd on Linux. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
+| `apps/mobile` | Dart (Flutter) | Android app. A foreground-service isolate owns the host connections and notifications; the UI isolate renders the inbox, chat, host management and pairing screens |
 
 The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter project in the same repo, with its own `flutter` commands.
 
@@ -33,6 +33,7 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | Broker WebSocket port | `47821`, bound to `0.0.0.0` |
 | Extension socket | `~/.local/state/fluorine/broker.sock` (dir mode `0700`) |
 | Pairing file | `~/.config/fluorine/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
+| Host identity file | `~/.config/fluorine/host-id` (mode `0600`), one UUID retained across broker restarts and re-pairing |
 | LaunchAgent label | `dev.fluorine.broker` |
 | Bonjour service | `fluorine._fluorine._tcp.local.`, port `47821` |
 | Discovery window | 5 s per connection attempt |
@@ -42,6 +43,7 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | Clip lengths | item text 4 000 chars, `lastLine` 120, notify preview 100 |
 | Handshake timeout | 10 s |
 | Broker WebSocket ping | every 25 s |
+| Item-driven session summary delay | at most 100 ms |
 
 ## Session model
 
@@ -87,12 +89,12 @@ type ChatItem = {
 - User and assistant messages come from `message_start` / `message_update` / `message_end` (see pi docs `extensions.md`, "message_start / message_update / message_end"). Assistant text is the joined `text` content blocks; thinking blocks are dropped. Streaming updates are throttled to one `item` per 250 ms per message, plus a final one on `message_end`.
 - Tool items come from `tool_execution_start` / `tool_execution_end`. `id` = `toolCallId`. `text` = tool name plus a one-line argument summary (e.g. `bash: pnpm test`, `read: src/x.ts`), clipped to 120 chars.
 - `notice` is for `ctx.ui.notify` messages and errors.
-- History (on `open`) is built from `ctx.sessionManager.buildContextEntries()`, mapped with the same rules, last 50 items.
+- History (on `open`) is built from `ctx.sessionManager.buildContextEntries()`, mapped with the same rules, last 50 distinct items in first-occurrence order. A tool result updates its existing item; it does not bring an older item back into the window. The extension retains only the window of mapped items and remembers older IDs during transformation.
 - The mobile store returns ordered, read-only item and question snapshots for the requested session only. No stored entries for that ID means an empty list. A history snapshot replaces the retained items. Each new live item appends in arrival order and evicts the oldest retained item if the 50-item window is full. Updating a retained ID keeps its position and does not evict anything. Pending questions are not part of this window.
 
 ## Questions
 
-pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. `editor` and `custom` are reported as view-only questions (`answerable: false`). Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
+pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. Generic confirmations show equally emphasized Yes and No; a separate Cancel would also resolve false, so the phone omits it. Other answerable dialogs retain Cancel. `editor` and `custom` are reported as view-only questions (`answerable: false`). Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
 
 `ask_user_question` (the local `pi-ask` extension in the setthemacup repo) draws its own `ctx.ui.custom` dialog. It joins through pi's shared event bus (`pi.events`), see ticket 11:
 
@@ -119,15 +121,15 @@ type AnswerValue =
   | null;                                            // cancel
 ```
 
-Questionnaire progress lives in one in-memory draft per `(sessionId, questionId)`, shared by the dock and chat. Preserve completed steps, the current choice and custom text while navigating or deferring the question. Keep drafts across reconnect until authoritative question state arrives; discard them on `question_closed`, omission from session history, session removal or pairing reset. Changed questionnaire items (including their order, prompts, options or `allowOther`) invalidate the draft. After the first step, Back restores the previous step's choice or custom text without submitting. Moving between steps preserves later drafts; editing replaces that item's answer. Submit sends exactly one answer per item in the original order. Sending an answer does not clear the draft before the broker confirms closure. No separate review screen, disk persistence or wire changes.
+Questionnaire progress lives in one in-memory draft per `(localHostId, sessionId, questionId)`, shared by the dock and chat. Preserve completed steps, the current choice and custom text while navigating or deferring the question. Keep drafts across reconnect until authoritative question state arrives; discard them on `question_closed`, omission from session history, session removal or pairing reset. Changed questionnaire items (including their order, prompts, options or `allowOther`) invalidate the draft. After the first step, Back restores the previous step's choice or custom text without submitting. Moving between steps preserves later drafts; editing replaces that item's answer. Submit sends exactly one answer per item in the original order. Sending an answer does not clear the draft before the broker confirms closure. No separate review screen, disk persistence or wire changes. Each step shows its position, item label, and current prompt once. Long or described choices use wrapping selectable rows; short choices can use chips. Descriptions are display-only and do not change the submitted value or label.
 
 ## Slash commands
 
-The phone can run extension commands, prompt templates, and `/skill:<name>` commands available in the current Pi session. Pi's built-in interactive commands are not dispatched. `/fluorine` is terminal-only: never list or execute it from the phone, including when it is typed manually.
+The phone can run extension commands, prompt templates, and `/skill:<name>` commands available in the current Pi session. Pi's built-in interactive commands are not dispatched. `/cellpi` and `/fluorine` are terminal-only: never list or execute them from the phone, including when either is typed manually.
 
-On chat open (including reopen on reconnect), the extension lists the current session's commands from `pi.getCommands()`, excluding `/fluorine` and its aliases. List each name once, preferring extension commands, then skills, then prompt templates, as Pi does at dispatch. Send only `{ name: string, description?: string, source: "extension" | "prompt" | "skill" }` per entry; `name` is the invokable name without `/`.
+On chat open (including reopen on reconnect), the extension lists the current session's commands from `pi.getCommands()`, excluding `/cellpi`, `/fluorine` and their aliases. List each name once, preferring extension commands, then skills, then prompt templates, as Pi does at dispatch. Send only `{ name: string, description?: string, source: "extension" | "prompt" | "skill" }` per entry; `name` is the invokable name without `/`.
 
-Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/fluorine`. For a match, check that Pi is idle and no dialog visible to Fluorine is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, emit a chat notice and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
+Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/cellpi` and `/fluorine`. For a match, check that Pi is idle and no dialog visible to Fluorine is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, emit a chat notice and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
 
 ## Extension ↔ broker protocol
 
@@ -167,20 +169,27 @@ WebSocket at `ws://<host>:47821/`. Text frames only.
 3. Both peers derive the hello key as `HMAC-SHA256(pairingKey, utf8("fluorine-v1/hello\0") ‖ utf8(c))`, using the base64 challenge string as received. The app sends `hello` `{ t: "hello", c: <the challenge>, client: "fluorine-android/<version>" }` with this key and a fresh secretbox nonce.
 4. Both peers derive the traffic keys as `HMAC-SHA256(helloKey, utf8(label) ‖ helloNonce)`, with `helloNonce` the first 24 decoded bytes of the hello frame. Use label `"fluorine-v1/app-to-broker\0"` for subsequent app frames and `"fluorine-v1/broker-to-app\0"` for all sealed broker frames. In all labels, `\0` is one NUL byte. The fresh nonce binds broker replies to this app's hello even if the plaintext challenge was replayed.
 5. The broker closes with code `4001` when a frame does not open, `hello.c` does not match, `hello` is missing after 10 s, or `seq` is not exactly the previous `seq + 1`. Each direction starts at `seq: 1` per connection. Connection-specific keys prevent replay across connections, and the sequence check prevents replay within a connection.
-6. After `hello`, the broker sends `theme`, then `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending.
+6. After `hello`, the broker sends `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending for that connection's host. Legacy brokers may send `theme` before `sessions`; CellPi ignores it and authenticates the first `sessions` snapshot. Upgrade Android before the broker: old Android builds require the retired `theme` frame.
 
 Opening a frame authenticates it and checks the envelope has an integer `seq` and a `msg` field. The message remains untrusted until validated. The broker checks the sequence before validating the app message. Invalid messages are dropped with an `error` reply; the connection stays open.
 
 Text limits: the broker accepts at most 20,000 UTF-16 code units per prompt, string answer, or questionnaire answer `value` and `label`; IDs keep their existing bounds. Count each transmitted string using JS/Dart string length (an emoji such as 😀 uses two units). The broker neither trims nor truncates text. The mobile app trims leading/trailing whitespace from prompts and questionnaire custom answers before counting and sending; plain input answers, select options and questionnaire preset values/labels are sent unchanged. Empty trimmed prompts and custom answers cannot be submitted; empty plain input answers remain allowed. Over-limit input stays editable with a visible reason, never silently truncated; buttons and keyboard submission share validation. Broker validation remains authoritative; no wire changes.
 
-Chat history: after the first `sessions` snapshot on a connection, the app sends `open` for a live session with a fresh `requestId` (at most 128 characters), including on Retry. The broker uses a separate extension request ID, waits up to 5 s, and echoes the app ID in `history` (even when empty) or `history_error`. Only the latest pending open per peer and session can subscribe to live items; send history before those items. Session removal invalidates requests and subscriptions. The app accepts only the current pending result for that session and connection, invalidates it on removal or disconnect, and offers Retry if no result arrives within 10 s. A missing session is ended only after an authoritative directory snapshot. Still accept legacy opens without a request ID for older apps; correlated history requires the updated broker.
+Live items are sent immediately. Item-driven directory updates share a 100 ms window starting at the first unsent item; the broker reads the latest directory when it flushes. Registration, status, questions, completion and disconnect still send the directory immediately and cancel any pending flush. A new peer's initial snapshot is current even during a pending flush. Shutdown cancels the pending flush.
+
+Chat history: after the first `sessions` snapshot on a connection, the app sends `open` for a live session with a fresh `requestId` (at most 128 characters), including on Retry. The broker uses a separate extension request ID, waits up to 5 s, and echoes the app ID in `history` (even when empty) or `history_error`. Send history before live items. Session removal invalidates requests and subscriptions. The app accepts only the current pending result for that session and connection, invalidates it on removal or disconnect, and offers Retry if no result arrives within 10 s. A missing session is ended only after an authoritative directory snapshot. Still accept legacy opens without a request ID for older apps; correlated history requires the updated broker.
+
+A phone requests single-chat subscriptions with `hello.visibleChat: true`; a supporting broker echoes `visibleChat: true` in that peer's `sessions` snapshots. For these peers, `open` supersedes every previous pending open and subscription, and `close` invalidates them all. A late history result cannot send history or subscribe after replacement or close. The broker keeps this state per connection. Older apps retain the previous per-session subscriptions; a phone talking to an older broker still opens and refreshes the visible chat, never sends unsupported `close`, and ignores items for other chats locally.
+
+Only the top chat route is visible, including while the app is inactive but still on screen. A covering route (including a dialog), a pop, or the app becoming hidden, paused or detached stops the subscription. Returning to a chat opens it again with a fresh request after the directory is authoritative; reconnect opens only the visible chat. A fresh UI attaching to an already-running task starts with no subscription. History supplies the latest snapshot and subsequent items follow it in order. With no visible chat there is no item subscription on any host; directories, questions and notifications still flow independently.
 
 App → broker:
 
 | `t` | Fields |
 |---|---|
-| `hello` | `c`, `client` |
+| `hello` | `c`, `client`, `visibleChat?: true` |
 | `open` | `sessionId`, `requestId` (optional for legacy clients) |
+| `close` | — (only after `sessions.visibleChat` is true) |
 | `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle) |
 | `abort` | `sessionId` |
 | `answer` | `sessionId`, `questionId`, `value: AnswerValue` |
@@ -190,7 +199,7 @@ Broker → app:
 | `t` | Fields |
 |---|---|
 | `challenge` | plaintext, see above |
-| `sessions` | `sessions: SessionSummary[]`, sent in full on every change, sorted by `updatedAt` desc |
+| `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated); full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
 | `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list) |
 | `history_error` | `sessionId`, `requestId` |
 | `item` | `sessionId`, `item: ChatItem` (only for sessions this connection has `open`ed) |
@@ -198,7 +207,7 @@ Broker → app:
 | `question_closed` | `sessionId`, `questionId` |
 | `synced` | — (once per connection, after the replayed questions) |
 | `notify` | `sessionId`, `kind: "done" \| "error" \| "aborted" \| "waiting"`, `title`, `body`, `question?: Question` |
-| `theme` | `theme: Theme` |
+| `theme` (legacy) | Ignored by CellPi; current brokers no longer send it |
 | `error` | `message` |
 
 ## Notifications
@@ -208,63 +217,69 @@ The broker decides; the app only displays. It sends `notify` when:
 - `settled` arrives with `durationMs >= 3000`. Kind = outcome. Title = `π ✓` / `π ✗` / `π ■`. Body = `<tmux label or project> · <preview>`.
 - `question` arrives while that session had no pending question. The registry includes that pre-update state in its `question` event. Kind = `waiting`, title `π ?`, body `<label> · <question.title>`, plus the question.
 
-…and only when the Mac is idle: HID idle time ≥ 120 000 ms, read from `ioreg -c IOHIDSystem` (`HIDIdleTime`, nanoseconds). When the read fails, treat the Mac as idle (notify).
+On macOS, send only when idle: HID idle time ≥ 120 000 ms, read from `ioreg -c IOHIDSystem` (`HIDIdleTime`, nanoseconds). When the read fails, treat the Mac as idle (notify). On Linux, do not check desktop or SSH activity; send whenever the event meets the rules above.
 
-The app shows a notification for each `notify`. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while the app is currently paired. Successful first pairing enables this immediately; replacing a pairing removes the old pairing's notifications. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. A question notification is tagged with its question ID. The connection service cancels it on `question_closed`, when a `sessions` snapshot drops its session, and on `synced` when its question was not replayed. A disconnect cancels nothing, and completion notifications are never cancelled this way. Just after a broker restart, a session that has not re-registered yet looks closed; its question is sent again when it does, with a new `notify` if the Mac is idle.
+The app shows a notification for each `notify`, labeled with the source host. Notification identity, taps, quick answers and cancellation are scoped to the originating pairing; an old alert from a replaced or removed pairing cannot dispatch an action. Clear pre-upgrade alerts at cutover and reject callbacks that lack host or pairing revision. Android alert IDs are allocated by the foreground service, persisted before use, and never reused across different alerts. Allocate in `1..0x0fffffff` so the notification plugin's `id * 16 + actionIndex` request codes cannot alias; fail closed if IDs are exhausted. Use the full host, pairing revision, session and optional question identity for replacement and cancellation, not a hash of a broker ID. Answerable `confirm` questions get Yes / No; answerable `select` questions with ≤ 3 options get one button per option. Tapping the notification itself opens the chat after app initialization, only while its named pairing is still current. Successful first pairing enables this immediately; replacing or removing a pairing clears only its notifications. A temporary connection loss does not clear pairing. When the notification names a question, the chat selects that question, showing no other in its place while the conversation loads; if it has closed, the chat says so and stays on the same session. A tap for the chat already on screen reuses it, keeping the reading position and selecting any named question there. Quick answers never open the app: when the connection service is stopped, they send nothing and leave the alert available to tap. An alert's Android tag carries its full local identity. The connection service cancels it on `question_closed`, when a `sessions` snapshot drops its session, and on `synced` when its question was not replayed. A disconnect cancels nothing, and completion notifications are never cancelled this way. Just after a broker restart, a session that has not re-registered yet looks closed; its question is sent again when it does, with a new `notify` if the Mac is idle.
 
-## Pairing and finding the Mac
+## Host setup and pairing
 
-`/fluorine pair` in pi asks the broker (`pair`), which:
+On macOS, keep the LaunchAgent and Bonjour behavior. On Linux, use the [headless install](../packages/broker/README.md#headless-linux-systemd): run the broker under Node 24 as a systemd user service with lingering enabled for boot persistence. The service and Pi must use the same non-root account, home and extension socket. Do not run macOS helpers on Linux. No distro package, Linux LAN discovery service, or Tailscale install automation is required.
 
-1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections (the old key stops working);
-2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…] }`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when the CLI is missing), every non-internal IPv4 from `os.networkInterfaces()` (this includes the Tailscale `100.x` address), `<scutil --get LocalHostName>.local`;
-3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR in pi.
+CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach TCP `47821` under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
+
+`/cellpi pair` in Pi, including over SSH, asks the broker (`pair`). `/fluorine pair` remains a terminal-only alias. Neither is listed or executed remotely. The broker:
+
+1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
+2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
+3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR and instructions together only when both fit the terminal; otherwise it shows resize guidance. Resizing restores the full display, and any key dismisses it.
 
 While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R fluorine _fluorine._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. LaunchAgent still owns the broker, not the advertiser separately.
 
-The app scans the QR, stores the payload in `flutter_secure_storage`, and from then on races a connection to every host at once. Each attempt also browses `_fluorine._tcp` (Android NSD, `nsd` package) for the discovery window and adds every resolved IPv4 address to the race. The first to finish the handshake wins and the others close; a Mac with another key fails the handshake. Reconnect backoff: 1 s, 2 s, 5 s, then every 10 s.
+Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, credentials, and broker UUID when known. Migrate the old single record idempotently; do not delete it until the new collection is stored. **Add Host** never replaces credentials: a known UUID or matching saved key is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID and user-edited name, and rejects a conflicting UUID or credentials already assigned elsewhere. When a legacy entry has no known UUID, require explicit confirmation to adopt the scanned identity. Do not replace a known UUID with a legacy code that cannot establish identity. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke the broker key.
 
-The Sessions header and service notification show **Searching for the Mac** on the initial host race, **Connected** with the winning host, and **Retrying connection** after a lost connection or an exhausted race. The Sessions header shows **Connection stopped** when the service stops. Retry feedback stays visible through the next race and clears on success or stop. An exhausted race reports a handshake problem only if at least one candidate opened a WebSocket but did not complete the handshake; a losing candidate never changes the status of a successful race. The app shows safe network and broker guidance, with an explicit Re-pair action after a handshake problem for users who know they made a new code. It never claims the saved key was revoked or shows raw errors. Disconnect stops automatic retries; Connect starts searching again with the saved pairing. These are app-local states, with no wire or backoff changes.
+### Concurrent connections and routing
 
-Re-pair on the phone asks first, then opens the Pair screen over the Sessions screen. The saved pairing and its connection stay until a valid code is saved, so Back changes nothing. Saving the new code stops the connection, drops the old sessions and notifications, and connects with the new key. The phone keeps no second key: once `/fluorine pair` has run on the Mac, the old one no longer works.
+The foreground service connects to every saved host independently. Each connector races that pairing's endpoint candidates and may add IPv4 addresses resolved by Android NSD during the existing discovery window. The first authenticated endpoint wins for that pairing only. Reconnect backoff remains 1 s, 2 s, 5 s, then every 10 s, per host. Expose search, winning endpoint, retry, handshake trouble and stopped state per host; a losing candidate cannot overwrite a success. One host failing, being added, removed or re-paired does not reset the others. Disconnect/Connect for the whole service remains separate from host management.
 
-## Theme
+App state and dispatch use `(localHostId, sessionId)` for conversations and add `questionId` for question state. Tag each incoming event with its connector's host, route actions back through that exact connector, and ignore callbacks from replaced connections. Never fall back to another host when the intended host is offline. Session snapshots and `synced` are authoritative only for their source host. Keep at most one visible chat subscription across hosts; close the previous one when supported and ignore its late frames locally. Broker WebSocket session and question identifiers remain unchanged.
 
-The broker reads `~/.config/theme` (name, e.g. `kanagawa-wave`) and `~/.pi/agent/themes/current.json` (the pi theme the `theme` command writes). It watches both and sends `theme` on change.
+## Appearance
 
-```ts
-type Theme = { name: string; bg: string; surface: string; text: string; muted: string;
-               accent: string; success: string; warning: string; error: string };
-```
-
-Mapping from the pi theme JSON: `resolve(x)` = `vars[x]` when `x` is a var name, `x` itself when it starts with `#`. `bg` = `vars.bg0`; `surface` = `resolve(colors.userMessageBg)`; `text` = `resolve(colors.userMessageText)`; `muted` = `resolve(colors.muted)`; `accent` / `success` / `warning` / `error` = `resolve(colors.<same>)`. Any missing value falls back to the Kanagawa Wave value from `~/.pi/agent/themes/kanagawa-wave.json`, hard-coded in the broker.
-
-The app builds a Material 3 dark `ColorScheme` from it: `surface` = bg, `surfaceContainer` = surface, `primary` = accent, `error` = error, `onSurface` = text, `onSurfaceVariant` = muted. Use Android's native sans-serif with 18 sp reading text, 15 sp secondary text and action labels, and 20 sp row and question titles. Respect system font scaling.
+Use one CellPi palette with Material 3 light and dark variants. Default to **System**, with persisted **Light** and **Dark** overrides. Remove broker Pi-theme file reading and watching and mobile theme syncing. Ignore any persisted value from the old mobile theme cache. Older broker frames do not affect appearance. Maintain at least 4.5:1 contrast for normal semantic text, text labels for statuses, and support system font scaling.
 
 ## App screens
 
-1. **Sessions** — the Dock layout (`docs/prototypes/redesign/dock.html`). The header shows the routing mark, connection state, and connected host, then the session count. The list is quiet and newest first (`updatedAt` desc), with no status filter. Each row shows the project, tmux label (or "No tmux"), relative time, and the state word followed by the latest line. Tap a row to open the full chat.
-   When any session has a pending question, a dock pinned to the bottom holds them one at a time, ordered as the list, with previous/next when there are several. Initially select the first question; preserve selection by the pair of session ID and question ID across insertions and reordering. If the selected pair disappears, select the item at its previous position, clamped to the last remaining item, or hide the empty dock. Previous/next wrap around. It shows the session's tmux label (or project), the question, and its answer controls; answering sends the same `answer` as the chat. Tapping the session name opens the chat, which is the only way to reach view-only questions.
-   When multiple connected Pi sessions share a tmux session, show them under one expandable workspace heading. Use the session name from the existing `#S:#I #W` label; don’t infer relationships from window prefixes or worktree paths. Workspaces and their rows follow the same newest-first order, a workspace placed by its newest session. Equal timestamps keep directory order. The browser reuses this journal until a new directory snapshot or reset. Unshared or unlabeled sessions stay as individual rows. A Workmux window appears only if it has a registered Pi session.
+1. **Sessions** — a conversation inbox, newest first (`updatedAt` desc) across hosts, with no status filter. The header shows CellPi branding and access to host management. Each row leads with the project and a trailing relative time, then shows the host, tmux context (or "No tmux"), state, and latest preview. Long project, tmux and preview text truncate independently; time and state stay visible. The full row is one button that opens the chat. One 15-second clock refreshes displayed ages while Sessions is visible; returning to Sessions or resuming the app refreshes immediately. Future timestamps show "now".
+   When any session has a pending question, a dock pinned to the bottom holds them one at a time, ordered as the list, with previous/next when there are several. Initially select the first question; preserve selection by local host ID, session ID and question ID across insertions and reordering. If the selected pair disappears, select the item at its previous position, clamped to the last remaining item, or hide the empty dock. Previous/next wrap around. The dock can collapse to its pending count and reopen without losing the selected question or input. It hides when no questions remain. It shows the session's tmux label (or project), the question, and its answer controls; answering sends the same `answer` as the chat. Tapping the session name opens the chat, which is the only way to reach view-only questions.
+   When multiple connected Pi sessions on the same host share a tmux session, show them under one expandable workspace heading. Use the session name from the existing `#S:#I #W` label; don’t infer relationships from window prefixes or worktree paths. Workspaces and their rows follow the same newest-first order, a workspace placed by its newest session. Equal timestamps keep directory order. The browser reuses this journal until a new directory snapshot or reset. Unshared or unlabeled sessions stay as individual rows. A Workmux window appears only if it has a registered Pi session.
 2. **Chat** — Gemini-style thread: user bubbles right, assistant markdown left (`flutter_markdown_plus`), tool items as one-line chips, notices small and muted. A pending question replaces the composer with a bottom sheet holding its buttons, text field (input), or stepped form (questionnaire). The conversation distinguishes waiting for the directory, loading history, loaded-empty, loaded, failed (with Retry), and ended. Within a chat, use the dock's question identity, removal and wrapping navigation rules for that session only; show position and labelled previous/next controls when multiple questions are pending, including view-only questions. "Write to pi instead" defers only the displayed question by ID and swaps its sheet for the composer; updates to that question preserve deferral. "Back to the question" clears deferral and restores the sheet. Closing the deferred question or displaying a different question clears deferral, including when updates arrive before the next frame. Pill composer at the bottom: a text field, a steer/follow-up toggle shown only while the session is `working`, a send button, and a stop button while `working`.
 
-The browser listens for directory and pending-question changes, not live item frames. A chat listens for its own items, history, questions and header changes; unrelated sessions and preview-only directory updates do not refresh it. Connection and theme changes reach both screens. Chats subscribe while mounted and unsubscribe when disposed. A directory snapshot still distinguishes waiting for the directory from an ended session after reconnect.
+The browser listens for directory and pending-question changes, not live item frames. A chat listens for its own items, history, questions and header changes; unrelated sessions and preview-only directory updates do not refresh it. Connection and appearance changes reach both screens. Mounted chats attach local store listeners and remove them on disposal; the broker's live item subscription follows only the visible chat. Chat follows new items and streamed replacements when at the end. Away from the end it preserves the reading position and shows Jump to latest, marking activity from that conversation until the user returns. A directory snapshot still distinguishes waiting for the directory from an ended session after reconnect.
 
 Typing `/` at the start of the chat composer shows the current session's commands, filtered by name as you type, with descriptions when available. Selecting a suggestion fills the command without sending it. Add arguments as text and press Send to run it. While working or waiting for a dialog visible to Fluorine, a matching command cannot be sent and the composer shows why; normal prompts keep their existing behavior.
 
-Plus a **Pair** screen that shows the `/fluorine pair` command above a camera preview, with pairing progress and recovery messages visible on screen. When the camera cannot start, it says why and offers Retry; a denied permission also points to Android settings, and coming back to the app tries the camera again. When startup fails, the app offers Retry, which makes one new attempt. Signal changes the visual treatment, not the pairing flow or connection controls. The routing mark is used for the Android launcher and app header; app colors continue to follow Pi's theme.
+**Messenger-style redesign:** the Sessions screen is one conversation inbox, ordered newest first across hosts. Each row shows the source host, project, latest preview, time and status. Workspaces group by host and tmux session, never across machines. Host management shows each host's status and offers Add Host, Rename, Re-pair and Remove. Chat uses a familiar bubble layout and shows the source host in its header. Keep Pi-specific prompt, stop, history and question controls and the inbox's question actions; visual changes must not weaken draft handling or hide state from assistive technology.
+
+The **Pair** screen shows `/cellpi pair` above the camera preview and tells the user whether they are adding a host or replacing a named host. Keep progress, camera permission and retry guidance; returning from Android settings tries the camera again. A startup retry makes one new attempt.
+
+Use **CellPi** as the visible name and replace the launcher and in-app routing mark with a new logo. Keep Android application ID `dev.fluorine.fluorine`, signing identity, the update asset `fluorine.apk`, internal paths and service names so existing installs can update in place.
 
 ## App updates
 
 Releases are published on GitHub (`mahi160/fluorine`, public) as tag `vX.Y.Z` with one asset named `fluorine.apk`, signed with the upload keystore. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
-On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/fluorine/releases/latest` once. When `tag_name` without the `v` is a newer `X.Y.Z` than the installed version name and the release has `fluorine.apk`, a card offers the update. The menu has "Check for updates". Updating downloads the APK into the app cache and opens Android's package installer. The first time, Android asks to allow installs from Fluorine. Android always asks for confirmation; there are no silent installs. Android rejects an APK signed with a different key, so a debug or profile build must be replaced by a release build once (uninstalling clears pairing).
+Versions use three canonical ASCII decimal components (`0` or a nonzero digit followed by digits). Minor and patch are 0–99. The encoded build number must be 1–2,100,000,000 inclusive (Android release tooling’s supported range for this project). The local tag script and CI use the same validator before creating a tag or accessing signing credentials. The updater validates both versions and compares these encoded numbers.
+
+The release workflow runs the same verification on pull requests, pushes to `main`, and release tags. A tag must point to a commit in `main` history and its own revision must pass verification before the publishing job can access signing secrets or a write token. Workflow actions are pinned to full commit SHAs. Run `bash scripts/verify.sh` locally from the workspace with `vp` and Flutter 3.50.1 on `PATH`; it installs from both lockfiles, tests version boundaries, runs the JS `ready` task, and runs Flutter analysis and tests. It never signs or publishes.
+
+On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/fluorine/releases/latest` once. When `tag_name` without the `v` is a newer `X.Y.Z` than the installed version name and the release has `fluorine.apk`, a card offers the update. The menu has "Check for updates". Updating downloads the APK into the app cache and opens Android's package installer. The first time, Android asks to allow installs from CellPi. Android always asks for confirmation; there are no silent installs. Android rejects an APK signed with a different key, so a debug or profile build must be replaced by a release build once (uninstalling clears pairing).
 
 ## Security notes
 
 - Prompts and extension commands from the phone run with your user's permissions. The pairing key is the only gate, so treat it like an SSH key. Re-pair to revoke.
 - Nothing listens publicly unless your router forwards `47821`; don't forward it.
 - The broker logs message types, never message bodies or the key.
+- Assistant Markdown is selectable, including code without fences. Tapping a link shows the actual destination; the app only offers to copy web URLs and never opens a destination or fetches remote images from the conversation.
 - Updates come over HTTPS from GitHub. Android only installs an update signed with the same key as the installed app, so a tampered APK cannot replace it.
 
 ## Testing (critical only)

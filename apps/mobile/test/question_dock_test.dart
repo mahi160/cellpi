@@ -24,6 +24,45 @@ PendingQuestion pending(String sessionId, String questionId, {bool input = false
 );
 
 void main() {
+  testWidgets('confirm offers balanced Yes and No while other questions can cancel', (
+    tester,
+  ) async {
+    final sent = <Object?>[];
+    Future<void> show(QuestionKind kind, {bool enabled = true}) async {
+      await tester.pumpWidget(MaterialApp(home: Scaffold(body: QuestionDock(
+        pending: [(
+          session: pending('build', 'q').session,
+          question: Question(id: 'q', kind: kind, title: 'Release?',
+            answerable: true, options: const ['Staging']),
+        )],
+        enabled: enabled,
+        highlight: Colors.amber,
+        answer: (_, _, value) => sent.add(value.toJson()),
+        open: (_) {},
+        questionnaireDraft: (_, _) => throw StateError('Unexpected questionnaire'),
+      ))));
+      await tester.pumpAndSettle();
+    }
+
+    await show(QuestionKind.confirm);
+    final yes = find.widgetWithText(FilledButton, 'Yes');
+    final no = find.widgetWithText(FilledButton, 'No');
+    expect(tester.getSize(yes), tester.getSize(no));
+    expect(tester.widget<FilledButton>(yes).style, tester.widget<FilledButton>(no).style);
+    expect(find.text('Cancel'), findsNothing);
+    await tester.tap(yes);
+    await tester.tap(no);
+    await show(QuestionKind.confirm, enabled: false);
+    await tester.tap(yes);
+    await tester.tap(no);
+    expect(sent, [true, false]);
+    for (final kind in [QuestionKind.select, QuestionKind.input]) {
+      await show(kind);
+      await tester.tap(find.text('Cancel'));
+    }
+    expect(sent, [true, false, null, null]);
+  });
+
   testWidgets('dock preserves selection and routes answers across list changes', (
     tester,
   ) async {

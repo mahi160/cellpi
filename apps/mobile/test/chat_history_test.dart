@@ -9,12 +9,14 @@ void main() {
   testWidgets('chat retries history and ignores stale results', (tester) async {
     const channel = MethodChannel('flutter_foreground_task/methods');
     final requests = <String>[];
+    var closeRequests = 0;
     final messenger = tester.binding.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(channel, (call) async {
       if (call.method != 'sendData') return null;
       if (call.arguments case {'t': 'open', 'requestId': final String id}) {
         requests.add(id);
       }
+      if (call.arguments case {'t': 'close'}) closeRequests++;
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
@@ -120,5 +122,6 @@ void main() {
     expect(store.itemsFor('one'), isEmpty);
     expect(find.text('Retry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
+    expect(closeRequests, 0);
   });
 }

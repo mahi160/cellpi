@@ -109,11 +109,13 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
           t: "item",
           item: { role: "notice", text: "Pi is busy; the command was not run." },
         });
-        send({ t: "prompt", text: "/fluorine:1 pair", deliverAs: "followUp" });
-        expect(await receive()).toMatchObject({
-          t: "item",
-          item: { role: "notice", text: "Run /fluorine in the terminal." },
-        });
+        for (const name of ["cellpi", "fluorine", "fluorine:1"]) {
+          send({ t: "prompt", text: `/${name} pair`, deliverAs: "followUp" });
+          expect(await receive()).toMatchObject({
+            t: "item",
+            item: { role: "notice", text: "Run /cellpi pair in the terminal." },
+          });
+        }
         send({ t: "prompt", text: "/fluorine:42", deliverAs: "steer" });
         expect(await receive()).toMatchObject({
           t: "item",

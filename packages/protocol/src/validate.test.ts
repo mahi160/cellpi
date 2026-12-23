@@ -2,7 +2,7 @@ import { parseAppMessage, parsePairingPayload } from "@fluorine/protocol";
 import { expect, test } from "vite-plus/test";
 import messages from "../fixtures/messages.json" with { type: "json" };
 
-const appMessageTypes = new Set<string>(["hello", "open", "prompt", "abort", "answer"]);
+const appMessageTypes = new Set<string>(["hello", "open", "close", "prompt", "abort", "answer"]);
 
 test("accepts every valid app message fixture unchanged", () => {
   const appMessages = messages.valid.filter(({ t }) => appMessageTypes.has(t));
@@ -55,6 +55,10 @@ test("validates pairing payloads", () => {
     h: ["fluorine.local"],
   };
   expect(parsePairingPayload(payload)).toEqual(payload);
+  const identified = { ...payload, id: "b6f535e4-ce71-40b3-ae66-06b102aeeb28", name: "server" };
+  expect(parsePairingPayload(identified)).toEqual(identified);
+  expect(parsePairingPayload({ ...identified, id: "not-a-uuid" })).toBeNull();
+  expect(parsePairingPayload({ ...identified, name: "" })).toBeNull();
   expect(parsePairingPayload({ ...payload, k: "AAAA" })).toBeNull();
   expect(parsePairingPayload({ ...payload, p: 47822 })).toBeNull();
 });

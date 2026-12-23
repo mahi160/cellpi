@@ -5,53 +5,26 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
+import 'scoped_alerts.dart';
 
 const taskPortName = 'fluorine.task';
 final _plugin = FlutterLocalNotificationsPlugin();
+final scopedAlerts = ScopedAlerts(_plugin, SharedPreferencesAsync());
 
-/// Tests turn this on to drive the Android plugin on the host.
 @visibleForTesting
 bool alertsEnabled = Platform.isAndroid;
+
+bool get canShowAlerts => alertsEnabled;
 
 final class AlertTarget {
   const AlertTarget(this.sessionId, [this.questionId]);
   final String sessionId;
   final String? questionId;
-
-  String encode() => jsonEncode({
-    'sessionId': sessionId,
-    if (questionId != null) 'questionId': questionId,
-  });
-
-  static AlertTarget? decode(String? payload) {
-    if (payload == null) return null;
-    try {
-      final map = jsonObject(jsonDecode(payload));
-      final id = map.read<String>('sessionId');
-      return id.isEmpty
-          ? null
-          : AlertTarget(id, map.readOptional<String>('questionId'));
-    } on FormatException {
-      return null;
-    }
-  }
 }
-
-int alertId(String id, {bool question = false}) {
-  // Keep IDs identical across the service and UI engines, and across restarts.
-  var hash = 0x811c9dc5;
-  for (final byte in utf8.encode('${question ? 'q' : 's'}:$id')) {
-    hash = ((hash ^ byte) * 0x01000193) & 0xffffffff;
-  }
-  return hash & 0x7fffffff;
-}
-
-String _selectionAction(String option) =>
-    'select:${base64UrlEncode(utf8.encode(option))}';
 
 AnswerValue? _actionAnswer(String? id) {
   if (id == 'confirm:yes') return const AnswerBool(true);
@@ -68,12 +41,16 @@ AnswerValue? _actionAnswer(String? id) {
 
 @pragma('vm:entry-point')
 void handleQuickAnswer(NotificationResponse response) {
-  final target = AlertTarget.decode(response.payload);
+  final target = ScopedAlertTarget.decode(response.payload);
   final value = _actionAnswer(response.actionId);
   final port = IsolateNameServer.lookupPortByName(taskPortName);
   if (target == null || value == null || port == null) return;
   if (target.questionId case final questionId?) {
-    port.send(AnswerMessage(target.sessionId, questionId, value).toJson());
+    port.send({
+      'type': 'quickAnswer',
+      'target': target.encode(),
+      'message': AnswerMessage(target.sessionId, questionId, value).toJson(),
+    });
   }
 }
 
@@ -99,96 +76,4 @@ Future<NotificationResponse?> initializeAlerts({
     return null;
   }
   return null;
-}
-
-Future<void> showAlert(NotifyMessage message) async {
-  final question = message.question;
-  final target = AlertTarget(message.sessionId, question?.id);
-  final options = question?.options;
-  final actions = question?.answerable != true
-      ? const <AndroidNotificationAction>[]
-      : switch (question?.kind) {
-          QuestionKind.confirm => const [
-            AndroidNotificationAction(
-              'confirm:yes',
-              'Yes',
-              cancelNotification: false,
-            ),
-            AndroidNotificationAction(
-              'confirm:no',
-              'No',
-              cancelNotification: false,
-            ),
-          ],
-          QuestionKind.select when options != null && options.length <= 3 => [
-            for (final option in options)
-              AndroidNotificationAction(
-                _selectionAction(option),
-                option,
-                cancelNotification: false,
-              ),
-          ],
-          _ => const <AndroidNotificationAction>[],
-        };
-  try {
-    await _plugin.show(
-      id: alertId(
-        question?.id ?? message.sessionId,
-        question: question != null,
-      ),
-      title: message.title,
-      body: message.body,
-      payload: target.encode(),
-      notificationDetails: NotificationDetails(
-        android: AndroidNotificationDetails(
-          'alerts',
-          'Pi session alerts',
-          importance: Importance.high,
-          priority: Priority.high,
-          playSound: true,
-          tag: question?.id, // Lets a listing of active alerts name the question.
-          actions: actions, // Only the broker can confirm that an answer closed the question.
-        ),
-      ),
-    );
-  } on PlatformException {
-    // Notifications are optional; the socket must stay connected.
-  }
-}
-
-Future<void> cancelAllAlerts() async {
-  if (!alertsEnabled) return;
-  try {
-    await _plugin.cancelAll();
-  } on PlatformException {
-    // Stale alerts open an ended session, so this is safe to skip.
-  }
-}
-
-Future<void> cancelAlert(String id, {bool question = false}) async {
-  if (!alertsEnabled) return;
-  try {
-    await _plugin.cancel(
-      id: alertId(id, question: question),
-      tag: question ? id : null,
-    );
-  } on PlatformException {
-    // The notification may already have been removed by Android.
-  }
-}
-
-/// Cancels question alerts whose question is not in [pending].
-Future<void> cancelStaleAlerts(Set<String> pending) async {
-  if (!alertsEnabled) return;
-  try {
-    for (final alert in await _plugin.getActiveNotifications()) {
-      // Only question alerts are tagged.
-      if (alert case ActiveNotification(:final id?, :final tag?)
-          when !pending.contains(tag)) {
-        await _plugin.cancel(id: id, tag: tag);
-      }
-    }
-  } on PlatformException {
-    // A stale alert opens a chat that says the question has closed.
-  }
 }

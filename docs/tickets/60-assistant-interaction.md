@@ -1,6 +1,6 @@
 # 60 — Select and copy assistant responses
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,10 @@ Use existing platform capabilities. Offer to copy the actual URL if opening it n
 
 ## Done when
 
-- [ ] Code copies without fences or unintended formatting. Link actions expose the destination and require explicit user action. User bubbles and notices retain their behavior.
-- [ ] Widget test text selection, multiline code clipboard content, a labelled HTTPS link and an unsupported scheme. Verify streaming replacement still updates the response.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Code copies without fences or unintended formatting. Link actions expose the destination and require explicit user action. User bubbles and notices retain their behavior.
+- [x] Widget test text selection, multiline code clipboard content, a labelled HTTPS link and an unsupported scheme. Verify streaming replacement still updates the response.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+
+## Notes
+
+The existing Markdown renderer uses the app's Material selection toolbar. Code copies without fences. Link dialogs expose the actual destination and offer explicit copying for supported web URLs, not opening. Widget tests cover clipboard content, both link paths and a replacement response. Analysis and all 87 tests passed.

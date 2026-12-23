@@ -5,6 +5,7 @@ import 'package:fluorine/protocol/models.dart';
 import 'package:fluorine/screens/chat_screen.dart';
 import 'package:fluorine/screens/sessions_screen.dart';
 import 'package:fluorine/state/store.dart';
+import 'package:fluorine/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -73,23 +74,133 @@ void main() {
     });
   });
 
+  testWidgets('collapsed inbox dock keeps its question and draft while browsing', (
+    tester,
+  ) async {
+    _connection('connected');
+    final sessions = [_session('first'), _session('second'),
+      for (var i = 0; i < 18; i++) _session('build-$i'),
+    ];
+    store.apply(SessionsMessage(sessions));
+    store.apply(QuestionMessage('first', Question(id: 'a', kind: QuestionKind.confirm,
+      title: 'Continue the first build?', answerable: true)));
+    store.apply(QuestionMessage('second', Question(id: 'b', kind: QuestionKind.input,
+      title: 'Name the second build', answerable: true)));
+    await tester.pumpWidget(MaterialApp(home: SessionsScreen(store: store)));
+    await tester.pumpAndSettle();
+    final list = find.byType(ListView);
+    final expandedHeight = tester.getSize(list).height;
+    await tester.tap(find.byTooltip('Next question'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Preview build');
+    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Collapse questions'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 pending questions'), findsOneWidget);
+    expect(find.text('Name the second build'), findsNothing);
+    final field = find.byType(EditableText, skipOffstage: false);
+    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isFalse);
+    tester.view.resetViewInsets();
+    await tester.pumpAndSettle();
+    expect(tester.getSize(list).height, greaterThan(expandedHeight));
+    await tester.drag(list, const Offset(0, -400));
+    await tester.pumpAndSettle();
+    final scroller = find.descendant(of: list, matching: find.byType(Scrollable));
+    expect(tester.state<ScrollableState>(scroller).position.pixels, greaterThan(0));
+
+    store.apply(SessionsMessage([sessions[1], sessions[0], ...sessions.skip(2)]));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Expand questions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Name the second build'), findsOneWidget);
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(find.text('Preview build'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Collapse questions'));
+    await tester.pumpAndSettle();
+    store.apply(const QuestionClosedMessage('second', 'b'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 pending question'), findsOneWidget);
+    await tester.tap(find.byTooltip('Expand questions'));
+    await tester.pumpAndSettle();
+    expect(find.text('Continue the first build?'), findsOneWidget);
+    await tester.tap(find.byTooltip('Collapse questions'));
+    store.apply(const QuestionClosedMessage('first', 'a'));
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('Expand questions'), findsNothing);
+    expect(find.textContaining('pending question'), findsNothing);
+  });
+
+  testWidgets('jump follows late layout without pulling a reader away', (tester) async {
+    _connection('connected');
+    store.apply(SessionsMessage([_session('one'), _session('two')]));
+    await tester.pumpWidget(MaterialApp(home: ChatScreen(sessionId: 'one', store: store)));
+    await tester.pump();
+    const tail = ChatItem(id: 'stream', role: ChatRole.assistant, text: 'Streaming', ts: 0);
+    store.apply(HistoryMessage('one', [
+      for (var i = 0; i < 24; i++)
+        ChatItem(id: '$i', role: ChatRole.notice,
+          text: List.filled(i % 4 + 1, 'Earlier message $i').join('\n'), ts: 0),
+      tail,
+    ], [], []));
+    await tester.pumpAndSettle();
+    final scroll = tester.state<ScrollableState>(find.descendant(
+      of: find.byType(ListView), matching: find.byType(Scrollable),
+    ).first).position;
+    expect(find.text('Streaming').hitTestable(), findsOneWidget);
+    expect(scroll.extentAfter, 0);
+    scroll.jumpTo(0);
+    await tester.pumpAndSettle();
+    expect(find.text('Jump to latest'), findsOneWidget);
+
+    store.apply(ItemMessage('two', _item('Different chat')));
+    await tester.pumpAndSettle();
+    expect(find.text('Jump to latest'), findsOneWidget);
+    store.apply(ItemMessage('one', ChatItem(id: tail.id, role: tail.role,
+      text: List.filled(18, 'The reply expanded.').join('\n\n'), ts: 0)));
+    await tester.pumpAndSettle();
+    expect(find.text('New activity · Jump to latest'), findsOneWidget);
+    expect(scroll.pixels, 0);
+    store.apply(ItemMessage('one', _item('Newest visible item')));
+    await tester.pumpAndSettle();
+    expect(scroll.pixels, 0);
+    await tester.tap(find.text('New activity · Jump to latest'));
+    await tester.pumpAndSettle();
+    expect(find.text('Newest visible item').hitTestable(), findsOneWidget);
+    expect(scroll.extentAfter, 0);
+    expect(find.textContaining('Jump to latest'), findsNothing);
+
+    store.apply(ItemMessage('one', _item('Following again')));
+    await tester.pumpAndSettle();
+    expect(find.text('Following again').hitTestable(), findsOneWidget);
+    expect(scroll.extentAfter, 0);
+  });
+
   testWidgets('updates reach only interested screens', (tester) async {
     const first = 'one';
     const second = 'two';
     _connection('connected');
     store.apply(SessionsMessage([_session(first), _session(second)]));
     final selected = ValueNotifier(1);
+    final brightness = ValueNotifier(Brightness.light);
     addTearDown(selected.dispose);
+    addTearDown(brightness.dispose);
     final views = [
       SessionsScreen(store: store),
       ChatScreen(sessionId: first, store: store),
       ChatScreen(sessionId: second, store: store),
     ];
     await tester.pumpWidget(
-      MaterialApp(
-        home: ValueListenableBuilder<int>(
-          valueListenable: selected,
-          builder: (_, index, _) => IndexedStack(index: index, children: views),
+      ListenableBuilder(
+        listenable: brightness,
+        builder: (_, _) => MaterialApp(
+          theme: buildTheme(brightness.value),
+          home: ValueListenableBuilder<int>(
+            valueListenable: selected,
+            builder: (_, index, _) => IndexedStack(index: index, children: views),
+          ),
         ),
       ),
     );
@@ -156,22 +267,11 @@ void main() {
 
     await show(2);
     expect(inView(2, find.text('Continue in two?')), findsOneWidget);
-    const theme = FluorineTheme(
-      name: 'test',
-      bg: '#010203',
-      surface: '#040506',
-      text: '#e0dfde',
-      muted: '#a0a1a2',
-      accent: '#aabbcc',
-      success: '#98bb6c',
-      warning: '#99aaee',
-      error: '#ff3344',
-    );
-    store.apply(const ThemeMessage(theme));
+    brightness.value = Brightness.dark;
     await tester.pumpAndSettle();
     expect(
       tester.widget<Text>(inView(2, find.text('Needs you'))).style?.color,
-      const Color(0xff99aaee),
+      warningInk(buildTheme(Brightness.dark).colorScheme),
     );
     await show(0);
     expect(inView(0, find.text('Continue in two?')), findsOneWidget);
@@ -203,7 +303,7 @@ void main() {
       findsOneWidget,
     );
     await show(0);
-    expect(find.text('Searching for the Mac…'), findsOneWidget);
+    expect(find.text('Searching for hosts…'), findsOneWidget);
     expect(find.textContaining('New preview'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(store.watchedChatCount, 0);

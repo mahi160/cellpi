@@ -1,6 +1,6 @@
 # 50 — Stream only the visible conversation
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** L
 - **Minimum model:** Astra / Opus
 - **Blocked by:** 33, 47
@@ -20,6 +20,6 @@ Design the subscription lifecycle, compatibility and stale-open handling first. 
 
 ## Done when
 
-- [ ] Scope ownership per phone. A late history result cannot reclaim a superseded subscription. Returning to a chat refreshes history without losing intervening items. Preserve global events with no chat open.
-- [ ] Test rapid A→B→back with out-of-order history, pop before reply, two peers, reconnect and background/foreground. Assert item recipients and global event delivery in broker and Flutter tests.
-- [ ] Pass `vp check` and `vp test` at the repository root; `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Scope ownership per phone. A late history result cannot reclaim a superseded subscription. Returning to a chat refreshes history without losing intervening items. Preserve global events with no chat open.
+- [x] Test rapid A→B→back with out-of-order history, pop before reply, two peers, reconnect and background/foreground. Assert item recipients and global event delivery in broker and Flutter tests.
+- [x] Pass `vp check` and `vp test` at the repository root; `flutter analyze` and `flutter test` in `apps/mobile`.

@@ -58,7 +58,7 @@ class BrokerConnector {
         _live = live;
         step = 0;
         onStatus((state: BrokerState.connected, host: live.host));
-        onMessage(live.theme);
+        onMessage(live.initialSessions);
         while (!_stopped) {
           final message = await live.next();
           if (message == null || _stopped) break;
@@ -169,7 +169,7 @@ class _Host {
   StreamIterator<Object?>? _frames;
   bool _closed = false;
   late final ({Uint8List appToBroker, Uint8List brokerToApp}) _keys;
-  late final JsonMap theme;
+  late final JsonMap initialSessions;
   int _outgoing = 1;
   int _incoming = 0;
 
@@ -214,16 +214,20 @@ class _Host {
       throw const FormatException('Invalid broker challenge');
     }
     final key = wire.deriveHelloKey(pairingKey, challenge.challenge);
-    final hello = HelloMessage(challenge.challenge, 'fluorine-android/0.1.0');
+    final hello = HelloMessage(
+      challenge.challenge,
+      'fluorine-android/0.1.0',
+      visibleChat: true,
+    );
     final frame = wire.seal(key, _outgoing, hello.toJson());
     socket.add(frame);
     _keys = wire.deriveTrafficKeys(key, frame);
 
     final initial = await _read(frames);
-    if (initial == null || BrokerMessage.fromJson(initial) is! ThemeMessage) {
-      throw const FormatException('Missing authenticated broker theme');
+    if (initial == null || BrokerMessage.fromJson(initial) is! SessionsMessage) {
+      throw const FormatException('Missing authenticated session directory');
     }
-    theme = initial;
+    initialSessions = initial;
   }
 
   Future<JsonMap?> _read(StreamIterator<Object?> frames) async {

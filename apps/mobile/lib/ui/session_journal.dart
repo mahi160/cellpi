@@ -1,3 +1,4 @@
+import '../connection/host_session.dart';
 import '../protocol/models.dart';
 
 typedef JournalEntry = ({String? workspace, List<SessionSummary> sessions});
@@ -5,23 +6,20 @@ typedef JournalEntry = ({String? workspace, List<SessionSummary> sessions});
 final _tmuxLabel = RegExp(r'^([^:]+):\d+ ');
 
 List<JournalEntry> sessionJournal(List<SessionSummary> sessions) {
-  final workspaceById = <String, String>{};
-  final workspaceCounts = <String, int>{};
+  final workspaceById = <String, (String?, String)>{};
+  final workspaceCounts = <(String?, String), int>{};
   for (final session in sessions) {
     final label = session.tmux?.label;
     final workspace = label == null ? null : _tmuxLabel.firstMatch(label)?[1];
     if (workspace != null) {
-      workspaceById[session.id] = workspace;
-      workspaceCounts.update(
-        workspace,
-        (count) => count + 1,
-        ifAbsent: () => 1,
-      );
+      final group = (splitSessionId(session.id)?.hostId, workspace);
+      workspaceById[session.id] = group;
+      workspaceCounts.update(group, (count) => count + 1, ifAbsent: () => 1);
     }
   }
 
   final entries = <JournalEntry>[];
-  final groups = <String, List<SessionSummary>>{};
+  final groups = <(String?, String), List<SessionSummary>>{};
   for (final session in _newestFirst(sessions)) {
     final workspace = workspaceById[session.id];
     if (workspace == null || workspaceCounts[workspace] == 1) {
@@ -31,7 +29,7 @@ List<JournalEntry> sessionJournal(List<SessionSummary> sessions) {
     groups
         .putIfAbsent(workspace, () {
           final members = <SessionSummary>[];
-          entries.add((workspace: workspace, sessions: members));
+          entries.add((workspace: workspace.$2, sessions: members));
           return members;
         })
         .add(session);

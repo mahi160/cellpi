@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:fluorine/connection/host_session.dart';
 import 'package:fluorine/connection/pairing_store.dart';
 import 'package:fluorine/connection/service.dart';
 import 'package:fluorine/main.dart';
-import 'package:fluorine/notifications/alerts.dart';
+import 'package:fluorine/notifications/scoped_alerts.dart';
 import 'package:fluorine/screens/chat_screen.dart';
+import 'package:fluorine/screens/hosts_screen.dart';
 import 'package:fluorine/screens/pair_screen.dart';
 import 'package:fluorine/screens/sessions_screen.dart';
 import 'package:flutter/services.dart';
@@ -91,7 +93,7 @@ void main() {
   });
   final alert = NotificationResponse(
     notificationResponseType: NotificationResponseType.selectedNotification,
-    payload: const AlertTarget('session').encode(),
+    payload: jsonEncode({'sessionId': 'session'}),
   );
   const taskChannel = MethodChannel('flutter_foreground_task/methods');
   const updateChannel = MethodChannel('dev.fluorine/update');
@@ -163,12 +165,12 @@ void main() {
     }
 
     final retrying = find.text('Retrying connection…');
-    final network = find.textContaining('your phone can reach your Mac');
+    final network = find.textContaining('your phone can reach the host');
     final handshake = find.textContaining('pairing could not be confirmed');
     final repair = find.widgetWithText(TextButton, 'Re-pair');
     final connect = find.widgetWithText(TextButton, 'Connect');
 
-    expect(find.text('Searching for the Mac…'), findsOneWidget);
+    expect(find.text('Searching for hosts…'), findsOneWidget);
     await connection('retrying');
     expect(retrying, findsOneWidget);
     expect(network, findsOneWidget);
@@ -204,7 +206,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(serviceCalls, containsAllInOrder(['stopService', 'startService']));
     await connection('connecting');
-    expect(find.text('Searching for the Mac…'), findsOneWidget);
+    expect(find.text('Searching for hosts…'), findsOneWidget);
     expect(connect, findsNothing);
     await connection('connected', host: 'mac.local');
     expect(find.text('Connected to mac.local'), findsOneWidget);
@@ -233,6 +235,18 @@ void main() {
     expect(find.byType(SessionsScreen), findsOneWidget);
     tapAlert(alert);
     await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsNothing);
+    final host = (await savedHosts.load()).single;
+    final currentAlert = NotificationResponse(
+      notificationResponseType: NotificationResponseType.selectedNotification,
+      payload: ScopedAlertTarget(
+        host.id,
+        host.pairingRevision,
+        'session',
+      ).encode(),
+    );
+    tapAlert(currentAlert);
+    await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -241,8 +255,8 @@ void main() {
       callback({'type': 'connection', 'state': 'connecting', 'host': null});
     }
     await tester.pumpAndSettle();
-    expect(find.text('Searching for the Mac…'), findsOneWidget);
-    tapAlert(alert);
+    expect(find.text('Searching for hosts…'), findsOneWidget);
+    tapAlert(currentAlert);
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -264,9 +278,10 @@ void main() {
     );
     await tester.pumpAndSettle();
     for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+      callback({'type': 'host', 'state': 'connected', 'host': 'mac',
+        'hostId': 'legacy', 'revision': 'legacy', 'name': 'Mac'});
       callback({
-        'type': 'broker',
+        'type': 'broker', 'hostId': 'legacy', 'revision': 'legacy',
         'message': {
           't': 'sessions',
           'sessions': [
@@ -320,7 +335,7 @@ void main() {
 
     await repair('Continue');
     await scan('https://example.test');
-    expect(find.text('Not a fluorine code'), findsOneWidget);
+    expect(find.text('Not a CellPi pairing code'), findsOneWidget);
     await expectUntouched();
 
     FlutterSecureStoragePlatform.instance = _ReadOnlyStorage({'pairing': code});
@@ -337,19 +352,27 @@ void main() {
     await scan(newCode);
     expect(find.byType(PairScreen), findsNothing);
     expect(find.byType(SessionsScreen), findsOneWidget);
+    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+      callback({'type': 'hostRemoved', 'hostId': 'legacy', 'revision': 'legacy'});
+    }
+    await tester.pumpAndSettle();
     expect(find.text('project'), findsNothing);
     expect((await loadPairing())?.key, newKey);
-    expect(
-      serviceCalls.where((call) => call.endsWith('Service')),
-      containsAllInOrder(['stopService', 'startService']),
-    );
+    expect(serviceCalls, isNot(contains('stopService')));
+    expect(serviceCalls, contains('sendData'));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('alerts reuse the visible chat and open other sessions', (
+  testWidgets('alerts reuse one chat but separate identical sessions on other hosts', (
     tester,
   ) async {
     FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    final linux = await savedHosts.add(parsePairingCode(jsonEncode({
+      'v': 1,
+      'k': base64Encode(List.filled(32, 2)),
+      'p': 47821,
+      'h': ['linux.local'],
+    }))!);
     await tester.pumpWidget(
       MainApp(
         startAlerts: ({required onResponse}) async {
@@ -361,7 +384,7 @@ void main() {
     await tester.pumpAndSettle();
     void receive(Map<String, Object?> data) {
       for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-        callback(data);
+        callback({'hostId': 'legacy', 'revision': 'legacy', ...data});
       }
     }
 
@@ -369,13 +392,13 @@ void main() {
         NotificationResponse(
           notificationResponseType:
               NotificationResponseType.selectedNotification,
-          payload: AlertTarget(sessionId, questionId).encode(),
+          payload: ScopedAlertTarget('legacy', 'legacy', sessionId, questionId).encode(),
         );
     final chats = find.byType(ChatScreen, skipOffstage: false);
     String visibleSession() =>
         tester.widget<ChatScreen>(find.byType(ChatScreen)).sessionId;
 
-    receive({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+    receive({'type': 'host', 'state': 'connected', 'host': 'mac', 'name': 'Mac'});
     receive({
       'type': 'broker',
       'message': {
@@ -395,7 +418,57 @@ void main() {
         ],
       },
     });
+    final linuxScope = {'hostId': linux.id, 'revision': linux.pairingRevision};
+    receive({
+      ...linuxScope,
+      'type': 'host',
+      'state': 'connected',
+      'host': 'ubuntu.local',
+      'name': 'Build server',
+    });
+    receive({
+      ...linuxScope,
+      'type': 'broker',
+      'message': {
+        't': 'sessions',
+        'sessions': [
+          {
+            'id': 'session',
+            'pid': 1,
+            'cwd': '/build',
+            'project': 'Release pipeline',
+            'tmux': null,
+            'model': null,
+            'status': 'waiting',
+            'lastLine': 'Packaging is ready',
+            'updatedAt': 1,
+          },
+        ],
+      },
+    });
+    receive({
+      ...linuxScope,
+      'type': 'broker',
+      'message': {
+        't': 'question',
+        'sessionId': 'session',
+        'question': {
+          'id': 'first',
+          'kind': 'confirm',
+          'title': 'Publish the build?',
+          'answerable': true,
+        },
+      },
+    });
     await tester.pumpAndSettle();
+    expect(find.text('Build server'), findsOneWidget);
+    expect(find.text('Mac'), findsOneWidget);
+    expect(find.text('Packaging is ready'), findsOneWidget);
+    expect(find.text('Publish the build?'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Release pipeline').first).dy,
+      lessThan(tester.getTopLeft(find.text('project')).dy),
+    );
     await tester.tap(find.text('project'));
     await tester.pumpAndSettle();
     for (final id in ['first', 'second']) {
@@ -423,19 +496,132 @@ void main() {
     expect(chats, findsOneWidget);
     expect(find.text('Question second'), findsOneWidget);
 
-    tapAlert(tap('other'));
+    tapAlert(NotificationResponse(
+      notificationResponseType: NotificationResponseType.selectedNotification,
+      payload: ScopedAlertTarget(linux.id, linux.pairingRevision, 'session').encode(),
+    ));
     await tester.pumpAndSettle();
     expect(chats, findsNWidgets(2));
-    expect(visibleSession(), 'other');
+    expect(visibleSession(), localSessionId(linux.id, 'session'));
+    expect(find.text('Build server'), findsOneWidget);
+    expect(find.text('Publish the build?'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
-    expect(visibleSession(), 'session');
+    expect(visibleSession(), localSessionId('legacy', 'session'));
 
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(chats, findsNothing);
     expect(find.byType(SessionsScreen), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('manage hosts adds Linux without replacing the Mac', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    final linuxCode = jsonEncode({
+      'v': 1,
+      'k': base64Encode(List.filled(32, 3)),
+      'p': 47821,
+      'h': ['ubuntu.example.ts.net'],
+      'id': '34061388-de7b-46f3-b1ae-5015088a2852',
+      'name': 'Ubuntu',
+    });
+    await tester.pumpWidget(MainApp(startAlerts: ({required onResponse}) async => null));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage hosts'));
+    await tester.pumpAndSettle();
+    expect(find.byType(HostsScreen), findsOneWidget);
+    expect(find.text('mac.local'), findsOneWidget);
+
+    Future<void> scan(String value) async {
+      camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: value)]));
+      await tester.pumpAndSettle();
+    }
+
+    serviceCalls.clear();
+    await tester.tap(find.text('Add host'));
+    await tester.pumpAndSettle();
+    await scan(linuxCode);
+    expect(find.byType(HostsScreen), findsOneWidget);
+    expect(find.text('mac.local'), findsOneWidget);
+    expect(find.text('Ubuntu'), findsOneWidget);
+    expect(serviceCalls, isNot(contains('stopService')));
+    expect((await savedHosts.load()).map((host) => host.name), ['mac.local', 'Ubuntu']);
+
+    await tester.tap(find.text('Add host'));
+    await tester.pumpAndSettle();
+    await scan(linuxCode);
+    expect(find.text('This host is already saved.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Manage Ubuntu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Rename'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextFormField), 'Build server');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(find.text('Build server'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Manage Build server'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Re-pair'));
+    await tester.pumpAndSettle();
+    await scan(code);
+    expect(find.text('This host is already saved.'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('Manage Build server'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove Build server?'), findsOneWidget);
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    expect(find.text('Build server'), findsNothing);
+    expect((await savedHosts.load()).single.name, 'mac.local');
+  });
+
+  testWidgets('appearance follows Android until an override is saved', (tester) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    Future<void> launch() async {
+      await tester.pumpWidget(MainApp(startAlerts: ({required onResponse}) async => null));
+      await tester.pumpAndSettle();
+    }
+    Future<void> select(String choice) async {
+      await tester.tap(find.byTooltip('Show menu'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Appearance'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(choice));
+      await tester.pumpAndSettle();
+    }
+    Brightness brightness() => Theme.of(tester.element(find.byType(SessionsScreen))).brightness;
+
+    await launch();
+    expect(brightness(), Brightness.light);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.dark);
+    await select('Light');
+    expect(brightness(), Brightness.light);
+    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+      callback({'type': 'connection', 'state': 'connected', 'host': 'host.local'});
+      callback({'type': 'broker', 'message': {'t': 'theme', 'theme': {}}});
+    }
+    await tester.pumpAndSettle();
+    expect(brightness(), Brightness.light);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await launch();
+    expect(brightness(), Brightness.light);
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await select('Dark');
+    expect(brightness(), Brightness.dark);
   });
 
   testWidgets('a failed startup retries without reopening the app', (
@@ -448,7 +634,7 @@ void main() {
       MainApp(startAlerts: ({required onResponse}) async => null),
     );
     await tester.pumpAndSettle();
-    expect(find.text('Could not start Fluorine.'), findsOneWidget);
+    expect(find.text('Could not start CellPi.'), findsOneWidget);
 
     serviceCalls.clear();
     failStart = false;
@@ -512,7 +698,7 @@ void main() {
     serviceCheck = ready.future;
     final questionAlert = NotificationResponse(
       notificationResponseType: NotificationResponseType.selectedNotification,
-      payload: const AlertTarget('session', 'second').encode(),
+      payload: const ScopedAlertTarget('legacy', 'legacy', 'session', 'second').encode(),
     );
     await tester.pumpWidget(
       MainApp(startAlerts: ({required onResponse}) async => questionAlert),
@@ -523,6 +709,6 @@ void main() {
     ready.complete(true);
     await tester.pumpAndSettle();
     final chat = tester.widget<ChatScreen>(find.byType(ChatScreen));
-    expect((chat.sessionId, chat.questionId), ('session', 'second'));
+    expect((chat.sessionId, chat.questionId), (localSessionId('legacy', 'session'), 'second'));
   });
 }

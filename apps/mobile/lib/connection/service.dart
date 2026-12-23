@@ -7,7 +7,7 @@ void initializeConnectionService() {
   FlutterForegroundTask.init(
     androidNotificationOptions: AndroidNotificationOptions(
       channelId: 'fluorine_connection',
-      channelName: 'Fluorine connection',
+      channelName: 'CellPi connection',
       onlyAlertOnce: true,
     ),
     iosNotificationOptions: const IOSNotificationOptions(
@@ -31,20 +31,28 @@ Future<void> requestConnectionPermissions() async {
   }
 }
 
-Future<ServiceRequestResult> startService() async {
+Future<ServiceRequestResult> startService({bool refreshHosts = false}) async {
   if (await FlutterForegroundTask.isRunningService) {
-    FlutterForegroundTask.sendDataToTask(requestSnapshot);
+    FlutterForegroundTask.sendDataToTask(
+      refreshHosts ? reloadHosts : requestSnapshot,
+    );
     return const ServiceRequestSuccess();
   }
   return FlutterForegroundTask.startService(
     serviceId: 47821,
-    notificationTitle: 'Fluorine',
-    notificationText: 'Searching for the Mac…',
+    notificationTitle: 'CellPi',
+    notificationText: 'Searching for hosts…',
     notificationButtons: const [
       NotificationButton(id: disconnectButton, text: 'Disconnect'),
     ],
     callback: startFluorineTask,
   );
+}
+
+Future<bool> refreshSavedHosts() async {
+  if (!await FlutterForegroundTask.isRunningService) return false;
+  FlutterForegroundTask.sendDataToTask(reloadHosts);
+  return true;
 }
 
 Future<ServiceRequestResult> stopService() async {

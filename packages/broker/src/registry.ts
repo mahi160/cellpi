@@ -106,8 +106,11 @@ export class Registry extends EventEmitter<RegistryEvents> {
     }
 
     summary.updatedAt = Date.now();
+    if (message.t === "item") {
+      this.emit("item", summary.id, message.item);
+      return;
+    }
     this.emit("sessions", summary.id);
-    if (message.t === "item") this.emit("item", summary.id, message.item);
     if (message.t === "question") this.emit("question", summary.id, message.question, firstPending);
     if (message.t === "question_closed")
       this.emit("question_closed", summary.id, message.questionId);

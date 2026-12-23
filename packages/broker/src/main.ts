@@ -8,24 +8,21 @@ import { installBroker, printBrokerStatus, uninstallBroker } from "./launch-agen
 import { startNotifier } from "./notifier.ts";
 import { createPairing } from "./pairing.ts";
 import { Registry } from "./registry.ts";
-import { createThemeSource } from "./theme.ts";
 
 const port = 47821;
+const isMac = process.platform === "darwin";
 
 async function runBroker() {
   const registry = new Registry();
   const pairing = createPairing();
-  const theme = createThemeSource();
   const app = await startAppServer({
     port,
     host: "0.0.0.0",
     getKey: pairing.loadKey,
-    getTheme: theme.readTheme,
     registry,
   });
-  theme.watchTheme((theme) => app.broadcast({ t: "theme", theme }));
-  startNotifier({ registry, readIdle: macIdleMs, send: app.broadcast });
-  process.once("exit", startBonjour(port));
+  startNotifier({ registry, readIdle: isMac ? macIdleMs : async () => null, send: app.broadcast });
+  if (isMac) process.once("exit", startBonjour(port));
   process.once("SIGINT", () => process.exit(130));
   process.once("SIGTERM", () => process.exit(143));
   await startExtServer({
