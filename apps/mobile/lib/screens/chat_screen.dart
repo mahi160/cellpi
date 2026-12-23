@@ -81,8 +81,7 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _syncQuestions() {
-    final questions =
-        widget.store.questionsBySession[widget.sessionId] ?? const <Question>[];
+    final questions = widget.store.questionsFor(widget.sessionId);
     if (_targetQuestionId case final target?) {
       if (questions.any((q) => q.id == target)) {
         _selectedQuestionId = target;
@@ -128,8 +127,8 @@ class _ChatScreenState extends State<ChatScreen> {
     final session = store.sessions
         .where((session) => session.id == id)
         .firstOrNull;
-    final items = store.itemsBySession[id] ?? const <ChatItem>[];
-    final questions = store.questionsBySession[id] ?? const <Question>[];
+    final items = store.itemsFor(id);
+    final questions = store.questionsFor(id);
     final connected = store.connection.state == BrokerState.connected;
     final history = store.historyState(id);
     final historyNotice = switch (history) {

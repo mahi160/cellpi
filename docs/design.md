@@ -88,6 +88,7 @@ type ChatItem = {
 - Tool items come from `tool_execution_start` / `tool_execution_end`. `id` = `toolCallId`. `text` = tool name plus a one-line argument summary (e.g. `bash: pnpm test`, `read: src/x.ts`), clipped to 120 chars.
 - `notice` is for `ctx.ui.notify` messages and errors.
 - History (on `open`) is built from `ctx.sessionManager.buildContextEntries()`, mapped with the same rules, last 50 items.
+- The mobile store returns ordered, read-only item and question snapshots for the requested session only. No stored entries for that ID means an empty list.
 
 ## Questions
 

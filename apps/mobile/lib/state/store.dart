@@ -47,15 +47,15 @@ class FluorineStore extends ChangeNotifier {
   List<SessionSummary> get sessions => _sessions;
   FluorineTheme? get theme => themeChanges.value;
 
-  Map<String, List<ChatItem>> get itemsBySession => Map.unmodifiable({
-    for (final entry in _items.entries)
-      entry.key: List<ChatItem>.unmodifiable(entry.value.values),
-  });
+  List<ChatItem> itemsFor(String sessionId) {
+    final items = _items[sessionId];
+    return items == null ? const [] : List.unmodifiable(items.values);
+  }
 
-  Map<String, List<Question>> get questionsBySession => Map.unmodifiable({
-    for (final entry in _questions.entries)
-      entry.key: List<Question>.unmodifiable(entry.value.values),
-  });
+  List<Question> questionsFor(String sessionId) {
+    final questions = _questions[sessionId];
+    return questions == null ? const [] : List.unmodifiable(questions.values);
+  }
 
   List<SlashCommand> commandsFor(String sessionId) =>
       _commands[sessionId] ?? const [];

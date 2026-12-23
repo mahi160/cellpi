@@ -117,7 +117,7 @@ void main() {
     history(removed, text: 'Removed session');
     await tester.pump();
     expect(find.text('This session has ended.'), findsOneWidget);
-    expect(store.itemsBySession['one'], isNull);
+    expect(store.itemsFor('one'), isEmpty);
     expect(find.text('Retry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });

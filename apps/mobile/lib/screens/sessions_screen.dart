@@ -162,11 +162,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
           status.state == BrokerState.notPaired;
       final sessions = store.sessions;
       final visible = sessionJournal(sessions);
-      final questions = store.questionsBySession;
       final pending = <PendingQuestion>[
         for (final entry in visible)
           for (final session in entry.sessions)
-            for (final question in questions[session.id] ?? const <Question>[])
+            for (final question in store.questionsFor(session.id))
               (session: session, question: question),
       ];
       return Scaffold(

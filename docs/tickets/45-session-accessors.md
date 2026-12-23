@@ -1,6 +1,6 @@
 # 45 — Read one session without copying all histories
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Replace whole-map reads at every caller. Keep ordered, read-only results and exi
 
 ## Done when
 
-- [ ] Missing IDs return empty results. Updating an item preserves its position. Building one chat does not materialize unrelated histories; the dock still follows journal order.
-- [ ] Store tests with two sessions cover replacement, read-only results, missing IDs and session removal. Check callers for remaining whole-store copies.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Missing IDs return empty results. Updating an item preserves its position. Building one chat does not materialize unrelated histories; the dock still follows journal order.
+- [x] Store tests with two sessions cover replacement, read-only results, missing IDs and session removal. Check callers for remaining whole-store copies.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
