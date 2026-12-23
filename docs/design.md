@@ -129,7 +129,16 @@ The phone can run extension commands, prompt templates, and `/skill:<name>` comm
 
 On chat open (including reopen on reconnect), the extension lists the current session's commands from `pi.getCommands()`, excluding `/cellpi` and its `/cellpi:N` aliases. List each name once, preferring extension commands, then skills, then prompt templates, as Pi does at dispatch. Send only `{ name: string, description?: string, source: "extension" | "prompt" | "skill" }` per entry; `name` is the invokable name without `/`.
 
-Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/cellpi`. For a match, check that Pi is idle and no dialog visible to CellPi is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, emit a chat notice and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
+Commands use the existing `prompt` message. The extension checks the leading slash command name against Pi's live list and refuses `/cellpi`. For a match, check that Pi is idle and no dialog visible to CellPi is pending, then send it via `pi.sendUserMessage(text, { expandPromptTemplates: true })` without `deliverAs`. Normalize the first separator to a space for Pi's command parser, preserving the remaining argument text. On Pi 1.7.0, keyboard-shortcut dialogs remain terminal-only and cannot block remote command dispatch. If busy, reject it (a chat notice when the prompt has no `requestId`) and do not queue the command or send it as plain text. An unmatched name stays on the ordinary prompt path, so text like `/usr/bin` still works.
+
+## Prompt delivery
+
+The phone learns whether a prompt reached the extension, not whether Pi ran it: `pi.sendUserMessage()` returns nothing, so input hooks, auth checks or compaction can still stop it. There is no durable queue, automatic resend or exactly-once guarantee.
+
+- The app gives each prompt a fresh `requestId` (at most 128 characters). The broker forwards it to the extension under its own ID and answers only the sending connection.
+- `accepted`: the extension handed the text to Pi. `rejected`: nothing was sent to Pi, and `error` says why (ended session, `/cellpi`, busy command, or a failed hand-off). `unknown`: the session disconnected or changed owner, or did not reply within 5 s.
+- The app also treats 10 s without a result, or losing that host's connection, as unknown, and ignores results that arrive afterwards. An older broker or extension never replies, so the phone reports unknown even though the prompt may have arrived.
+- The composer keeps the text until the result. `accepted` clears it unless the user has edited it since sending; otherwise it stays with the reason, or with a warning to check the chat before sending again. Send is disabled while that session has a prompt in flight. Drafts and delivery state are kept in memory per session, so leaving the chat does not lose them; removing or replacing a pairing discards them.
 
 ## Extension ↔ broker protocol
 
@@ -147,13 +156,14 @@ Extension → broker:
 | `question_closed` | `questionId` |
 | `settled` | `outcome: "done" \| "error" \| "aborted"`, `preview`, `durationMs` |
 | `pair` | `requestId` |
+| `prompt_result` | `requestId`, `error?` (only for a `prompt` that had a `requestId`; see Prompt delivery) |
 
 Broker → extension:
 
 | `t` | Fields |
 |---|---|
 | `open` | `requestId` (reply with `history`) |
-| `prompt` | `text`, `deliverAs: "steer" \| "followUp"` |
+| `prompt` | `text`, `deliverAs: "steer" \| "followUp"`, `requestId?` |
 | `abort` | — |
 | `answer` | `questionId`, `value: AnswerValue` |
 | `pair_result` | `requestId`, `qr: string` (terminal-rendered QR), `payload: PairingPayload` |
@@ -190,7 +200,7 @@ App → broker:
 | `hello` | `c`, `client`, `visibleChat?: true` |
 | `open` | `sessionId`, `requestId` (optional for legacy clients) |
 | `close` | — (only after `sessions.visibleChat` is true) |
-| `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle) |
+| `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle), `requestId?` |
 | `abort` | `sessionId` |
 | `answer` | `sessionId`, `questionId`, `value: AnswerValue` |
 
@@ -202,6 +212,7 @@ Broker → app:
 | `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated); full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
 | `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list) |
 | `history_error` | `sessionId`, `requestId` |
+| `prompt_result` | `sessionId`, `requestId`, `outcome: "accepted" \| "rejected" \| "unknown"`, `error?` (only to the connection that sent the prompt) |
 | `item` | `sessionId`, `item: ChatItem` (only for sessions this connection has `open`ed) |
 | `question` | `sessionId`, `question: Question` (to every connection) |
 | `question_closed` | `sessionId`, `questionId` |

@@ -39,6 +39,12 @@ sealed class BrokerMessage {
           json.read<String>('sessionId'),
           json.read<String>('requestId'),
         ),
+        'prompt_result' => PromptResultMessage(
+          json.read<String>('sessionId'),
+          json.read<String>('requestId'),
+          json.readEnum('outcome', PromptOutcome.values),
+          error: json.readOptional<String>('error'),
+        ),
         'item' => ItemMessage(
           json.read<String>('sessionId'),
           ChatItem.fromJson(json.read<JsonMap>('item')),
@@ -80,6 +86,21 @@ final class SessionsMessage extends BrokerMessage {
     : sessions = List.unmodifiable(sessions);
   final List<SessionSummary> sessions;
   final bool visibleChat;
+}
+
+enum PromptOutcome { accepted, rejected, unknown }
+
+final class PromptResultMessage extends BrokerMessage {
+  const PromptResultMessage(
+    this.sessionId,
+    this.requestId,
+    this.outcome, {
+    this.error,
+  });
+  final String sessionId;
+  final String requestId;
+  final PromptOutcome outcome;
+  final String? error;
 }
 
 final class HistoryMessage extends BrokerMessage {
@@ -181,6 +202,7 @@ sealed class AppMessage {
           deliverAs: json.containsKey('deliverAs')
               ? json.readEnum('deliverAs', DeliverAs.values)
               : null,
+          requestId: json.readOptional<String>('requestId'),
         ),
         'abort' => AbortMessage(json.read<String>('sessionId')),
         'answer' => AnswerMessage(
@@ -234,10 +256,16 @@ final class CloseMessage extends AppMessage {
 }
 
 final class PromptMessage extends AppMessage {
-  const PromptMessage(this.sessionId, this.text, {this.deliverAs});
+  const PromptMessage(
+    this.sessionId,
+    this.text, {
+    this.deliverAs,
+    this.requestId,
+  });
   final String sessionId;
   final String text;
   final DeliverAs? deliverAs;
+  final String? requestId;
 
   @override
   JsonMap toJson() => {
@@ -245,6 +273,7 @@ final class PromptMessage extends AppMessage {
     'sessionId': sessionId,
     'text': text,
     if (deliverAs case final mode?) 'deliverAs': mode.name,
+    'requestId': ?requestId,
   };
 }
 

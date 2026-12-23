@@ -156,11 +156,29 @@ export async function startAppServer({
             pending.clear();
           }
           break;
-        case "prompt":
-          if (!registry.prompt(message.sessionId, message.text, message.deliverAs ?? "followUp")) {
-            error("Unknown session");
+        case "prompt": {
+          const { sessionId, requestId } = message;
+          const delivered = registry.prompt(
+            sessionId,
+            message.text,
+            message.deliverAs ?? "followUp",
+            requestId === undefined
+              ? undefined
+              : (result) => send({ t: "prompt_result", sessionId, requestId, ...result }),
+          );
+          if (delivered) break;
+          if (requestId === undefined) error("Unknown session");
+          else {
+            send({
+              t: "prompt_result",
+              sessionId,
+              requestId,
+              outcome: "rejected",
+              error: "This session has ended.",
+            });
           }
           break;
+        }
         case "abort":
           if (!registry.abort(message.sessionId)) error("Unknown session");
           break;

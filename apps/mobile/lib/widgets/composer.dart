@@ -16,6 +16,8 @@ class Composer extends StatefulWidget {
     required this.send,
     required this.stop,
     this.header,
+    this.sending = false,
+    this.error,
   });
   final TextEditingController controller;
   final bool connected;
@@ -25,6 +27,8 @@ class Composer extends StatefulWidget {
   final void Function(String, DeliverAs?) send;
   final VoidCallback stop;
   final Widget? header;
+  final bool sending;
+  final String? error;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -52,6 +56,7 @@ class _ComposerState extends State<Composer> {
 
   bool get _canSend =>
       widget.connected &&
+      !widget.sending &&
       _text.text.trim().isNotEmpty &&
       textLimitError(_text.text.trim()) == null &&
       !_blockedCommand;
@@ -110,9 +115,7 @@ class _ComposerState extends State<Composer> {
 
   void _send() {
     if (!_canSend) return;
-    final text = _text.text.trim();
-    widget.send(text, widget.working ? _mode : null);
-    _text.clear();
+    widget.send(_text.text.trim(), widget.working ? _mode : null);
   }
 
   @override
@@ -207,7 +210,11 @@ class _ComposerState extends State<Composer> {
                   onSubmitted: (_) => _send(),
                   decoration: InputDecoration(
                     hintText: widget.connected ? 'Message pi' : 'Disconnected',
-                    errorText: textLimitError(_text.text.trim()),
+                    helperText: widget.sending ? 'Sending…' : null,
+                    errorText:
+                        textLimitError(_text.text.trim()) ??
+                        (_text.text.trim().isEmpty ? null : widget.error),
+                    errorMaxLines: 3,
                   ),
                 ),
               ),

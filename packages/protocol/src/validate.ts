@@ -24,6 +24,7 @@ const appMessage = v.variant("t", [
     sessionId: id,
     text,
     deliverAs: v.optional(v.picklist(["steer", "followUp"])),
+    requestId: v.optional(id),
   }),
   v.object({ t: v.literal("abort"), sessionId: id }),
   v.object({ t: v.literal("answer"), sessionId: id, questionId: id, value: answerValue }),

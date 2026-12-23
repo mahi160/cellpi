@@ -113,17 +113,21 @@ const cellpi: ExtensionFactory = (pi) => {
         });
         break;
       case "prompt": {
-        const { text, deliverAs } = message;
+        const { text, deliverAs, requestId } = message;
+        const result = (error?: string) => {
+          if (requestId) link.send({ t: "prompt_result", requestId, error });
+          else if (error) notice(error);
+        };
         const match = /^\/[^\s]+/.exec(text)?.[0];
         const name = match?.slice(1);
         const command = name ? catalog().get(name) : undefined;
         if (name && isLocalCommand(name, command)) {
-          notice("Run /cellpi pair in the terminal.");
+          result("Run /cellpi pair in the terminal.");
           break;
         }
         const idle = current.isIdle();
         if (command && (!idle || status === "working" || waiting || questions.hasPending)) {
-          notice("Pi is busy; the command was not run.");
+          result("Pi is busy; the command was not run.");
           break;
         }
         try {
@@ -133,8 +137,9 @@ const cellpi: ExtensionFactory = (pi) => {
             pi.sendUserMessage(normalized, { expandPromptTemplates: true });
           } else if (idle) pi.sendUserMessage(text);
           else pi.sendUserMessage(text, { deliverAs });
+          result();
         } catch {
-          notice("Could not deliver the phone prompt");
+          result("Could not deliver the phone prompt");
         }
         break;
       }

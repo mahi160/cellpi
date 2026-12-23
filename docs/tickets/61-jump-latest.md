@@ -27,3 +27,5 @@ Preserve reading position when away from the bottom. No persisted unread counts 
 ## Notes
 
 Jump to latest preserves the reading offset until pressed or the reader scrolls back. Matching chat activity marks the action; unrelated updates do not. Scroll metrics correct the final position as variable-height rows are laid out. Analysis and all 88 Flutter tests passed.
+
+Fixed later: while a reply streamed, auto-follow's `jumpTo` cancelled the user's drag, so the chat could not be scrolled up. Following now waits while the list is scrolling, and Jump to latest stops a fling (`test/chat_scroll_test.dart`).

@@ -60,6 +60,11 @@ const message = v.variant("t", [
     durationMs: v.number(),
   }),
   v.object({ t: v.literal("pair"), requestId: v.string() }),
+  v.object({
+    t: v.literal("prompt_result"),
+    requestId: v.string(),
+    error: v.optional(v.string()),
+  }),
 ]);
 
 export function parseExtensionLine(line: string): ExtToBroker | null {

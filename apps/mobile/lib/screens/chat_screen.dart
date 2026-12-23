@@ -39,7 +39,6 @@ class _ChatScreenState extends State<ChatScreen> {
   bool _unseen = false;
   bool _followScheduled = false;
   bool _jumping = false;
-  final _draft = TextEditingController();
   String? _deferredQuestionId;
   String? _selectedQuestionId;
   int _questionIndex = 0;
@@ -122,7 +121,6 @@ class _ChatScreenState extends State<ChatScreen> {
     if (!changedSession && oldWidget.store == widget.store) return;
     _unwatchChat(oldWidget.store);
     if (changedSession) {
-      _draft.clear();
       _deferredQuestionId = null;
       _selectedQuestionId = null;
       _questionIndex = 0;
@@ -212,11 +210,22 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   void _jumpToLatest() {
+    if (_scroll.hasClients) _scroll.jumpTo(_scroll.offset); // stops a fling
+    if (_selectingText) FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _following = true;
       _unseen = false;
     });
     _scrollAfterLayout();
+  }
+
+  // Read-only excludes the composer.
+  bool get _selectingText {
+    final text = FocusManager.instance.primaryFocus?.context
+        ?.findAncestorStateOfType<EditableTextState>();
+    return text != null &&
+        text.widget.readOnly &&
+        !text.textEditingValue.selection.isCollapsed;
   }
 
   void _scrollAfterLayout() {
@@ -229,7 +238,10 @@ class _ChatScreenState extends State<ChatScreen> {
       if (!position.hasContentDimensions) return;
       if (!_following) {
         _trackScroll();
-      } else if (position.extentAfter > 0) {
+      } else if (position.extentAfter > 0 &&
+          // Jumping would cancel the finger's drag or fling, or move a selection.
+          !position.isScrollingNotifier.value &&
+          !_selectingText) {
         _jumping = true;
         try {
           position.jumpTo(position.maxScrollExtent);
@@ -400,7 +412,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ConstrainedBox(
                 constraints: BoxConstraints(maxHeight: constraints.maxHeight),
                 child: Composer(
-                  controller: _draft,
+                  controller: store.promptDraftFor(id).text,
+                  sending: store.promptDraftFor(id).sending,
+                  error: store.promptDraftFor(id).error,
                   connected: connected && session != null,
                   working: session?.status == SessionStatus.working,
                   waiting: session?.status == SessionStatus.waiting,
@@ -480,7 +494,6 @@ class _ChatScreenState extends State<ChatScreen> {
     _unwatchChat(widget.store);
     widget.alerts?.removeListener(_alerted);
     _scroll.dispose();
-    _draft.dispose();
     super.dispose();
   }
 }
