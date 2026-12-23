@@ -19,7 +19,6 @@ type HistoryRequest = {
 };
 type Entry = {
   summary: SessionSummary;
-  items: ChatItem[];
   questions: Map<string, Question>;
   history: Map<string, HistoryRequest>;
 };
@@ -50,7 +49,6 @@ export class Registry extends EventEmitter<RegistryEvents> {
         const replaced = this.#find(message.session.id);
         this.#entries.set(connection, {
           summary: { ...message.session, status: "idle", lastLine: "", updatedAt: Date.now() },
-          items: [],
           questions: new Map(),
           history: new Map(),
         });
@@ -69,27 +67,19 @@ export class Registry extends EventEmitter<RegistryEvents> {
     }
     if (!entry) return;
 
-    const { summary, items, questions, history } = entry;
+    const { summary, questions, history } = entry;
     const firstPending = questions.size === 0;
     switch (message.t) {
       case "status":
         summary.status = message.status;
         if (message.lastLine !== undefined) summary.lastLine = message.lastLine.slice(0, 120);
         break;
-      case "item": {
-        const index = items.findIndex(({ id }) => id === message.item.id);
-        if (index === -1) {
-          items.push(message.item);
-          if (items.length > historyLimit) items.shift();
-        } else {
-          items[index] = message.item;
-        }
+      case "item":
         if (message.item.role === "assistant") {
           const text = message.item.text;
           summary.lastLine = text.slice(text.lastIndexOf("\n") + 1).slice(0, 120);
         }
         break;
-      }
       case "question":
         questions.set(message.question.id, message.question);
         break;

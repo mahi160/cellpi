@@ -297,6 +297,66 @@ test("routes commands and questions and keeps a connection alive after an invali
   });
 });
 
+test("streams repeated item IDs but uses only extension history on open", async () => {
+  await fixture(async ({ key, url, path, registry }) => {
+    const ext = await extension(path, registry, "one");
+    const app = await phone(url, key);
+    app.hello();
+    await app.receive();
+    await app.receive();
+    await app.receive();
+
+    async function openChat(requestId: string) {
+      app.send({ t: "open", sessionId: "one", requestId });
+      const request = await ext.receive();
+      if (
+        typeof request !== "object" ||
+        request === null ||
+        !("t" in request) ||
+        request.t !== "open" ||
+        !("requestId" in request) ||
+        typeof request.requestId !== "string"
+      ) {
+        throw new Error("Expected an extension history request");
+      }
+      return request.requestId;
+    }
+
+    const initial = await openChat("initial");
+    ext.send({ t: "history", requestId: initial, items: [], commands: [] });
+    expect(await app.receive()).toMatchObject({ t: "history", requestId: "initial", items: [] });
+
+    const item = { id: "stream", role: "assistant", text: "Draft", ts: 1 } as const;
+    const revision = { ...item, text: "Details\nUpdated preview" };
+    ext.send({ t: "item", item }, { t: "item", item: revision });
+    expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ lastLine: "Draft" }] });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+    expect(await app.receive()).toMatchObject({
+      t: "sessions",
+      sessions: [{ lastLine: "Updated preview" }],
+    });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item: revision });
+
+    const reopened = await openChat("reopened");
+    const history = Array.from({ length: 52 }, (_, i) => ({ ...item, id: `history-${i}`, ts: i }));
+    const latest = { ...item, text: "Final" };
+    ext.send(
+      { t: "history", requestId: reopened, items: history, commands: [] },
+      { t: "item", item: latest },
+    );
+    expect(await app.receive()).toEqual({
+      t: "history",
+      requestId: "reopened",
+      sessionId: "one",
+      items: history.slice(2),
+      questions: [],
+      commands: [],
+    });
+    expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ lastLine: "Final" }] });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item: latest });
+  });
+});
+
 test("a second runtime takes over a session without inheriting old requests or questions", async () => {
   await fixture(async ({ key, url, path, registry }) => {
     const first = await extension(path, registry, "one", "old");
