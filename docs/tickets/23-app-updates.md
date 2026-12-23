@@ -22,4 +22,4 @@ The phone notices a newer GitHub release and installs it in a couple of taps.
 
 ## Notes
 
-- Blocked: publishing needs the upload keystore in the four repository secrets named in `docs/design.md` (App updates). No release has been published, so the download and installer flow is unverified on the device.
+- v0.1.0 was published under the earlier name and the four signing secrets are set in the repository. Blocking: CellPi has no published release yet, so the `cellpi.apk` download and installer flow is unverified on the device.

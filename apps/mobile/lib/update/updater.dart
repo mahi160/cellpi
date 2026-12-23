@@ -65,27 +65,41 @@ Future<Release?> checkForUpdate() async {
   }
 }
 
-/// Downloads the APK and opens the installer. Returns false when Android
-/// first needs the user to allow installs from CellPi.
+Future<bool>? _installing;
+
+/// Downloads the APK and opens the installer. Returns false, without
+/// downloading, when Android first needs the user to allow installs from CellPi.
 Future<bool> installUpdate(
   Release release,
+  void Function(double? progress) onProgress, {
+  Duration patience = const Duration(seconds: 30),
+}) => _installing ??= _install(release, onProgress, patience).whenComplete(() {
+  _installing = null;
+});
+
+Future<bool> _install(
+  Release release,
   void Function(double? progress) onProgress,
+  Duration patience,
 ) async {
+  if (await _channel.invokeMethod<bool>('canInstall') != true) return false;
   final cache = await _channel.invokeMethod<String>('cacheDir');
   if (cache == null) throw StateError('No cache directory');
   final file = File('$cache/updates/cellpi.apk');
+  final partial = File('${file.path}.part');
   await file.parent.create(recursive: true);
-  final client = HttpClient();
+  final client = HttpClient()..connectionTimeout = patience;
   try {
-    final response = await (await client.getUrl(release.apk)).close();
+    final request = await client.getUrl(release.apk).timeout(patience);
+    final response = await request.close().timeout(patience);
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('Download failed: ${response.statusCode}');
     }
     final total = response.contentLength;
     var received = 0;
-    final sink = file.openWrite();
+    final sink = partial.openWrite();
     try {
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(patience)) {
         sink.add(chunk);
         received += chunk.length;
         onProgress(total > 0 ? received / total : null);
@@ -93,8 +107,14 @@ Future<bool> installUpdate(
     } finally {
       await sink.close();
     }
+    if (total >= 0 && received != total) {
+      throw const HttpException('Download ended early');
+    }
+    await partial.rename(file.path);
   } finally {
-    client.close();
+    client.close(force: true);
+    if (await partial.exists()) await partial.delete();
   }
-  return await _channel.invokeMethod<bool>('install') ?? false;
+  await _channel.invokeMethod<void>('install');
+  return true;
 }

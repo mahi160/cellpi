@@ -44,7 +44,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   CellPiStore get store => widget.store;
   Release? _update;
   bool _downloading = false;
-  double? _progress;
+  final _progress = ValueNotifier<double?>(null);
   List<SessionSummary>? _journalSource;
   List<JournalEntry> _journal = const [];
   late final ValueNotifier<DateTime> _ageClock;
@@ -87,6 +87,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
     _ageLifecycle.dispose();
     _ageTimer?.cancel();
     _ageClock.dispose();
+    _progress.dispose();
     super.dispose();
   }
 
@@ -109,13 +110,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
   }
 
   Future<void> _install(Release release) async {
-    setState(() {
-      _downloading = true;
-      _progress = null;
-    });
+    _progress.value = null;
+    setState(() => _downloading = true);
     try {
       final opened = await installUpdate(release, (progress) {
-        if (mounted) setState(() => _progress = progress);
+        if (mounted) _progress.value = progress;
       });
       if (!opened) _say('Allow installs from CellPi, then tap Update again.');
     } catch (_) {
@@ -291,7 +290,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     ),
                     if (_downloading) ...[
                       const SizedBox(height: 8),
-                      LinearProgressIndicator(value: _progress),
+                      ValueListenableBuilder(
+                        valueListenable: _progress,
+                        builder: (_, value, _) =>
+                            LinearProgressIndicator(value: value),
+                      ),
                     ],
                   ],
                 ),

@@ -26,4 +26,6 @@ Check permission before downloading or reuse a verified complete download for th
 
 ## Notes
 
-Ticket 23 is still blocked on verifying the production-signed release and Android installer path. The clean debug install cannot validate that update path. No implementation changes were made for this ticket.
+Implemented: permission is checked before downloading, the download goes to a `.part` file that is renamed only when its length is complete, connect and inactivity waits are 30 seconds, concurrent calls share one transfer, and progress redraws only its bar. Tests cover the permission round trip with one download, overlapping calls, an interrupted and a stalled transfer, and retry. `flutter analyze` and all 93 Flutter tests passed.
+
+Blocking: the Android installer check needs a published release newer than the installed 0.1.1 (ticket 23).
