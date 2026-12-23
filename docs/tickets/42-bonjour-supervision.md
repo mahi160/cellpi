@@ -1,6 +1,6 @@
 # 42 — Supervise Bonjour advertising
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,10 @@ Supervise only the advertiser. No changes to phone discovery or broker port. If 
 
 ## Done when
 
-- [ ] Handle spawn failure and later exit without double scheduling. Bound restart frequency, log failure without secrets and stop the child and pending restart on shutdown.
-- [ ] Use controlled child lifecycle events and timers to test exit, repeated failure, recovery and shutdown. On macOS verify one advertisement and no duplicate child.
-- [ ] Pass `vp check` and `vp test` at the repository root.
+- [x] Handle spawn failure and later exit without double scheduling. Bound restart frequency, log failure without secrets and stop the child and pending restart on shutdown.
+- [x] Use controlled child lifecycle events and timers to test exit, repeated failure, recovery and shutdown. On macOS verify one advertisement and no duplicate child.
+- [x] Pass `vp check` and `vp test` at the repository root.
+
+## Notes
+
+- macOS smoke check used an isolated Bonjour service type: one advertisement and one child after a spawn failure, with the child gone on shutdown. The installed broker was not restarted.

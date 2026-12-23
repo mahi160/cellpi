@@ -76,7 +76,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [39 — Make re-pairing recoverable](39-repair-recovery.md) · S · blocked by 35
 - [ ] [40 — Recover from startup and camera failures](40-startup-retry.md) · S
 - [x] [41 — Explain connection failures and recovery](41-connection-feedback.md) · M
-- [ ] [42 — Supervise Bonjour advertising](42-bonjour-supervision.md) · S
+- [x] [42 — Supervise Bonjour advertising](42-bonjour-supervision.md) · S
 - [ ] [43 — Route each session to one live runtime](43-session-ownership.md) · M
 
 ### Performance and architecture
