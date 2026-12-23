@@ -4,20 +4,22 @@ import {
   type BrokerToApp,
   type ChatItem,
   type Question,
-  type Theme,
+  type SessionSummary,
   deriveHelloKey,
   deriveTrafficKeys,
   newChallenge,
   open,
   parseAppMessage,
   seal,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import WebSocket, { WebSocketServer } from "ws";
 import type { Registry } from "./registry.ts";
 
 type Peer = {
   incomingKey: Uint8Array;
+  visibleChat: boolean;
   opened: Set<string>;
+  pending: Map<string, object>;
   send: (message: BrokerToApp) => void;
 };
 
@@ -25,19 +27,20 @@ export async function startAppServer({
   port,
   host,
   getKey,
-  getTheme,
   registry,
   onReady,
 }: {
   port: number;
   host: string;
   getKey: () => Uint8Array | null;
-  getTheme: () => Theme;
   registry: Registry;
   onReady?: (port: number) => void;
 }) {
   const peers = new Set<Peer>();
   const awaitingPong = new Set<WebSocket>();
+  function sendSessions(peer: Peer, sessions: SessionSummary[]) {
+    peer.send({ t: "sessions", sessions, ...(peer.visibleChat ? { visibleChat: true } : {}) });
+  }
   const server = new WebSocketServer({ port, host, path: "/" });
   server.on("connection", (socket) => {
     console.info("app connected");
@@ -92,16 +95,22 @@ export async function startAppServer({
             socket.send(seal(keys.brokerToApp, { seq: ++lastOut, msg }));
           }
         };
-        peer = { incomingKey: keys.appToBroker, opened: new Set(), send };
+        peer = {
+          incomingKey: keys.appToBroker,
+          visibleChat: message.visibleChat === true,
+          opened: new Set(),
+          pending: new Map(),
+          send,
+        };
         peers.add(peer);
-        send({ t: "theme", theme: getTheme() });
-        send({ t: "sessions", sessions: registry.list() });
+        sendSessions(peer, registry.list());
         for (const { sessionId, question } of registry.pendingQuestions()) {
           send({ t: "question", sessionId, question });
         }
+        send({ t: "synced" });
         return;
       }
-      const { opened, send } = peer;
+      const { opened, pending, send, visibleChat } = peer;
       const error = (message: string) => send({ t: "error", message });
       if (!message || message.t === "hello") {
         error("Invalid message");
@@ -110,15 +119,43 @@ export async function startAppServer({
 
       switch (message.t) {
         case "open": {
-          const { sessionId } = message;
+          const { sessionId, requestId } = message;
+          if (visibleChat) {
+            opened.clear();
+            pending.clear();
+          }
+          const attempt = {};
+          pending.set(sessionId, attempt);
+          opened.delete(sessionId);
+          function takeAttempt() {
+            if (pending.get(sessionId) !== attempt) return false;
+            pending.delete(sessionId);
+            return true;
+          }
           void registry
             .requestHistory(sessionId, (snapshot) => {
-              send({ t: "history", sessionId, ...snapshot });
+              if (!takeAttempt()) return;
+              send({
+                t: "history",
+                sessionId,
+                ...(requestId === undefined ? {} : { requestId }),
+                ...snapshot,
+              });
               opened.add(sessionId);
             })
-            .catch(() => error("Could not open session"));
+            .catch(() => {
+              if (!takeAttempt()) return;
+              if (requestId === undefined) error("Could not open session");
+              else send({ t: "history_error", sessionId, requestId });
+            });
           break;
         }
+        case "close":
+          if (visibleChat) {
+            opened.clear();
+            pending.clear();
+          }
+          break;
         case "prompt":
           if (!registry.prompt(message.sessionId, message.text, message.deliverAs ?? "followUp")) {
             error("Unknown session");
@@ -153,11 +190,23 @@ export async function startAppServer({
   function broadcast(message: BrokerToApp) {
     for (const peer of peers) peer.send(message);
   }
-  const sessions = () => broadcast({ t: "sessions", sessions: registry.list() });
+  let summaryTimer: ReturnType<typeof setTimeout> | undefined;
+  const sessions = () => {
+    clearTimeout(summaryTimer);
+    summaryTimer = undefined;
+    const snapshot = registry.list();
+    const live = new Set(snapshot.map(({ id }) => id));
+    for (const peer of peers) {
+      for (const id of peer.opened) if (!live.has(id)) peer.opened.delete(id);
+      for (const id of peer.pending.keys()) if (!live.has(id)) peer.pending.delete(id);
+      sendSessions(peer, snapshot);
+    }
+  };
   const item = (sessionId: string, item: ChatItem) => {
     for (const peer of peers) {
       if (peer.opened.has(sessionId)) peer.send({ t: "item", sessionId, item });
     }
+    if (peers.size > 0) summaryTimer ??= setTimeout(sessions, 100);
   };
   const question = (sessionId: string, question: Question) =>
     broadcast({ t: "question", sessionId, question });
@@ -177,6 +226,7 @@ export async function startAppServer({
     },
     close() {
       clearInterval(heartbeat);
+      clearTimeout(summaryTimer);
       registry.off("sessions", sessions);
       registry.off("item", item);
       registry.off("question", question);

@@ -3,14 +3,16 @@ import 'dart:ui';
 
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:fluorine/notifications/alerts.dart';
+import 'package:cellpi/notifications/alerts.dart';
+import 'package:cellpi/notifications/scoped_alerts.dart';
 
 void main() {
-  const response = NotificationResponse(
+  final payload = const ScopedAlertTarget('host', 'revision', 'session', 'question').encode();
+  final response = NotificationResponse(
     notificationResponseType:
         NotificationResponseType.selectedNotificationAction,
     actionId: 'confirm:yes',
-    payload: '{"sessionId":"session","questionId":"question"}',
+    payload: payload,
   );
 
   test('a quick answer is ignored when the service port is absent', () {
@@ -29,13 +31,22 @@ void main() {
       );
       addTearDown(() => IsolateNameServer.removePortNameMapping(taskPortName));
 
+      handleQuickAnswer(const NotificationResponse(
+        notificationResponseType: NotificationResponseType.selectedNotificationAction,
+        actionId: 'confirm:no',
+        payload: '{"sessionId":"session","questionId":"question"}',
+      ));
       handleQuickAnswer(response);
 
-      expect(await port.first, {
-        't': 'answer',
-        'sessionId': 'session',
-        'questionId': 'question',
-        'value': true,
+      expect(await port.first.timeout(const Duration(seconds: 1)), {
+        'type': 'quickAnswer',
+        'target': payload,
+        'message': {
+          't': 'answer',
+          'sessionId': 'session',
+          'questionId': 'question',
+          'value': true,
+        },
       });
     },
   );

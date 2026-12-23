@@ -1,9 +1,9 @@
 {
-  "name": "@fluorine/broker",
+  "name": "@cellpi/broker",
   "version": "0.0.0",
   "private": true,
   "bin": {
-    "fluorine-broker": "dist/broker.mjs"
+    "cellpi-broker": "dist/broker.mjs"
   },
   "type": "module",
   "scripts": {
@@ -12,7 +12,7 @@
     "check": "vp check"
   },
   "dependencies": {
-    "@fluorine/protocol": "catalog:",
+    "@cellpi/protocol": "catalog:",
     "qrcode": "catalog:",
     "valibot": "catalog:",
     "ws": "catalog:"

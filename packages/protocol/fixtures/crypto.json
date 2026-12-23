@@ -7,10 +7,10 @@
         "msg": {
           "t": "hello",
           "c": "AAECAwQFBgcICQoLDA0ODw==",
-          "client": "fluorine-android/0.1.0"
+          "client": "cellpi-android/0.1.0"
         }
       },
-      "frame": "TIocDCrf4MFI5WphSTM1grF81QPXRgzFCxTaDgGAvwUqddAGTV0binxbg8Rmwa6GkyqZB0LyoNWMC6xE2UcKRBiWu6GZdbpqwGykirVZbW0qto9m0t7t2j6w5jgN9SVea+Rw3xjaXXtixrII1eDb+flVJ6LmXOw8+7e4egstUaDCf2clbFM="
+      "frame": "QTfGknW6NDZwOH2qSBDpjs9+taqHl7FLwDzC0lUsUIiqJ6nfgrSa2hbhBu0tmBqyJZwsOcmEdoRLwDo7fgdEhC7F4OCn6mLi/HDUxwO/YLSj1jmLLWTt/cN31Bd95LIk8QiegjNkJIZauw+5Gk+lO69k6vHeeoBrIx6sBN+RckRrnUDn"
     },
     {
       "envelope": {
@@ -21,7 +21,7 @@
           "text": "Review the notes — धन्यवाद"
         }
       },
-      "frame": "FzzhZ9cGcgr77Cvub8SqAnBfuaKQ+KTO0T1KV0hDcwSiuiKYH5IPbDmB72krypB26Vq5bZjgV+CqOm5tI5mKzdZLTHxH29q3We6kUlMToUm6svBqo+sIm1AyZ3TkjQ/GBV/ZHhexSEt8w1NGk/3nCzLheTo42DT//8i00BRpfTEdCth5vkO2alq8MFT+zS7Ffbo="
+      "frame": "zg+wB9sG7CPFc6os1qY4gahDX0lOV6pRguhGZ5//j6Ys1xuO2Efv3PHSaoww+Xw7TCcLspMYpO9+TDPyr20KfDbGi2/Ntxq5NUCYaQgr4F4gfqUoro68U4Bz0HC1gCrxNPoAt/rKQRitbrG/k09YGJdUCrGHi751srRrriudNub4LJ3Oilema8eyNpxn/b/5e5M="
     },
     {
       "envelope": {
@@ -34,7 +34,7 @@
           "body": "example · Done"
         }
       },
-      "frame": "XFR/XWrTaCQjOGYXgfNT9HsXEySshFQ2m3uZJr0e544llPMnaKIb08wzkJ/V0CO9vwDoPvA20kbQQG68AdQU2LTJf8kntR0DXIIXRzk+16tGVDKBzfPNgnA7OwqhaUllehmdGZbNpm6KZswQ5NXy7z9Sb8e/716fpp3EFeckJqbhzE3pjCbJGyrtAVOy5kHFNDggKPWS"
+      "frame": "08p+osLZihazdxgVUMzZXoI1ivRXlax44IYaeBByUGAqFWjJU+5B0dN3Y2JbFkUFIIC4P+ClVYR1ypnwSWRDcRArebiVkowFdRgKtzgR1JCBKx/BSax1uCn112VRRV45140CzmKrE/zmRu4jDcq2Nvuf+t8Izswoo6J52sxAVet2Di4royL00hX/rp/0zvqb+sKCARhQ"
     }
   ]
 }

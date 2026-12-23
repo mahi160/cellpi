@@ -5,8 +5,7 @@ import type {
   ExtensionFactory,
   MessageStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import { Text } from "@earendil-works/pi-tui";
-import type { BrokerToExt, ChatItem, SessionInfo, Status } from "@fluorine/protocol";
+import type { BrokerToExt, ChatItem, SessionInfo, Status } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
 import { createLink } from "./link.ts";
 import {
@@ -17,15 +16,16 @@ import {
   toolEndToItem,
   toolStartToItem,
 } from "./map.ts";
+import { pairingOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
 
 type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 
-const pairingCommand = "fluorine";
-const pairingDescription = "Pair a phone with Fluorine or check the broker connection";
+const pairingCommand = "cellpi";
+const pairingDescription = "Pair a phone with CellPi or check the broker connection";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 
-const fluorine: ExtensionFactory = (pi) => {
+const cellpi: ExtensionFactory = (pi) => {
   if (process.env.PI_CHILD) return;
 
   const link = createLink();
@@ -93,7 +93,7 @@ const fluorine: ExtensionFactory = (pi) => {
   function isLocalCommand(name: string, command?: ReturnType<typeof pi.getCommands>[number]) {
     return (
       name === pairingCommand ||
-      (/^fluorine:\d+$/.test(name) &&
+      (/^cellpi:\d+$/.test(name) &&
         command?.source === "extension" &&
         command.description === pairingDescription)
     );
@@ -118,7 +118,7 @@ const fluorine: ExtensionFactory = (pi) => {
         const name = match?.slice(1);
         const command = name ? catalog().get(name) : undefined;
         if (name && isLocalCommand(name, command)) {
-          notice("Run /fluorine in the terminal.");
+          notice("Run /cellpi pair in the terminal.");
           break;
         }
         const idle = current.isIdle();
@@ -150,7 +150,7 @@ const fluorine: ExtensionFactory = (pi) => {
     }
   });
 
-  pi.registerCommand(pairingCommand, {
+  const pairingOptions: Parameters<typeof pi.registerCommand>[1] = {
     description: pairingDescription,
     handler: async (args, ctx) => {
       if (!updateContext(ctx)) return;
@@ -158,20 +158,20 @@ const fluorine: ExtensionFactory = (pi) => {
       if (command === "status") {
         const state = link.connected ? "connected" : "disconnected";
         ctx.ui.notify(
-          `Fluorine: ${state} · ${link.path} · session ${ctx.sessionManager.getSessionId()}`,
+          `CellPi: ${state} · ${link.path} · session ${ctx.sessionManager.getSessionId()}`,
         );
         return;
       }
       if (command !== "pair") {
-        ctx.ui.notify("Usage: /fluorine [pair|status]", "warning");
+        ctx.ui.notify("Usage: /cellpi [pair|status]", "warning");
         return;
       }
       if (!link.connected) {
-        ctx.ui.notify("Fluorine: broker not running or still connecting.", "error");
+        ctx.ui.notify("CellPi: broker not running or still connecting.", "error");
         return;
       }
       if (pendingPair) {
-        ctx.ui.notify("Fluorine: pairing request already pending.", "warning");
+        ctx.ui.notify("CellPi: pairing request already pending.", "warning");
         return;
       }
 
@@ -190,40 +190,18 @@ const fluorine: ExtensionFactory = (pi) => {
       });
       if (!current) return;
       if (!result) {
-        ctx.ui.notify("Fluorine: no pairing response from the broker.", "error");
+        ctx.ui.notify("CellPi: no pairing response from the broker.", "error");
         return;
       }
 
-      const qr = result.qr.replace(/\n$/, "").split("\n");
-      const qrWidth = Math.max(...qr.map((line) => line.length));
       await ctx.ui.custom<void>(
-        (tui, _theme, _keys, done) => {
-          const info = new Text(
-            `Hosts: ${result.payload.h.join(", ")}\nScan with fluorine · any key to close`,
-            0,
-            0,
-          );
-          const resize = new Text("Enlarge the terminal to show the entire QR code.", 0, 0);
-          return {
-            render(width) {
-              const instructions = info.render(width);
-              const fits = width >= qrWidth && qr.length + instructions.length <= tui.terminal.rows;
-              const code = fits
-                ? qr.map((line) => `\x1b[38;2;0;0;0;48;2;255;255;255m${line}\x1b[0m`)
-                : resize.render(width);
-              return [...code, ...instructions];
-            },
-            handleInput: () => done(),
-            invalidate: () => {
-              info.invalidate();
-              resize.invalidate();
-            },
-          };
-        },
+        (tui, _theme, _keys, done) =>
+          pairingOverlay(result.qr, result.payload.h, tui.terminal, done),
         { overlay: true, overlayOptions: { width: "100%" } },
       );
     },
-  });
+  };
+  pi.registerCommand(pairingCommand, pairingOptions);
 
   pi.on("session_start", async (_, ctx) => {
     if (ctx.mode !== "tui") return;
@@ -358,4 +336,4 @@ const fluorine: ExtensionFactory = (pi) => {
   });
 };
 
-export default fluorine;
+export default cellpi;

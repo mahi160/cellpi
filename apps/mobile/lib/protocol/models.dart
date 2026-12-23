@@ -248,59 +248,19 @@ final class Question {
   };
 }
 
-final class FluorineTheme {
-  const FluorineTheme({
-    required this.name,
-    required this.bg,
-    required this.surface,
-    required this.text,
-    required this.muted,
-    required this.accent,
-    required this.success,
-    required this.warning,
-    required this.error,
-  });
-  final String name;
-  final String bg;
-  final String surface;
-  final String text;
-  final String muted;
-  final String accent;
-  final String success;
-  final String warning;
-  final String error;
-
-  factory FluorineTheme.fromJson(JsonMap json) => FluorineTheme(
-    name: json.read<String>('name'),
-    bg: json.read<String>('bg'),
-    surface: json.read<String>('surface'),
-    text: json.read<String>('text'),
-    muted: json.read<String>('muted'),
-    accent: json.read<String>('accent'),
-    success: json.read<String>('success'),
-    warning: json.read<String>('warning'),
-    error: json.read<String>('error'),
-  );
-
-  JsonMap toJson() => {
-    'name': name,
-    'bg': bg,
-    'surface': surface,
-    'text': text,
-    'muted': muted,
-    'accent': accent,
-    'success': success,
-    'warning': warning,
-    'error': error,
-  };
-}
-
 final class PairingPayload {
-  PairingPayload._(this.key, List<String> hosts)
+  PairingPayload._(this.key, List<String> hosts, this.hostId, this.name)
     : hosts = List.unmodifiable(hosts);
   final String key;
   final int port = 47821;
   final List<String> hosts;
+  final String? hostId;
+  final String? name;
+
+  static final _hostIdPattern = RegExp(
+    r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
+  );
+  static final _namePattern = RegExp(r'^[a-zA-Z0-9_.-]{1,64}$');
 
   factory PairingPayload.fromJson(JsonMap json) {
     if (json.read<int>('v') != 1 || json.read<int>('p') != 47821) {
@@ -310,10 +270,25 @@ final class PairingPayload {
     if (decodeBase64(key).length != 32) {
       throw const FormatException('Invalid pairing key');
     }
-    return PairingPayload._(key, json.readList('h', jsonString));
+    final hostId = json.readOptional<String>('id');
+    final name = json.readOptional<String>('name');
+    if (hostId != null && !_hostIdPattern.hasMatch(hostId)) {
+      throw const FormatException('Invalid pairing host ID');
+    }
+    if (name != null && !_namePattern.hasMatch(name)) {
+      throw const FormatException('Invalid pairing host name');
+    }
+    return PairingPayload._(key, json.readList('h', jsonString), hostId, name);
   }
 
-  JsonMap toJson() => {'v': 1, 'k': key, 'p': port, 'h': hosts};
+  JsonMap toJson() => {
+    'v': 1,
+    'k': key,
+    'p': port,
+    'h': hosts,
+    if (hostId != null) 'id': hostId,
+    if (name != null) 'name': name,
+  };
 }
 
 final class AnswerSelection {

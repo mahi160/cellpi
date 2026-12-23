@@ -11,8 +11,14 @@ const answerValue = v.union([
 ]);
 
 const appMessage = v.variant("t", [
-  v.object({ t: v.literal("hello"), c: v.string(), client: v.pipe(v.string(), v.maxLength(64)) }),
-  v.object({ t: v.literal("open"), sessionId: id }),
+  v.object({
+    t: v.literal("hello"),
+    c: v.string(),
+    client: v.pipe(v.string(), v.maxLength(64)),
+    visibleChat: v.optional(v.literal(true)),
+  }),
+  v.object({ t: v.literal("open"), sessionId: id, requestId: v.optional(id) }),
+  v.object({ t: v.literal("close") }),
   v.object({
     t: v.literal("prompt"),
     sessionId: id,
@@ -23,11 +29,16 @@ const appMessage = v.variant("t", [
   v.object({ t: v.literal("answer"), sessionId: id, questionId: id, value: answerValue }),
 ]);
 
+export const pairingHostIdPattern =
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
+
 const pairingPayload = v.object({
   v: v.literal(1),
   k: v.pipe(v.string(), v.regex(/^[A-Za-z0-9+/]{43}=$/)),
   p: v.literal(47821),
   h: v.array(v.string()),
+  id: v.optional(v.pipe(v.string(), v.regex(pairingHostIdPattern))),
+  name: v.optional(v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_.-]{1,64}$/))),
 });
 
 export function parseAppMessage(input: unknown): AppToBroker | null {

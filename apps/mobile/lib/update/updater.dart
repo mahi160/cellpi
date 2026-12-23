@@ -6,36 +6,35 @@ import 'package:flutter/services.dart';
 import '../protocol/json.dart';
 
 const _latestRelease =
-    'https://api.github.com/repos/mahi160/fluorine/releases/latest';
-const _channel = MethodChannel('dev.fluorine/update');
+    'https://api.github.com/repos/mahi160/cellpi/releases/latest';
+const _channel = MethodChannel('dev.cellpi/update');
 
 typedef Release = ({String version, Uri apk});
 
-List<int>? _parseVersion(String value) {
-  final match = RegExp(r'^(\d+)\.(\d+)\.(\d+)$').firstMatch(value);
-  return match == null
-      ? null
-      : [for (var i = 1; i <= 3; i++) int.parse(match[i]!)];
+final _canonicalVersion = RegExp(
+  r'^(0|[1-9][0-9]{0,5})\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$',
+);
+
+int? _versionCode(String value) {
+  final match = _canonicalVersion.firstMatch(value);
+  if (match == null || match.end != value.length) return null;
+  final code = int.parse(match[1]!) * 10000 +
+      int.parse(match[2]!) * 100 + int.parse(match[3]!);
+  return code >= 1 && code <= 2100000000 ? code : null;
 }
 
-/// Returns the release when it is newer than [installed] and has `fluorine.apk`.
+/// Returns the release when it is newer than [installed] and has `cellpi.apk`.
 Release? newerRelease(JsonMap json, String installed) {
   final tag = json['tag_name'];
   final assets = json['assets'];
   if (tag is! String || !tag.startsWith('v') || assets is! List) return null;
   final version = tag.substring(1);
-  final next = _parseVersion(version);
-  final current = _parseVersion(installed);
-  if (next == null || current == null) return null;
-  final newer = next[0] != current[0]
-      ? next[0] > current[0]
-      : next[1] != current[1]
-      ? next[1] > current[1]
-      : next[2] > current[2];
-  if (!newer) return null;
+  final next = _versionCode(version);
+  final current = _versionCode(installed);
+  if (next == null || current == null || next <= current) return null;
   for (final asset in assets) {
     if (asset case {
-      'name': 'fluorine.apk',
+      'name': 'cellpi.apk',
       'browser_download_url': final String url,
     }) {
       return (version: version, apk: Uri.parse(url));
@@ -66,27 +65,41 @@ Future<Release?> checkForUpdate() async {
   }
 }
 
-/// Downloads the APK and opens the installer. Returns false when Android
-/// first needs the user to allow installs from Fluorine.
+Future<bool>? _installing;
+
+/// Downloads the APK and opens the installer. Returns false, without
+/// downloading, when Android first needs the user to allow installs from CellPi.
 Future<bool> installUpdate(
   Release release,
+  void Function(double? progress) onProgress, {
+  Duration patience = const Duration(seconds: 30),
+}) => _installing ??= _install(release, onProgress, patience).whenComplete(() {
+  _installing = null;
+});
+
+Future<bool> _install(
+  Release release,
   void Function(double? progress) onProgress,
+  Duration patience,
 ) async {
+  if (await _channel.invokeMethod<bool>('canInstall') != true) return false;
   final cache = await _channel.invokeMethod<String>('cacheDir');
   if (cache == null) throw StateError('No cache directory');
-  final file = File('$cache/updates/fluorine.apk');
+  final file = File('$cache/updates/cellpi.apk');
+  final partial = File('${file.path}.part');
   await file.parent.create(recursive: true);
-  final client = HttpClient();
+  final client = HttpClient()..connectionTimeout = patience;
   try {
-    final response = await (await client.getUrl(release.apk)).close();
+    final request = await client.getUrl(release.apk).timeout(patience);
+    final response = await request.close().timeout(patience);
     if (response.statusCode != HttpStatus.ok) {
       throw HttpException('Download failed: ${response.statusCode}');
     }
     final total = response.contentLength;
     var received = 0;
-    final sink = file.openWrite();
+    final sink = partial.openWrite();
     try {
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(patience)) {
         sink.add(chunk);
         received += chunk.length;
         onProgress(total > 0 ? received / total : null);
@@ -94,8 +107,14 @@ Future<bool> installUpdate(
     } finally {
       await sink.close();
     }
+    if (total >= 0 && received != total) {
+      throw const HttpException('Download ended early');
+    }
+    await partial.rename(file.path);
   } finally {
-    client.close();
+    client.close(force: true);
+    if (await partial.exists()) await partial.delete();
   }
-  return await _channel.invokeMethod<bool>('install') ?? false;
+  await _channel.invokeMethod<void>('install');
+  return true;
 }

@@ -1,6 +1,6 @@
 # 35 — Use current pairing state for notification navigation
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Do not use the completed bootstrap result as permanent authorization. Leave the 
 
 ## Done when
 
-- [ ] Cold start waits for initialization. Successful pairing allows navigation and clearing pairing prevents stale notification navigation. Temporary disconnection is not unpairing.
-- [ ] Widget test: start unpaired, pair, tap an alert, reset pairing and tap again. Assert route changes, not just entrypoint type.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Cold start waits for initialization. Successful pairing allows navigation and clearing pairing prevents stale notification navigation. Temporary disconnection is not unpairing.
+- [x] Widget test: start unpaired, pair, tap an alert, reset pairing and tap again. Assert route changes, not just entrypoint type.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

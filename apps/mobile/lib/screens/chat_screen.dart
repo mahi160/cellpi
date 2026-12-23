@@ -1,13 +1,10 @@
-import 'dart:async';
-import 'dart:collection';
-
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../connection/connector.dart';
 import '../notifications/alerts.dart';
 import '../protocol/models.dart';
 import '../state/store.dart';
-import '../ui/theme.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/question_dock.dart';
@@ -16,10 +13,20 @@ import '../widgets/session_card.dart';
 import '../widgets/tool_chip.dart';
 
 class ChatScreen extends StatefulWidget {
-  const ChatScreen({super.key, required this.sessionId, required this.store});
+  const ChatScreen({
+    super.key,
+    required this.sessionId,
+    required this.store,
+    this.questionId,
+    this.alerts,
+  });
   static const route = '/chat';
   final String sessionId;
-  final FluorineStore store;
+  /// The question a notification named, selected once it is known.
+  final String? questionId;
+  /// Notification taps that reuse an open chat.
+  final ValueListenable<AlertTarget?>? alerts;
+  final CellPiStore store;
 
   @override
   State<ChatScreen> createState() => _ChatScreenState();
@@ -27,182 +34,453 @@ class ChatScreen extends StatefulWidget {
 
 class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
-  int? _openedEpoch;
-  bool _writing = false;
+  List<ChatItem> _items = const [];
+  bool _following = true;
+  bool _unseen = false;
+  bool _followScheduled = false;
+  bool _jumping = false;
+  final _draft = TextEditingController();
+  String? _deferredQuestionId;
+  String? _selectedQuestionId;
+  int _questionIndex = 0;
+  late String? _targetQuestionId = widget.questionId;
+  bool _targetClosed = false;
+  late VoidCallback _stopChatUpdates;
+  late final AppLifecycleListener _lifecycle;
+  bool _top = false;
+  late bool _foreground;
+  bool _visibilityScheduled = false;
 
   @override
   void initState() {
     super.initState();
-    widget.store.addListener(_updated);
-    _openWhenConnected();
+    _foreground = _onScreen(WidgetsBinding.instance.lifecycleState);
+    _lifecycle = AppLifecycleListener(
+      onStateChange: (state) {
+        _foreground = _onScreen(state);
+        _updateVisibility();
+      },
+    );
+    widget.alerts?.addListener(_alerted);
+    _scroll.addListener(_trackScroll);
+    _watchChat();
     _scrollAfterLayout();
-    unawaited(cancelAlert(widget.sessionId));
   }
 
-  void _openWhenConnected() {
-    final epoch = widget.store.connectionEpoch;
-    if (widget.store.connection.state != BrokerState.connected ||
-        _openedEpoch == epoch) {
+  void _watchChat() {
+    final store = widget.store;
+    _items = store.itemsFor(widget.sessionId);
+    _stopChatUpdates = store.listenToChat(widget.sessionId, _updated);
+    store.connectionChanges.addListener(_updated);
+    store.hostChanges.addListener(_updated);
+    _syncQuestions();
+  }
+
+  void _unwatchChat(CellPiStore store) {
+    store.hideChat(this);
+    _stopChatUpdates();
+    store.connectionChanges.removeListener(_updated);
+    store.hostChanges.removeListener(_updated);
+  }
+
+  bool _onScreen(AppLifecycleState? state) => switch (state) {
+    null || AppLifecycleState.inactive || AppLifecycleState.resumed => true,
+    _ => false,
+  };
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _top = ModalRoute.isCurrentOf(context) ?? true;
+    _updateVisibility();
+  }
+
+  void _updateVisibility() {
+    if (!_top || !_foreground) {
+      widget.store.hideChat(this);
       return;
     }
-    _openedEpoch = epoch;
-    widget.store.open(widget.sessionId);
+    if (_visibilityScheduled || widget.store.isVisibleChat(this)) return;
+    _visibilityScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _visibilityScheduled = false;
+      if (mounted && _top && _foreground) {
+        widget.store.showChat(this, widget.sessionId);
+      }
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  @override
+  void didUpdateWidget(ChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.alerts != widget.alerts) {
+      oldWidget.alerts?.removeListener(_alerted);
+      widget.alerts?.addListener(_alerted);
+    }
+    final changedSession = oldWidget.sessionId != widget.sessionId;
+    if (!changedSession && oldWidget.store == widget.store) return;
+    _unwatchChat(oldWidget.store);
+    if (changedSession) {
+      _draft.clear();
+      _deferredQuestionId = null;
+      _selectedQuestionId = null;
+      _questionIndex = 0;
+      _targetQuestionId = widget.questionId;
+      _targetClosed = false;
+    }
+    _following = true;
+    _unseen = false;
+    _watchChat();
+    _updateVisibility();
+    _scrollAfterLayout();
+  }
+
+  void _alerted() {
+    final target = widget.alerts?.value;
+    // A buried chat for the same session must not take the tap.
+    if (target?.sessionId != widget.sessionId ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    if (target?.questionId case final questionId?) {
+      _targetQuestionId = questionId;
+      _targetClosed = false;
+      _deferredQuestionId = null;
+      _updated();
+    }
   }
 
   void _updated() {
-    _openWhenConnected();
-    final atBottom = !_scroll.hasClients || _scroll.position.extentAfter <= 32;
-    setState(() {});
-    if (atBottom) _scrollAfterLayout();
+    _syncQuestions();
+    final items = widget.store.itemsFor(widget.sessionId);
+    final changed = _items.length != items.length ||
+        Iterable<int>.generate(items.length).any(
+          (index) => _visibleItem(_items[index]) != _visibleItem(items[index]),
+        );
+    setState(() {
+      _items = items;
+      if (changed && !_following) _unseen = true;
+    });
+    if (_following) _scrollAfterLayout();
+  }
+
+  void _syncQuestions() {
+    final questions = widget.store.questionsFor(widget.sessionId);
+    if (_targetQuestionId case final target?) {
+      if (questions.any((q) => q.id == target)) {
+        _selectedQuestionId = target;
+        _targetQuestionId = null;
+      } else if (widget.store.isVisibleChat(this) &&
+          widget.store.historyState(widget.sessionId) ==
+              ChatHistoryState.loaded) {
+        _targetClosed = true;
+        _targetQuestionId = null;
+      }
+    }
+    final index = questions.indexWhere((q) => q.id == _selectedQuestionId);
+    _questionIndex = questions.isEmpty
+        ? 0
+        : index >= 0
+        ? index
+        : _questionIndex.clamp(0, questions.length - 1);
+    _selectedQuestionId = questions.isEmpty
+        ? null
+        : questions[_questionIndex].id;
+    if (_selectedQuestionId != _deferredQuestionId) _deferredQuestionId = null;
+  }
+
+  void _selectQuestion(List<Question> questions, int index) {
+    setState(() {
+      _questionIndex = index;
+      _selectedQuestionId = questions[index].id;
+      _deferredQuestionId = null;
+    });
+  }
+
+  Object _visibleItem(ChatItem item) =>
+      (item.id, item.role, item.text, item.tool?.name, item.tool?.status);
+
+  void _trackScroll() {
+    if (_jumping || !_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
+    final atBottom = _scroll.position.extentAfter <= 32;
+    if (_following == atBottom && (!atBottom || !_unseen)) return;
+    setState(() {
+      _following = atBottom;
+      if (atBottom) _unseen = false;
+    });
+  }
+
+  void _jumpToLatest() {
+    setState(() {
+      _following = true;
+      _unseen = false;
+    });
+    _scrollAfterLayout();
   }
 
   void _scrollAfterLayout() {
+    if (_followScheduled) return;
+    _followScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && _scroll.hasClients) {
-        _scroll.jumpTo(_scroll.position.maxScrollExtent);
+      _followScheduled = false;
+      if (!mounted || !_scroll.hasClients) return;
+      final position = _scroll.position;
+      if (!position.hasContentDimensions) return;
+      if (!_following) {
+        _trackScroll();
+      } else if (position.extentAfter > 0) {
+        _jumping = true;
+        try {
+          position.jumpTo(position.maxScrollExtent);
+        } finally {
+          _jumping = false;
+        }
       }
     });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
     final id = widget.sessionId;
-    final session = store.sessions
-        .where((session) => session.id == id)
-        .firstOrNull;
-    final items = store.itemsBySession[id] ?? const <ChatItem>[];
-    final questions = store.questionsBySession[id] ?? const <Question>[];
-    final connected = store.connection.state == BrokerState.connected;
-    final palette = store.theme ?? fallbackTheme;
-    final question = questions.firstOrNull;
-    final asking = question != null && !_writing;
+    final session = store.sessionFor(id);
+    final questions = store.questionsFor(id);
+    final connected = store.connectionFor(widget.sessionId).state == BrokerState.connected;
+    final history = store.historyState(id);
+    final historyNotice = switch (history) {
+      ChatHistoryState.reconnecting => 'Reconnect to load this conversation.',
+      ChatHistoryState.waiting => 'Waiting for the session list…',
+      ChatHistoryState.loading => 'Loading conversation…',
+      ChatHistoryState.failed => 'Could not load this conversation.',
+      ChatHistoryState.ended => 'This session has ended.',
+      ChatHistoryState.loaded when _items.isEmpty && questions.isEmpty =>
+        'Send a message to pi to start.',
+      ChatHistoryState.loaded => null,
+    };
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final host = store.hostNameFor(id);
+    final question = questions.isEmpty || _targetQuestionId != null
+        ? null
+        : questions[_questionIndex];
+    final asking = question != null && question.id != _deferredQuestionId;
+    final closedNotice = Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+      child: Semantics(
+        liveRegion: true,
+        child: const Text(
+          'The question from that notification has closed.',
+          textAlign: TextAlign.center,
+        ),
+      ),
+    );
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 76,
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              session?.project ?? 'Session',
-              style: Theme.of(context).textTheme.titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w800),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+        toolbarHeight: 64,
+        scrolledUnderElevation: 0,
+        title: Text(session?.project ?? 'Session', maxLines: 1, overflow: TextOverflow.ellipsis),
+        bottom: host == null && session == null ? null : PreferredSize(
+          preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(18) + 16),
+          child: Padding(
+            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    host ?? session?.tmux?.label ?? 'No tmux',
+                    style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (session != null) ...[
+                  const SizedBox(width: 8),
+                  if (connected) SessionStatusChip(status: session.status)
+                  else Text('Offline', style: theme.textTheme.labelMedium),
+                ],
+              ],
             ),
-            if (session != null)
-              Text(
-                session.tmux?.label ?? 'No tmux',
-                style: Theme.of(context).textTheme.bodySmall,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ),
+      body: LayoutBuilder(
+        builder: (context, constraints) => Column(
+          children: [
+            Expanded(
+              child: AnswerSheetArea(
+                content: historyNotice != null
+                    ? Center(
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  historyNotice,
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              if (history == ChatHistoryState.failed)
+                                TextButton(
+                                  onPressed: () => store.open(id, retry: true),
+                                  child: const Text('Retry'),
+                                ),
+                            ],
+                          ),
+                        ),
+                      )
+                    : _historyList(),
+                sheet: asking
+                    ? AnswerSheet(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          if (_targetClosed) closedNotice,
+                          if (questions.length > 1)
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                IconButton.filledTonal(
+                                  tooltip: 'Previous question',
+                                  onPressed: () => _selectQuestion(
+                                    questions,
+                                    (_questionIndex - 1 + questions.length) %
+                                        questions.length,
+                                  ),
+                                  icon: const Icon(Icons.chevron_left),
+                                ),
+                                IconButton.filledTonal(
+                                  tooltip: 'Next question',
+                                  onPressed: () => _selectQuestion(
+                                    questions,
+                                    (_questionIndex + 1) % questions.length,
+                                  ),
+                                  icon: const Icon(Icons.chevron_right),
+                                ),
+                              ],
+                            ),
+                          QuestionPanel(
+                            key: ValueKey((id, question.id)),
+                            question: question,
+                            enabled: connected,
+                            answer: (value) => store.answer(id, question.id, value),
+                            questionnaireDraft: (question) =>
+                                store.questionnaireDraftFor(id, question),
+                            source: Padding(
+                              padding: const EdgeInsets.only(bottom: 4),
+                              child: Text(
+                                questions.length == 1
+                                    ? 'pi is asking'
+                                    : 'pi is asking, ${_questionIndex + 1} of ${questions.length}',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onSurfaceVariant,
+                                    ),
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () =>
+                                setState(() => _deferredQuestionId = question.id),
+                            child: const Text('Write to pi instead'),
+                          ),
+                        ],
+                      ),
+                    )
+                    : null,
+              ),
+            ),
+            if (!asking)
+              ConstrainedBox(
+                constraints: BoxConstraints(maxHeight: constraints.maxHeight),
+                child: Composer(
+                  controller: _draft,
+                  connected: connected && session != null,
+                  working: session?.status == SessionStatus.working,
+                  waiting: session?.status == SessionStatus.waiting,
+                  commands: store.commandsFor(id),
+                  send: (text, mode) => store.prompt(id, text, deliverAs: mode),
+                  stop: () => store.abort(id),
+                  header: !_targetClosed && question == null
+                      ? null
+                      : Center(
+                          heightFactor: 1,
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (_targetClosed) closedNotice,
+                              if (question != null)
+                                TextButton(
+                                  onPressed: () => setState(() => _deferredQuestionId = null),
+                                  child: const Text('Back to the question'),
+                                ),
+                            ],
+                          ),
+                        ),
+                ),
               ),
           ],
         ),
-        actions: [
-          if (session != null)
-            Padding(
-              padding: const EdgeInsets.only(right: 12),
-              child: SessionStatusChip(
-                status: session.status,
-                palette: palette,
-              ),
-            ),
-        ],
-      ),
-      body: Column(
-        children: [
-          Expanded(
-            child: items.isEmpty && questions.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Text(
-                        !connected
-                            ? 'Reconnect to load this conversation.'
-                            : session == null
-                            ? 'Waiting for the session.'
-                            : 'Send a message to pi to start.',
-                        textAlign: TextAlign.center,
-                      ),
-                    ),
-                  )
-                : ListView.builder(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    itemCount: items.length,
-                    itemBuilder: (context, index) {
-                      final item = items[index];
-                      return Padding(
-                        key: ValueKey(item.id),
-                        padding: const EdgeInsets.only(bottom: 14),
-                        child: item.role == ChatRole.tool
-                            ? ToolChip(item: item)
-                            : MessageBubble(item: item),
-                      );
-                    },
-                  ),
-          ),
-          if (asking)
-            AnswerSheet(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  QuestionPanel(
-                    key: ValueKey(question.id),
-                    question: question,
-                    enabled: connected,
-                    highlight: themeColor(
-                      palette.warning,
-                      fallbackTheme.warning,
-                    ),
-                    answer: (value) => store.answer(id, question.id, value),
-                    source: Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Text(
-                        questions.length == 1
-                            ? 'pi is asking'
-                            : 'pi is asking, 1 of ${questions.length}',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
-                            ),
-                      ),
-                    ),
-                  ),
-                  TextButton(
-                    onPressed: () => setState(() => _writing = true),
-                    child: const Text('Write to pi instead'),
-                  ),
-                ],
-              ),
-            )
-          else ...[
-            if (question != null)
-              TextButton(
-                onPressed: () => setState(() => _writing = false),
-                child: const Text('Back to the question'),
-              ),
-            Composer(
-            connected: connected && session != null,
-            working: session?.status == SessionStatus.working,
-            waiting: session?.status == SessionStatus.waiting,
-            commands: store.commandsFor(id),
-            send: (text, mode) => store.prompt(id, text, deliverAs: mode),
-            stop: () => store.abort(id),
-          ),
-          ],
-        ],
       ),
     );
   }
 
+  Widget _historyList() => Stack(
+    fit: StackFit.expand,
+    children: [
+      NotificationListener<ScrollMetricsNotification>(
+        onNotification: (notification) {
+          if (notification.depth == 0) _scrollAfterLayout();
+          return false;
+        },
+        child: ListView.builder(
+          controller: _scroll,
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          itemCount: _items.length,
+          itemBuilder: (context, index) {
+            final item = _items[index];
+            return Padding(
+              key: ValueKey(item.id),
+              padding: const EdgeInsets.only(bottom: 14),
+              child: item.role == ChatRole.tool
+                  ? ToolChip(item: item)
+                  : MessageBubble(item: item),
+            );
+          },
+        ),
+      ),
+      if (!_following)
+        PositionedDirectional(
+          start: 16,
+          end: 16,
+          bottom: 8,
+          child: Align(
+            alignment: AlignmentDirectional.bottomEnd,
+            child: FilledButton.tonalIcon(
+              onPressed: _jumpToLatest,
+              icon: const Icon(Icons.arrow_downward),
+              label: Text(
+                _unseen ? 'New activity · Jump to latest' : 'Jump to latest',
+              ),
+            ),
+          ),
+        ),
+    ],
+  );
+
   @override
   void dispose() {
-    widget.store.removeListener(_updated);
+    _lifecycle.dispose();
+    _unwatchChat(widget.store);
+    widget.alerts?.removeListener(_alerted);
     _scroll.dispose();
+    _draft.dispose();
     super.dispose();
   }
 }

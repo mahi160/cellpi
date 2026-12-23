@@ -1,6 +1,6 @@
 # 48 — Reuse the ordered session journal
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** 47
@@ -20,6 +20,6 @@ Keep newest-first workspace placement and existing support for unsorted journal 
 
 ## Done when
 
-- [ ] Reuse the journal across theme, download, question-only and local UI updates. Refresh on directory change or reset. Keep expansion identity and dock order stable.
-- [ ] Test workspace membership changes, newest activity moving a group, ties and removal. Verify an unrelated rebuild does not recompute the journal.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Reuse the journal across theme, download, question-only and local UI updates. Refresh on directory change or reset. Keep expansion identity and dock order stable.
+- [x] Test workspace membership changes, newest activity moving a group, ties and removal. Verify an unrelated rebuild does not recompute the journal.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

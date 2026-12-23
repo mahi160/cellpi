@@ -18,7 +18,7 @@ Dart models for every broker↔app message, and seal/open helpers byte-compatibl
 ## Do
 
 1. Add `pinenacl` and `crypto` (exact versions) to `apps/mobile/pubspec.yaml`.
-2. `lib/protocol/models.dart`: immutable classes with `fromJson` / `toJson` for `SessionSummary`, `ChatItem`, `Question`, `QuestionnaireItem`, `Theme` (name it `FluorineTheme` to avoid Flutter's `Theme`), `PairingPayload`. Represent `AnswerValue` as a small sealed class (`AnswerText`, `AnswerBool`, `AnswerItems`, `AnswerCancel`) that serialises to the design's JSON.
+2. `lib/protocol/models.dart`: immutable classes with `fromJson` / `toJson` for `SessionSummary`, `ChatItem`, `Question`, `QuestionnaireItem`, `Theme` (name it `CellPiTheme` to avoid Flutter's `Theme`), `PairingPayload`. Represent `AnswerValue` as a small sealed class (`AnswerText`, `AnswerBool`, `AnswerItems`, `AnswerCancel`) that serialises to the design's JSON.
 3. `lib/protocol/messages.dart`: `sealed class BrokerMessage` with one subclass per broker→app `t`, `BrokerMessage.fromJson` (unknown `t` → `null`), and `sealed class AppMessage` (hello, open, prompt, abort, answer) with `toJson`.
 4. `lib/protocol/crypto.dart`: `String seal(Uint8List key, int seq, Map<String, dynamic> msg)` and `({int seq, Map<String, dynamic> msg})? open(Uint8List key, String frame)`. Same layout as TS: base64(nonce(24) ‖ box), random nonce from `pinenacl`'s RNG, `null` on any failure.
    Implement the HMAC-SHA256 hello-key and directional traffic-key derivation in the design.

@@ -1,8 +1,8 @@
-# fluorine v1 — overview
+# CellPi — ticket overview
 
 - **Status:** open
 
-Build v1 as described in [`../design.md`](../design.md).
+The first tickets track the single-host baseline. Tickets 66–73 track the CellPi multi-host release described in [`../design.md`](../design.md).
 
 ## Model guide
 
@@ -26,7 +26,8 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 | J | 23 (after 22) |
 | K | 24 (after 22), 25 (after 05, 13) |
 | Audit | 26–65 (individual blockers below; 63 also waits for 23) |
-| Release | 19 (after everything) |
+| Baseline release | 19 (after the original v1 work) |
+| CellPi | 66–73 (individual blockers below) |
 
 ## Tickets
 
@@ -39,7 +40,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [07 — broker: bundle and LaunchAgent install](07-broker-launchd.md) · S
 - [x] [08 — extension: register, status, chat items, history, prompt, abort](08-extension-core.md) · L
 - [x] [09 — extension: answer dialogs from the phone](09-extension-questions.md) · L
-- [x] [10 — extension: /fluorine pair](10-extension-pair.md) · S
+- [x] [10 — extension: /cellpi pair](10-extension-pair.md) · S
 - [x] [11 — pi-ask: event-bus bridge (setthemacup repo)](11-pi-ask-bridge.md) · M
 - [x] [12 — mobile: protocol models and crypto](12-mobile-protocol.md) · M
 - [x] [13 — mobile: connection service in a foreground task](13-mobile-connection.md) · L
@@ -57,62 +58,74 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 
 ### Correctness and data preservation
 
-- [ ] [26 — Preserve composer drafts](26-composer-drafts.md) · S
-- [ ] [27 — Scope writing mode to question identity](27-defer-question.md) · S
-- [ ] [28 — Stabilize dock question selection](28-stable-dock.md) · S
-- [ ] [29 — Navigate multiple questions in chat](29-chat-questions.md) · S · blocked by 28
-- [ ] [30 — Preserve questionnaire progress](30-question-drafts.md) · M · blocked by 28, 29
-- [ ] [31 — Revise previous questionnaire answers](31-questionnaire-back.md) · S · blocked by 30
-- [ ] [32 — Validate prompt and answer limits consistently](32-input-limits.md) · S
-- [ ] [33 — Make chat history loading and retry explicit](33-history-states.md) · M
+- [x] [26 — Preserve composer drafts](26-composer-drafts.md) · S
+- [x] [27 — Scope writing mode to question identity](27-defer-question.md) · S
+- [x] [28 — Stabilize dock question selection](28-stable-dock.md) · S
+- [x] [29 — Navigate multiple questions in chat](29-chat-questions.md) · S · blocked by 28
+- [x] [30 — Preserve questionnaire progress](30-question-drafts.md) · M · blocked by 28, 29
+- [x] [31 — Revise previous questionnaire answers](31-questionnaire-back.md) · S · blocked by 30
+- [x] [32 — Validate prompt and answer limits consistently](32-input-limits.md) · S
+- [x] [33 — Make chat history loading and retry explicit](33-history-states.md) · M
 - [ ] [34 — Report prompt delivery without losing text](34-prompt-delivery.md) · L · blocked by 26
 
 ### Notifications and connection reliability
 
-- [ ] [35 — Use current pairing state for notification navigation](35-live-pairing.md) · S
-- [ ] [36 — Open the question named by a notification](36-alert-question.md) · S · blocked by 29, 35
-- [ ] [37 — Avoid duplicate chat routes on notification taps](37-alert-routes.md) · S · blocked by 35
-- [ ] [38 — Reconcile stale question notifications](38-stale-alerts.md) · M
-- [ ] [39 — Make re-pairing recoverable](39-repair-recovery.md) · S · blocked by 35
+- [x] [35 — Use current pairing state for notification navigation](35-live-pairing.md) · S
+- [x] [36 — Open the question named by a notification](36-alert-question.md) · S · blocked by 29, 35
+- [x] [37 — Avoid duplicate chat routes on notification taps](37-alert-routes.md) · S · blocked by 35
+- [x] [38 — Reconcile stale question notifications](38-stale-alerts.md) · M
+- [x] [39 — Make re-pairing recoverable](39-repair-recovery.md) · S · blocked by 35
 - [ ] [40 — Recover from startup and camera failures](40-startup-retry.md) · S
-- [ ] [41 — Explain connection failures and recovery](41-connection-feedback.md) · M
-- [ ] [42 — Supervise Bonjour advertising](42-bonjour-supervision.md) · S
-- [ ] [43 — Route each session to one live runtime](43-session-ownership.md) · M
+- [x] [41 — Explain connection failures and recovery](41-connection-feedback.md) · M
+- [x] [42 — Supervise Bonjour advertising](42-bonjour-supervision.md) · S
+- [x] [43 — Route each session to one live runtime](43-session-ownership.md) · M
 
 ### Performance and architecture
 
-- [ ] [44 — Remove the unused broker chat cache](44-remove-item-cache.md) · S
-- [ ] [45 — Read one session without copying all histories](45-session-accessors.md) · S
-- [ ] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
-- [ ] [47 — Rebuild only affected conversations](47-scoped-updates.md) · M · blocked by 45
-- [ ] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
-- [ ] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M
-- [ ] [50 — Stream only the visible conversation](50-active-subscription.md) · L · blocked by 33, 47
-- [ ] [51 — Bound extension history transformation](51-bounded-history.md) · M · blocked by 44
-- [ ] [52 — Separate pairing presentation from session lifecycle](52-pairing-presentation.md) · S
+- [x] [44 — Remove the unused broker chat cache](44-remove-item-cache.md) · S
+- [x] [45 — Read one session without copying all histories](45-session-accessors.md) · S
+- [x] [46 — Bound live chat retention](46-chat-retention.md) · S · blocked by 45
+- [x] [47 — Rebuild only affected conversations](47-scoped-updates.md) · M · blocked by 45
+- [x] [48 — Reuse the ordered session journal](48-journal-cache.md) · S · blocked by 47
+- [x] [49 — Coalesce streaming session summaries](49-summary-batching.md) · M
+- [x] [50 — Stream only the visible conversation](50-active-subscription.md) · L · blocked by 33, 47
+- [x] [51 — Bound extension history transformation](51-bounded-history.md) · M · blocked by 44
+- [x] [52 — Separate pairing presentation from session lifecycle](52-pairing-presentation.md) · S
 
 ### Mobile UI and accessibility
 
-- [ ] [53 — Keep semantic text readable across Pi themes](53-theme-contrast.md) · S
-- [ ] [54 — Make session rows easier to scan](54-session-hierarchy.md) · S · blocked by 53
-- [ ] [55 — Refresh visible session ages](55-relative-time.md) · S
-- [ ] [56 — Fit answer sheets above the keyboard](56-responsive-sheets.md) · S
-- [ ] [57 — Fit the composer and command suggestions to available space](57-responsive-composer.md) · S
-- [ ] [58 — Show questionnaire context and option descriptions](58-questionnaire-details.md) · S · blocked by 31
-- [ ] [59 — Balance generic confirmation choices](59-confirm-actions.md) · S
-- [ ] [60 — Select and copy assistant responses](60-assistant-interaction.md) · S
-- [ ] [61 — Return to the latest chat activity](61-jump-latest.md) · S
-- [ ] [62 — Collapse and reopen the question dock](62-collapse-dock.md) · S · blocked by 28, 56
+- [x] [53 — Keep semantic text readable across Pi themes](53-theme-contrast.md) · S
+- [x] [54 — Make session rows easier to scan](54-session-hierarchy.md) · S · blocked by 53
+- [x] [55 — Refresh visible session ages](55-relative-time.md) · S
+- [x] [56 — Fit answer sheets above the keyboard](56-responsive-sheets.md) · S
+- [x] [57 — Fit the composer and command suggestions to available space](57-responsive-composer.md) · S
+- [x] [58 — Show questionnaire context and option descriptions](58-questionnaire-details.md) · S · blocked by 31
+- [x] [59 — Balance generic confirmation choices](59-confirm-actions.md) · S
+- [x] [60 — Select and copy assistant responses](60-assistant-interaction.md) · S
+- [x] [61 — Return to the latest chat activity](61-jump-latest.md) · S
+- [x] [62 — Collapse and reopen the question dock](62-collapse-dock.md) · S · blocked by 28, 56
 
 ### Updates and tooling
 
 - [ ] [63 — Recover interrupted installs without downloading twice](63-update-recovery.md) · S · blocked by 23
-- [ ] [64 — Reject invalid or colliding Android versions](64-release-versions.md) · S
-- [ ] [65 — Gate publication on JS and Flutter verification](65-release-gates.md) · S
+- [x] [64 — Reject invalid or colliding Android versions](64-release-versions.md) · S
+- [x] [65 — Gate publication on JS and Flutter verification](65-release-gates.md) · S
 
 ### Device acceptance
 
 - [ ] [19 — End-to-end check and release APK](19-e2e-release.md) · M · human runs it on the phone
+
+### CellPi: multi-host and Linux
+
+- [x] [66 — Run the broker on headless Linux](66-linux-broker.md) · M
+- [x] [67 — Add stable broker identity to pairing QR codes](67-pairing-host-identity.md) · M
+- [x] [68 — Store and manage saved hosts](68-saved-hosts.md) · M · blocked by 67
+- [x] [69 — Connect to all hosts and route by host](69-concurrent-host-routing.md) · L · blocked by 68, 50
+- [x] [70 — Replace Pi theme syncing with CellPi appearance](70-cellpi-appearance.md) · M
+- [x] [71 — Redesign the inbox, chat and host management](71-messenger-inbox.md) · L · blocked by 69, 70
+- [x] [72 — Rebrand the app and pairing command to CellPi](72-cellpi-brand.md) · M · blocked by 71
+- [ ] [73 — Verify CellPi with macOS and Linux over Tailscale](73-multi-host-acceptance.md) · M · blocked by 66, 72 · human runs it on real devices
+- [x] [74 — Remove the old name everywhere](74-rename-to-cellpi.md) · M
 
 ## Deferred audit proposals
 

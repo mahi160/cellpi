@@ -1,4 +1,4 @@
-import type { ExtToBroker } from "@fluorine/protocol";
+import type { ExtToBroker } from "@cellpi/protocol";
 import * as v from "valibot";
 
 const sessionInfo = v.object({

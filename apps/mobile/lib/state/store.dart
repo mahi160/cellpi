@@ -1,113 +1,532 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../connection/connector.dart';
+import '../connection/host_session.dart';
 import '../connection/task.dart';
 import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
+import 'questionnaire_draft.dart';
 
-class FluorineStore extends ChangeNotifier {
-  FluorineStore() {
+enum ChatHistoryState { reconnecting, waiting, loading, loaded, failed, ended }
+
+typedef HostConnection = ({String name, String revision, BrokerStatus status});
+
+class _Changes extends ChangeNotifier {
+  bool get watched => hasListeners;
+  void publish() => notifyListeners();
+}
+
+class CellPiStore {
+  static const _chatItemLimit = 50;
+  static const _searching = (state: BrokerState.connecting, host: null);
+
+  CellPiStore() {
     FlutterForegroundTask.addTaskDataCallback(_receive);
-    FlutterForegroundTask.sendDataToTask(requestSnapshot);
+    FlutterForegroundTask.sendDataToTask(attachUi);
   }
 
-  BrokerStatus _connection = (state: BrokerState.notPaired, host: null);
-  int _connectionEpoch = 0;
+  final _connection = ValueNotifier<BrokerStatus>(_searching);
+  final _directory = _Changes();
+  final _hostChanges = ValueNotifier<Map<String, HostConnection>>(const {});
+  final _hostSessions = <String, List<SessionSummary>>{};
+  final _authoritativeHosts = <String>{};
+  final _hostSupportsClose = <String, bool>{};
+  final _questionReplay = <String, Set<(String, String)>>{};
+  final _chatChanges = <String, _Changes>{};
+  bool _isPaired = false;
+  bool _hasDirectory = false;
+  bool _visibleChatSupported = false;
+  Object? _visibleChatOwner;
+  String? _visibleChat;
+  int _nextHistoryId = 0;
+  final _pendingHistory = <String, ({String id, Timer timer})>{};
+  final _historyResults = <String, ChatHistoryState>{};
   List<SessionSummary> _sessions = const [];
+  Map<String, SessionSummary> _sessionsById = const {};
   final _items = <String, Map<String, ChatItem>>{};
   final _questions = <String, Map<String, Question>>{};
   final _commands = <String, List<SlashCommand>>{};
-  final themeChanges = ValueNotifier<FluorineTheme?>(null);
+  final _questionnaireDrafts = <(String, String), QuestionnaireDraft>{};
 
-  BrokerStatus get connection => _connection;
-  int get connectionEpoch => _connectionEpoch;
+  BrokerStatus get connection => _connection.value;
+  ValueListenable<BrokerStatus> get connectionChanges => _connection;
+  Listenable get directoryChanges => _directory;
+  bool get isPaired => _isPaired;
+  Map<String, HostConnection> get hosts => _hostChanges.value;
+  ValueListenable<Map<String, HostConnection>> get hostChanges => _hostChanges;
+
+  String? hostNameFor(String sessionId) =>
+      hosts[splitSessionId(sessionId)?.hostId]?.name;
+
+  BrokerStatus connectionFor(String sessionId) {
+    final scope = splitSessionId(sessionId);
+    if (scope == null) return connection;
+    return hosts[scope.hostId]?.status ??
+        (state: BrokerState.disconnected, host: null);
+  }
+
+  VoidCallback listenToChat(String sessionId, VoidCallback listener) {
+    final changes = _chatChanges.putIfAbsent(sessionId, _Changes.new);
+    changes.addListener(listener);
+    return () {
+      changes.removeListener(listener);
+      _releaseChatChanges(sessionId, changes);
+    };
+  }
+
+  @visibleForTesting
+  int get watchedChatCount => _chatChanges.length;
+
+  void _notifyChat(String sessionId) {
+    final changes = _chatChanges[sessionId];
+    if (changes == null) return;
+    changes.publish();
+    _releaseChatChanges(sessionId, changes);
+  }
+
+  void _releaseChatChanges(String sessionId, _Changes changes) {
+    if (changes.watched || _chatChanges[sessionId] != changes) return;
+    _chatChanges.remove(sessionId);
+    changes.dispose();
+  }
+
+  ChatHistoryState historyState(String sessionId) {
+    final scope = splitSessionId(sessionId);
+    if (scope != null && !hosts.containsKey(scope.hostId)) {
+      return ChatHistoryState.ended;
+    }
+    if (connectionFor(sessionId).state != BrokerState.connected) {
+      return ChatHistoryState.reconnecting;
+    }
+    if (scope == null
+        ? !_hasDirectory
+        : !_authoritativeHosts.contains(scope.hostId)) {
+      return ChatHistoryState.waiting;
+    }
+    if (!_sessionsById.containsKey(sessionId)) return ChatHistoryState.ended;
+    return _historyResults[sessionId] ?? ChatHistoryState.loading;
+  }
+
   List<SessionSummary> get sessions => _sessions;
-  FluorineTheme? get theme => themeChanges.value;
+  SessionSummary? sessionFor(String sessionId) => _sessionsById[sessionId];
 
-  Map<String, List<ChatItem>> get itemsBySession => Map.unmodifiable({
-    for (final entry in _items.entries)
-      entry.key: List<ChatItem>.unmodifiable(entry.value.values),
-  });
+  List<ChatItem> itemsFor(String sessionId) {
+    final items = _items[sessionId];
+    return items == null ? const [] : List.unmodifiable(items.values);
+  }
 
-  Map<String, List<Question>> get questionsBySession => Map.unmodifiable({
-    for (final entry in _questions.entries)
-      entry.key: List<Question>.unmodifiable(entry.value.values),
-  });
+  List<Question> questionsFor(String sessionId) {
+    final questions = _questions[sessionId];
+    return questions == null ? const [] : List.unmodifiable(questions.values);
+  }
 
   List<SlashCommand> commandsFor(String sessionId) =>
       _commands[sessionId] ?? const [];
+
+  QuestionnaireDraft questionnaireDraftFor(String sessionId, Question question) {
+    final key = (sessionId, question.id);
+    final items = question.items ?? const <QuestionnaireItem>[];
+    final draft = _questionnaireDrafts[key];
+    if (draft != null && draft.matches(items)) return draft;
+    draft?.dispose();
+    return _questionnaireDrafts[key] = QuestionnaireDraft(items);
+  }
+
+  void _discardDraftsWhere(
+    bool Function((String, String), QuestionnaireDraft) test,
+  ) {
+    _questionnaireDrafts.removeWhere((key, draft) {
+      if (!test(key, draft)) return false;
+      draft.dispose();
+      return true;
+    });
+  }
+
+  void _reconcileDrafts(String sessionId, {String? questionId}) {
+    _discardDraftsWhere((key, draft) {
+      if (key.$1 != sessionId ||
+          (questionId != null && key.$2 != questionId)) {
+        return false;
+      }
+      final question = _questions[sessionId]?[key.$2];
+      return question == null ||
+          question.kind != QuestionKind.questionnaire ||
+          !draft.matches(question.items ?? const []);
+    });
+  }
 
   void _receive(Object data) {
     if (data is! JsonMap) return;
     try {
       switch (data['type']) {
+        case 'host':
+          _applyHost(data);
+        case 'hostRemoved':
+          _removeHost(
+            data.read<String>('hostId'),
+            data.read<String>('revision'),
+          );
         case 'connection':
           final status = (
             state: data.readEnum('state', BrokerState.values),
             host: data.read<String?>('host'),
           );
-          if (status == _connection) return;
-          _connection = status;
+          if (status == connection) return;
+          if (hosts.isNotEmpty) {
+            _connection.value = status;
+            return;
+          }
+          _clearHistoryRequests();
           if (status.state == BrokerState.connected) {
-            _connectionEpoch++;
             // The broker replays every pending question after connecting.
             _questions.clear();
           }
-          notifyListeners();
+          _connection.value = status;
         case 'broker':
-          final message = BrokerMessage.fromJson(data.read<JsonMap>('message'));
-          if (message != null) apply(message);
+          final raw = data.read<JsonMap>('message');
+          final hostId = data.readOptional<String>('hostId');
+          if (hostId != null && hosts[hostId]?.revision != data['revision']) {
+            return;
+          }
+          final message = BrokerMessage.fromJson(
+            hostId == null ? raw : _scopeMessage(hostId, raw),
+          );
+          if (message == null) return;
+          if (hostId != null && _applyHostMessage(hostId, message)) return;
+          switch (message) {
+            case HistoryMessage(:final sessionId, :final requestId):
+              if (!_takeHistoryRequest(sessionId, requestId)) return;
+            case HistoryErrorMessage(:final sessionId, :final requestId):
+              if (!_takeHistoryRequest(sessionId, requestId)) return;
+            case ItemMessage(:final sessionId):
+              if (sessionId != _visibleChat ||
+                  historyState(sessionId) != ChatHistoryState.loaded) {
+                return;
+              }
+            default:
+              break;
+          }
+          apply(message);
       }
     } on FormatException {
       return;
     }
   }
 
+  void _applyHost(JsonMap data) {
+    final hostId = data.read<String>('hostId');
+    final revision = data.read<String>('revision');
+    final status = (
+      state: data.readEnum('state', BrokerState.values),
+      host: data.read<String?>('host'),
+    );
+    final next = (
+      name: data.read<String>('name'),
+      revision: revision,
+      status: status,
+    );
+    final previous = hosts[hostId];
+    if (previous == next) return;
+    if (previous != null && previous.revision != revision) {
+      _removeHost(hostId, previous.revision);
+    }
+    _hostChanges.value = Map.unmodifiable({...hosts, hostId: next});
+    if (previous?.status.state != status.state) {
+      _resetHostConnection(hostId);
+      if (status.state == BrokerState.connected) _questionReplay[hostId] = {};
+      _notifyHostChats(hostId);
+    }
+    _updateConnection();
+  }
+
+  void _removeHost(String hostId, String revision) {
+    if (hosts[hostId]?.revision != revision) return;
+    _hostChanges.value = Map.unmodifiable({...hosts}..remove(hostId));
+    _resetHostConnection(hostId);
+    _hostSessions.remove(hostId);
+    _applyMergedDirectory();
+    _notifyHostChats(hostId);
+    _updateConnection();
+  }
+
+  void _resetHostConnection(String hostId) {
+    _authoritativeHosts.remove(hostId);
+    _hostSupportsClose.remove(hostId);
+    _questionReplay.remove(hostId);
+    _pendingHistory.removeWhere((id, request) {
+      if (splitSessionId(id)?.hostId != hostId) return false;
+      request.timer.cancel();
+      return true;
+    });
+    _historyResults.removeWhere(
+      (id, _) => splitSessionId(id)?.hostId == hostId,
+    );
+  }
+
+  void _notifyHostChats(String hostId) {
+    for (final id in _chatChanges.keys.toList()) {
+      if (splitSessionId(id)?.hostId == hostId) _notifyChat(id);
+    }
+  }
+
+  void _updateConnection() {
+    final values = hosts.values.map((host) => host.status);
+    final next =
+        values.where((s) => s.state == BrokerState.connected).firstOrNull ??
+        values
+            .where((s) => s.state == BrokerState.retryingHandshake)
+            .firstOrNull ??
+        values.firstOrNull ??
+        (state: BrokerState.notPaired, host: null);
+    _connection.value = next;
+  }
+
+  JsonMap _scopeMessage(String hostId, JsonMap message) => {
+    ...message,
+    if (message['sessionId'] case final String id)
+      'sessionId': localSessionId(hostId, id),
+    if (message['sessions'] case final List<Object?> sessions)
+      'sessions': [
+        for (final session in sessions)
+          {
+            ...jsonObject(session),
+            'id': localSessionId(
+              hostId,
+              jsonObject(session).read<String>('id'),
+            ),
+          },
+      ],
+  };
+
+  bool _applyHostMessage(String hostId, BrokerMessage message) {
+    switch (message) {
+      case SessionsMessage(:final sessions, :final visibleChat):
+        final first = _authoritativeHosts.add(hostId);
+        _hostSupportsClose[hostId] = visibleChat;
+        _hostSessions[hostId] = sessions;
+        _applyMergedDirectory();
+        if (first) _notifyHostChats(hostId);
+        return true;
+      case QuestionMessage(:final sessionId, :final question):
+        _questionReplay[hostId]?.add((sessionId, question.id));
+      case QuestionClosedMessage(:final sessionId, :final questionId):
+        _questionReplay[hostId]?.remove((sessionId, questionId));
+      case SyncedMessage():
+        if (_questionReplay.remove(hostId) case final seen?) {
+          for (final id in _questions.keys.toList()) {
+            if (splitSessionId(id)?.hostId != hostId) continue;
+            for (final question in questionsFor(id)) {
+              if (!seen.contains((id, question.id))) {
+                apply(QuestionClosedMessage(id, question.id));
+              }
+            }
+          }
+        }
+      default:
+        break;
+    }
+    return false;
+  }
+
+  void _applyMergedDirectory() {
+    final ordered = _hostSessions.values
+        .expand((directory) => directory)
+        .indexed
+        .toList();
+    ordered.sort((a, b) {
+      final time = b.$2.updatedAt.compareTo(a.$2.updatedAt);
+      return time == 0 ? a.$1.compareTo(b.$1) : time;
+    });
+    _applyDirectory([for (final (_, session) in ordered) session]);
+  }
+
+  // Apply an authoritative event after any wire-level correlation checks.
   void apply(BrokerMessage message) {
     switch (message) {
-      case SessionsMessage(:final sessions):
-        _sessions = sessions;
-        final live = {for (final session in sessions) session.id};
-        _items.removeWhere((sessionId, _) => !live.contains(sessionId));
-        _questions.removeWhere((sessionId, _) => !live.contains(sessionId));
-        _commands.removeWhere((sessionId, _) => !live.contains(sessionId));
+      case SessionsMessage(:final sessions, :final visibleChat):
+        _visibleChatSupported = visibleChat;
+        _applyDirectory(sessions);
       case HistoryMessage(
         :final sessionId,
         :final items,
         :final questions,
         :final commands,
       ):
+        _pendingHistory.remove(sessionId)?.timer.cancel();
+        _historyResults[sessionId] = ChatHistoryState.loaded;
         _commands[sessionId] = commands;
-        _items[sessionId] = {for (final item in items) item.id: item};
+        final retained = <String, ChatItem>{};
+        for (final item in items) {
+          _retainItem(retained, item);
+        }
+        _items[sessionId] = retained;
+        final hadQuestions = _questions[sessionId]?.isNotEmpty ?? false;
         _questions[sessionId] = {
           for (final question in questions) question.id: question,
         };
+        _reconcileDrafts(sessionId);
+        _notifyChat(sessionId);
+        if (hadQuestions || questions.isNotEmpty) _directory.publish();
+      case HistoryErrorMessage(:final sessionId):
+        _historyResults[sessionId] = ChatHistoryState.failed;
+        _notifyChat(sessionId);
       case ItemMessage(:final sessionId, :final item):
-        (_items[sessionId] ??= {})[item.id] = item;
+        _retainItem(_items[sessionId] ??= {}, item);
+        _notifyChat(sessionId);
       case QuestionMessage(:final sessionId, :final question):
         (_questions[sessionId] ??= {})[question.id] = question;
+        _reconcileDrafts(sessionId, questionId: question.id);
+        _notifyChat(sessionId);
+        _directory.publish();
       case QuestionClosedMessage(:final sessionId, :final questionId):
-        _questions[sessionId]?.remove(questionId);
-      case ThemeMessage(:final theme):
-        themeChanges.value = theme;
-      case ChallengeMessage() || ErrorMessage() || NotifyMessage():
+        final closed = _questions[sessionId]?.remove(questionId);
+        _discardDraftsWhere((key, _) => key == (sessionId, questionId));
+        _notifyChat(sessionId);
+        if (closed != null) _directory.publish();
+      case ChallengeMessage() ||
+          ErrorMessage() ||
+          NotifyMessage() ||
+          SyncedMessage():
         return;
     }
-    notifyListeners();
   }
 
+  void _applyDirectory(List<SessionSummary> sessions) {
+    final previous = _sessionsById;
+    final first = !_hasDirectory;
+    _sessions = sessions;
+    final live = _sessionsById = {
+      for (final session in sessions) session.id: session,
+    };
+    _hasDirectory = true;
+    _historyResults.removeWhere((id, _) => !live.containsKey(id));
+    _pendingHistory.removeWhere((id, request) {
+      if (live.containsKey(id)) return false;
+      request.timer.cancel();
+      return true;
+    });
+    _items.removeWhere((id, _) => !live.containsKey(id));
+    _questions.removeWhere((id, _) => !live.containsKey(id));
+    _commands.removeWhere((id, _) => !live.containsKey(id));
+    _discardDraftsWhere((key, _) => !live.containsKey(key.$1));
+    if (_visibleChat case final id?) open(id);
+    for (final id in _chatChanges.keys.toList()) {
+      if (first || _chatHeader(previous[id]) != _chatHeader(live[id])) {
+        _notifyChat(id);
+      }
+    }
+    _directory.publish();
+  }
+
+  (String, String?, SessionStatus)? _chatHeader(SessionSummary? session) =>
+      session == null
+      ? null
+      : (session.project, session.tmux?.label, session.status);
+
+  void _retainItem(Map<String, ChatItem> items, ChatItem item) {
+    items[item.id] = item;
+    if (items.length > _chatItemLimit) items.remove(items.keys.first);
+  }
+
+  void markPaired() => _isPaired = true;
+
   void resetPairing() {
-    _connection = (state: BrokerState.notPaired, host: null);
+    _isPaired = false;
     _sessions = const [];
+    _sessionsById = const {};
+    _clearHistoryRequests();
     _items.clear();
     _questions.clear();
     _commands.clear();
-    notifyListeners();
+    _discardDraftsWhere((_, _) => true);
+    if (connection == _searching) {
+      for (final id in _chatChanges.keys.toList()) {
+        _notifyChat(id);
+      }
+    } else {
+      _connection.value = _searching;
+    }
+    _directory.publish();
   }
 
-  void open(String sessionId) => _send(OpenMessage(sessionId));
+  bool isVisibleChat(Object owner) => identical(_visibleChatOwner, owner);
+
+  void showChat(Object owner, String sessionId) {
+    if (isVisibleChat(owner) && _visibleChat == sessionId) return;
+    if (_visibleChatOwner case final previous?) hideChat(previous);
+    _visibleChatOwner = owner;
+    _visibleChat = sessionId;
+    if (splitSessionId(sessionId) case final scope?) {
+      if (hosts[scope.hostId] case final host?) {
+        FlutterForegroundTask.sendDataToTask({
+          'type': 'markRead',
+          'hostId': scope.hostId,
+          'revision': host.revision,
+          'sessionId': scope.sessionId,
+        });
+      }
+    }
+    _historyResults.remove(sessionId);
+    open(sessionId);
+    _notifyChat(sessionId);
+  }
+
+  void hideChat(Object owner) {
+    if (!isVisibleChat(owner)) return;
+    final sessionId = _visibleChat;
+    _visibleChatOwner = null;
+    _visibleChat = null;
+    _pendingHistory.remove(sessionId)?.timer.cancel();
+    final host = sessionId == null ? null : splitSessionId(sessionId)?.hostId;
+    if (host == null
+        ? _visibleChatSupported
+        : _hostSupportsClose[host] == true) {
+      _send(const CloseMessage(), sessionId: sessionId);
+    }
+  }
+
+  void open(String sessionId, {bool retry = false}) {
+    if (_visibleChat != sessionId) return;
+    final state = historyState(sessionId);
+    final canOpen =
+        state == ChatHistoryState.loading ||
+        (retry && state == ChatHistoryState.failed);
+    if (!canOpen || _pendingHistory.containsKey(sessionId)) {
+      return;
+    }
+    final id = '${++_nextHistoryId}';
+    final timer = Timer(const Duration(seconds: 10), () {
+      if (_takeHistoryRequest(sessionId, id)) {
+        apply(HistoryErrorMessage(sessionId, id));
+      }
+    });
+    _historyResults.remove(sessionId);
+    _pendingHistory[sessionId] = (id: id, timer: timer);
+    _send(OpenMessage(sessionId, id));
+    if (retry) _notifyChat(sessionId);
+  }
+
+  bool _takeHistoryRequest(String sessionId, String? id) {
+    final request = _pendingHistory[sessionId];
+    if (request == null || request.id != id) return false;
+    _pendingHistory.remove(sessionId);
+    request.timer.cancel();
+    return true;
+  }
+
+  void _clearHistoryRequests() {
+    _hasDirectory = false;
+    _visibleChatSupported = false;
+    for (final request in _pendingHistory.values) {
+      request.timer.cancel();
+    }
+    _pendingHistory.clear();
+    _historyResults.clear();
+  }
 
   void prompt(String sessionId, String text, {DeliverAs? deliverAs}) =>
       _send(PromptMessage(sessionId, text, deliverAs: deliverAs));
@@ -117,13 +536,36 @@ class FluorineStore extends ChangeNotifier {
   void answer(String sessionId, String questionId, AnswerValue value) =>
       _send(AnswerMessage(sessionId, questionId, value));
 
-  void _send(AppMessage message) =>
-      FlutterForegroundTask.sendDataToTask(message.toJson());
+  void _send(AppMessage message, {String? sessionId}) {
+    final data = message.toJson();
+    final localId = sessionId ?? data['sessionId'];
+    final scope = localId is String ? splitSessionId(localId) : null;
+    if (scope == null) {
+      FlutterForegroundTask.sendDataToTask(data);
+      return;
+    }
+    final host = hosts[scope.hostId];
+    if (host == null || host.status.state != BrokerState.connected) return;
+    FlutterForegroundTask.sendDataToTask({
+      'hostId': scope.hostId,
+      'revision': host.revision,
+      'message': {
+        ...data,
+        if (data.containsKey('sessionId')) 'sessionId': scope.sessionId,
+      },
+    });
+  }
 
-  @override
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_receive);
-    themeChanges.dispose();
-    super.dispose();
+    _clearHistoryRequests();
+    _connection.dispose();
+    _hostChanges.dispose();
+    _directory.dispose();
+    for (final changes in _chatChanges.values) {
+      changes.dispose();
+    }
+    _chatChanges.clear();
+    _discardDraftsWhere((_, _) => true);
   }
 }

@@ -1,4 +1,4 @@
-package dev.fluorine.fluorine
+package dev.cellpi.app
 
 import android.content.Intent
 import android.net.Uri
@@ -12,30 +12,32 @@ import java.io.File
 class MainActivity : FlutterActivity() {
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.fluorine/update")
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.cellpi/update")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "version" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                     "cacheDir" -> result.success(cacheDir.path)
-                    "install" -> {
-                        if (!packageManager.canRequestPackageInstalls()) {
+                    "canInstall" -> {
+                        val allowed = packageManager.canRequestPackageInstalls()
+                        if (!allowed) {
                             startActivity(
                                 Intent(
                                     Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:$packageName"),
                                 ),
                             )
-                            result.success(false)
-                        } else {
-                            val apk = File(cacheDir, "updates/fluorine.apk")
-                            val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
-                            startActivity(
-                                Intent(Intent.ACTION_VIEW)
-                                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
-                            )
-                            result.success(true)
                         }
+                        result.success(allowed)
+                    }
+                    "install" -> {
+                        val apk = File(cacheDir, "updates/cellpi.apk")
+                        val uri = FileProvider.getUriForFile(this, "$packageName.updates", apk)
+                        startActivity(
+                            Intent(Intent.ACTION_VIEW)
+                                .setDataAndType(uri, "application/vnd.android.package-archive")
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+                        )
+                        result.success(null)
                     }
                     else -> result.notImplemented()
                 }

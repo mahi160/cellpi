@@ -1,6 +1,6 @@
 # 28 — Stabilize dock question selection
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Track session and question together. Do not freeze the session list or change it
 
 ## Done when
 
-- [ ] Start at the first pending question. Preserve selection across insertion and reordering. When it disappears select the next surviving position, clamped to the last, or hide the empty dock.
-- [ ] Widget test: select B, reorder and insert ahead of B, answer and assert both outgoing IDs. Cover removal, wraparound and identical question IDs in different sessions.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Start at the first pending question. Preserve selection across insertion and reordering. When it disappears select the next surviving position, clamped to the last, or hide the empty dock.
+- [x] Widget test: select B, reorder and insert ahead of B, answer and assert both outgoing IDs. Cover removal, wraparound and identical question IDs in different sessions.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

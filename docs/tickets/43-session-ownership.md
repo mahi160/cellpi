@@ -1,6 +1,6 @@
 # 43 — Route each session to one live runtime
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** M
 - **Minimum model:** Terra / Sonnet
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Specify one owner per ID and replacement rules first. Preserve same-socket model
 
 ## Done when
 
-- [ ] A newer registration owns routing. Retire old pending requests and questions. Late messages or disconnects from the displaced socket cannot remove or mutate its replacement.
-- [ ] Integration test two sockets sharing an ID. Verify one row, prompt, abort, answer and history routing, old-socket disconnect and unchanged same-owner refresh.
-- [ ] Pass `vp check` and `vp test` at the repository root.
+- [x] A newer registration owns routing. Retire old pending requests and questions. Late messages or disconnects from the displaced socket cannot remove or mutate its replacement.
+- [x] Integration test two sockets sharing an ID. Verify one row, prompt, abort, answer and history routing, old-socket disconnect and unchanged same-owner refresh.
+- [x] Pass `vp check` and `vp test` at the repository root.

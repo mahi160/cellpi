@@ -13,7 +13,7 @@ import {
   open,
   parsePairingPayload,
   seal,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 import { expect, test, vi } from "vite-plus/test";
 import WebSocket from "ws";
 import { startAppServer } from "./app-server.ts";
@@ -21,7 +21,6 @@ import { startExtServer } from "./ext-server.ts";
 import { createPairing } from "./pairing.ts";
 import { resolvePaths } from "./paths.ts";
 import { Registry } from "./registry.ts";
-import { createThemeSource } from "./theme.ts";
 
 async function fixture(
   run: (args: {
@@ -30,21 +29,23 @@ async function fixture(
     url: string;
     key: Uint8Array;
     closeApps: () => void;
+    closeAppServer: () => Promise<void>;
     configDir: string;
   }) => Promise<void>,
 ) {
-  const home = mkdtempSync(join(tmpdir(), "fluorine-"));
+  const home = mkdtempSync(join(tmpdir(), "cellpi-"));
   const paths = resolvePaths(home);
   const registry = new Registry();
   try {
     const pairing = createPairing({
       paths,
+      platform: "darwin",
       run: async (command) => {
         if (command === "tailscale") throw Object.assign(new Error(), { code: "ENOENT" });
         if (command === "/Applications/Tailscale.app/Contents/MacOS/Tailscale") {
-          return JSON.stringify({ Self: { DNSName: "fluorine.tailnet.test." } });
+          return JSON.stringify({ Self: { DNSName: "cellpi.tailnet.test." } });
         }
-        return "fluorine\n";
+        return "cellpi\n";
       },
     });
     const key = pairing.rotateKey();
@@ -53,8 +54,9 @@ async function fixture(
       host: "127.0.0.1",
       port: 0,
       getKey: pairing.loadKey,
-      getTheme: createThemeSource(home).readTheme,
     });
+    let closing: Promise<void> | undefined;
+    const closeAppServer = () => (closing ??= app.close());
     try {
       const extensions = await startExtServer({
         paths,
@@ -68,41 +70,48 @@ async function fixture(
           url: `ws://127.0.0.1:${app.port}/`,
           key,
           closeApps: () => app.closeAll(4001),
+          closeAppServer,
           configDir: paths.configDir,
         });
       } finally {
         await extensions.close();
       }
     } finally {
-      await app.close();
+      await closeAppServer();
     }
   } finally {
     rmSync(home, { recursive: true, force: true });
   }
 }
 
-async function extension(path: string, registry: Registry, sessionId: string) {
+async function extension(
+  path: string,
+  registry: Registry,
+  sessionId: string,
+  model: string | null = null,
+) {
   const socket = connect(path);
   await once(socket, "connect");
   const lines = on(createInterface({ input: socket }), "line", { close: ["close"] });
   function send(...messages: ExtToBroker[]) {
     socket.write(messages.map((message) => JSON.stringify(message) + "\n").join(""));
   }
+  const session = {
+    id: sessionId,
+    pid: 123,
+    cwd: "/example",
+    project: "example",
+    tmux: null,
+    model,
+  };
   const registered = once(registry, "sessions");
-  send({
-    t: "register",
-    session: {
-      id: sessionId,
-      pid: 123,
-      cwd: "/example",
-      project: "example",
-      tmux: null,
-      model: null,
-    },
-  });
+  send({ t: "register", session });
   await registered;
   return {
+    session,
     send,
+    close: () => socket.end(),
+    closed: () => once(socket, "close"),
     async receive(): Promise<unknown> {
       const next = await lines.next();
       const line: unknown = next.value?.[0];
@@ -138,9 +147,14 @@ async function phone(url: string, key: Uint8Array, autoPong = true) {
   const challengeValue = challenge.c;
   return {
     socket,
-    hello(pairingKey = key, c = challengeValue) {
+    hello(pairingKey = key, c = challengeValue, visibleChat = false) {
       const helloKey = deriveHelloKey(pairingKey, challengeValue);
-      const msg: AppToBroker = { t: "hello", c, client: "fluorine-android/test" };
+      const msg: AppToBroker = {
+        t: "hello",
+        c,
+        client: "cellpi-android/test",
+        ...(visibleChat ? { visibleChat: true } : {}),
+      };
       const frame = seal(helloKey, { seq: ++outgoing, msg });
       keys = deriveTrafficKeys(helloKey, frame);
       socket.send(frame);
@@ -160,13 +174,13 @@ async function phone(url: string, key: Uint8Array, autoPong = true) {
   };
 }
 
-test("authenticates a phone and sends theme before the registered sessions", async () => {
+test("authenticates a phone and sends the registered sessions first", async () => {
   await fixture(async ({ key, url, path, registry }) => {
     await extension(path, registry, "one");
     const app = await phone(url, key);
     app.hello();
-    expect(await app.receive()).toMatchObject({ t: "theme" });
     expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ id: "one" }] });
+    expect(await app.receive()).toEqual({ t: "synced" });
   });
 });
 
@@ -212,8 +226,8 @@ test("routes commands and questions and keeps a connection alive after an invali
     const observer = await phone(url, key);
     for (const client of [app, observer]) {
       client.hello();
-      expect(await client.receive()).toMatchObject({ t: "theme" });
       expect(await client.receive()).toMatchObject({ t: "sessions" });
+      expect(await client.receive()).toEqual({ t: "synced" });
     }
 
     app.send({ t: "prompt", sessionId: "two", text: "Try again" });
@@ -231,9 +245,9 @@ test("routes commands and questions and keeps a connection alive after an invali
     }
     const late = await phone(url, key);
     late.hello();
-    expect(await late.receive()).toMatchObject({ t: "theme" });
     expect(await late.receive()).toMatchObject({ t: "sessions" });
     expect(await late.receive()).toEqual({ t: "question", sessionId: "one", question });
+    expect(await late.receive()).toEqual({ t: "synced" });
     late.socket.close();
 
     app.send({ t: "answer", sessionId: "one", questionId: "q", value: true });
@@ -270,8 +284,8 @@ test("routes commands and questions and keeps a connection alive after an invali
       questions: [question],
       commands,
     });
-    expect(await app.receive()).toMatchObject({ t: "sessions" });
     expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
     expect(await observer.receive()).toMatchObject({ t: "sessions" });
 
     first.send({ t: "question_closed", questionId: "q" });
@@ -284,6 +298,433 @@ test("routes commands and questions and keeps a connection alive after an invali
       });
     }
   });
+});
+
+test("streams repeated item IDs but uses only extension history on open", async () => {
+  await fixture(async ({ key, url, path, registry }) => {
+    const ext = await extension(path, registry, "one");
+    const app = await phone(url, key);
+    app.hello();
+    await app.receive();
+    await app.receive();
+
+    async function openChat(requestId: string) {
+      app.send({ t: "open", sessionId: "one", requestId });
+      const request = await ext.receive();
+      if (
+        typeof request !== "object" ||
+        request === null ||
+        !("t" in request) ||
+        request.t !== "open" ||
+        !("requestId" in request) ||
+        typeof request.requestId !== "string"
+      ) {
+        throw new Error("Expected an extension history request");
+      }
+      return request.requestId;
+    }
+
+    const initial = await openChat("initial");
+    ext.send({ t: "history", requestId: initial, items: [], commands: [] });
+    expect(await app.receive()).toMatchObject({ t: "history", requestId: "initial", items: [] });
+
+    const item = { id: "stream", role: "assistant", text: "Draft", ts: 1 } as const;
+    const revision = { ...item, text: "Details\nUpdated preview" };
+    ext.send({ t: "item", item }, { t: "item", item: revision });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item: revision });
+    expect(await app.receive()).toMatchObject({
+      t: "sessions",
+      sessions: [{ lastLine: "Updated preview" }],
+    });
+
+    const reopened = await openChat("reopened");
+    const history = Array.from({ length: 52 }, (_, i) => ({ ...item, id: `history-${i}`, ts: i }));
+    const latest = { ...item, text: "Final" };
+    ext.send(
+      { t: "history", requestId: reopened, items: history, commands: [] },
+      { t: "item", item: latest },
+    );
+    expect(await app.receive()).toEqual({
+      t: "history",
+      requestId: "reopened",
+      sessionId: "one",
+      items: history.slice(2),
+      questions: [],
+      commands: [],
+    });
+    expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item: latest });
+    expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ lastLine: "Final" }] });
+  });
+});
+
+test("a second runtime takes over a session without inheriting old requests or questions", async () => {
+  await fixture(async ({ key, url, path, registry }) => {
+    const first = await extension(path, registry, "one", "old");
+    await extension(path, registry, "two");
+    const oldQuestion = { id: "q", kind: "confirm", title: "Old?", answerable: true } as const;
+    const waiting = once(registry, "question");
+    first.send({ t: "question", question: oldQuestion });
+    await waiting;
+
+    const app = await phone(url, key);
+    app.hello();
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+    expect(await app.receive()).toEqual({ t: "question", sessionId: "one", question: oldQuestion });
+    expect(await app.receive()).toEqual({ t: "synced" });
+
+    async function openOn(ext: typeof first, requestId: string) {
+      app.send({ t: "open", sessionId: "one", requestId });
+      const request = await ext.receive();
+      if (
+        typeof request !== "object" ||
+        request === null ||
+        !("t" in request) ||
+        request.t !== "open" ||
+        !("requestId" in request) ||
+        typeof request.requestId !== "string"
+      ) {
+        throw new Error("Expected an extension history request");
+      }
+      return request.requestId;
+    }
+
+    const oldRequest = await openOn(first, "old");
+    const replacement = await extension(path, registry, "one", "new");
+    expect(await app.receive()).toEqual({
+      t: "question_closed",
+      sessionId: "one",
+      questionId: "q",
+    });
+    const takeover = await app.receive();
+    expect(takeover).toMatchObject({
+      t: "sessions",
+      sessions: expect.arrayContaining([
+        expect.objectContaining({ id: "one", model: "new" }),
+        expect.objectContaining({ id: "two" }),
+      ]),
+    });
+    expect(takeover).toHaveProperty("sessions.length", 2);
+    expect(await app.receive()).toEqual({ t: "history_error", sessionId: "one", requestId: "old" });
+
+    const question = { ...oldQuestion, title: "New?" };
+    replacement.send(
+      { t: "question", question },
+      { t: "status", status: "working", lastLine: "Still working" },
+    );
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+    expect(await app.receive()).toEqual({ t: "question", sessionId: "one", question });
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+
+    app.send({ t: "prompt", sessionId: "one", text: "Continue" });
+    app.send({ t: "abort", sessionId: "one" });
+    app.send({ t: "answer", sessionId: "one", questionId: "q", value: false });
+    expect(await replacement.receive()).toEqual({
+      t: "prompt",
+      text: "Continue",
+      deliverAs: "followUp",
+    });
+    expect(await replacement.receive()).toEqual({ t: "abort" });
+    expect(await replacement.receive()).toEqual({ t: "answer", questionId: "q", value: false });
+    const currentRequest = await openOn(replacement, "current");
+
+    const disconnected = first.closed();
+    first.send(
+      { t: "register", session: first.session },
+      { t: "status", status: "error", lastLine: "Stale" },
+      { t: "question_closed", questionId: "q" },
+      { t: "history", requestId: oldRequest, items: [], commands: [] },
+    );
+    first.close();
+    await disconnected;
+
+    replacement.send(
+      { t: "register", session: { ...replacement.session, model: "refreshed" } },
+      { t: "history", requestId: currentRequest, items: [], commands: [] },
+    );
+    const refreshed = await app.receive();
+    expect(refreshed).toMatchObject({
+      t: "sessions",
+      sessions: expect.arrayContaining([
+        expect.objectContaining({
+          id: "one",
+          model: "refreshed",
+          status: "working",
+          lastLine: "Still working",
+        }),
+        expect.objectContaining({ id: "two" }),
+      ]),
+    });
+    expect(refreshed).toHaveProperty("sessions.length", 2);
+    expect(await app.receive()).toEqual({
+      t: "history",
+      sessionId: "one",
+      requestId: "current",
+      items: [],
+      questions: [question],
+      commands: [],
+    });
+  });
+});
+
+test("correlates a timed-out open, retry, and session removal on one connection", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await fixture(async ({ key, url, path, registry }) => {
+      const ext = await extension(path, registry, "one");
+      const app = await phone(url, key);
+      app.hello();
+      await app.receive();
+      await app.receive();
+
+      async function request(requestId: string) {
+        app.send({ t: "open", sessionId: "one", requestId });
+        const message = await ext.receive();
+        if (
+          typeof message !== "object" ||
+          message === null ||
+          !("requestId" in message) ||
+          typeof message.requestId !== "string"
+        ) {
+          throw new Error("Expected an extension history request");
+        }
+        return message.requestId;
+      }
+
+      const first = await request("first");
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(await app.receive()).toEqual({
+        t: "history_error",
+        sessionId: "one",
+        requestId: "first",
+      });
+      const retry = await request("retry");
+      const item = { id: "live", role: "assistant", text: "Ready", ts: 1 } as const;
+      ext.send(
+        { t: "history", requestId: first, items: [item], commands: [] },
+        { t: "history", requestId: retry, items: [], commands: [] },
+        { t: "item", item },
+      );
+      expect(await app.receive()).toEqual({
+        t: "history",
+        sessionId: "one",
+        requestId: "retry",
+        items: [],
+        questions: [],
+        commands: [],
+      });
+      expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+
+      const removed = await request("removed");
+      ext.close();
+      expect(await app.receive()).toEqual({ t: "sessions", sessions: [] });
+      const replacement = await extension(path, registry, "one");
+      expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ id: "one" }] });
+      replacement.send(
+        { t: "history", requestId: removed, items: [item], commands: [] },
+        { t: "item", item },
+      );
+      replacement.send({ t: "status", status: "working" });
+      expect(await app.receive()).toMatchObject({ t: "sessions" });
+      app.send({ t: "open", sessionId: "missing", requestId: "missing" });
+      expect(await app.receive()).toEqual({
+        t: "history_error",
+        sessionId: "missing",
+        requestId: "missing",
+      });
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("visible-chat peers supersede pending opens and close without affecting other peers", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await fixture(async ({ key, url, path, registry }) => {
+      const one = await extension(path, registry, "one");
+      const two = await extension(path, registry, "two");
+      async function connectVisible(pending: unknown[] = []) {
+        const app = await phone(url, key);
+        app.hello(key, undefined, true);
+        expect(await app.receive()).toMatchObject({ t: "sessions", visibleChat: true });
+        for (const question of pending) expect(await app.receive()).toEqual(question);
+        expect(await app.receive()).toEqual({ t: "synced" });
+        return app;
+      }
+      const app = await connectVisible();
+      const other = await connectVisible();
+      async function openChat(client: typeof app, ext: typeof one, requestId: string) {
+        client.send({ t: "open", sessionId: ext.session.id, requestId });
+        const request = await ext.receive();
+        if (
+          typeof request !== "object" ||
+          request === null ||
+          !("requestId" in request) ||
+          typeof request.requestId !== "string"
+        ) {
+          throw new Error("Expected a history request ID");
+        }
+        return request.requestId;
+      }
+      const otherOpen = await openChat(other, two, "other");
+      two.send({ t: "history", requestId: otherOpen, items: [], commands: [] });
+      expect(await other.receive()).toMatchObject({ t: "history", requestId: "other" });
+
+      const a = await openChat(app, one, "a");
+      const b = await openChat(app, two, "b");
+      const back = await openChat(app, one, "back");
+      const item = { id: "live", role: "assistant", text: "Ready", ts: 1 } as const;
+      two.send({ t: "history", requestId: b, items: [], commands: [] }, { t: "item", item });
+      expect(await other.receive()).toEqual({ t: "item", sessionId: "two", item });
+      one.send(
+        { t: "history", requestId: a, items: [], commands: [] },
+        { t: "history", requestId: back, items: [item], commands: [] },
+        { t: "item", item },
+      );
+      expect(await app.receive()).toMatchObject({ t: "history", requestId: "back", items: [item] });
+      expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+
+      app.send({ t: "close" });
+      app.send({ t: "abort", sessionId: "one" });
+      expect(await one.receive()).toEqual({ t: "abort" });
+      const popped = await openChat(app, two, "popped");
+      app.send({ t: "close" });
+      app.send({ t: "abort", sessionId: "two" });
+      expect(await two.receive()).toEqual({ t: "abort" });
+      const question = { id: "q", kind: "confirm", title: "Continue?", answerable: true } as const;
+      two.send(
+        { t: "history", requestId: popped, items: [], commands: [] },
+        { t: "item", item },
+        { t: "question", question },
+      );
+      expect(await other.receive()).toEqual({ t: "item", sessionId: "two", item });
+      for (const client of [app, other]) {
+        expect(await client.receive()).toMatchObject({ t: "sessions", visibleChat: true });
+        expect(await client.receive()).toEqual({ t: "question", sessionId: "two", question });
+      }
+
+      const finalOpen = await openChat(app, two, "final");
+      two.send({ t: "history", requestId: finalOpen, items: [], commands: [] });
+      expect(await app.receive()).toMatchObject({ t: "history", requestId: "final" });
+      const closed = once(app.socket, "close");
+      app.socket.close();
+      await closed;
+      const reconnected = await connectVisible([{ t: "question", sessionId: "two", question }]);
+      two.send({ t: "item", item }, { t: "question_closed", questionId: question.id });
+      expect(await other.receive()).toEqual({ t: "item", sessionId: "two", item });
+      expect(await reconnected.receive()).toMatchObject({ t: "sessions", visibleChat: true });
+      expect(await reconnected.receive()).toEqual({
+        t: "question_closed",
+        sessionId: "two",
+        questionId: question.id,
+      });
+    });
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("coalesces item summaries without delaying actionable updates", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    await fixture(async ({ key, url, path, registry, closeAppServer }) => {
+      const ext = await extension(path, registry, "one");
+      const app = await phone(url, key);
+      app.hello();
+      await app.receive();
+      await app.receive();
+      app.send({ t: "open", sessionId: "one", requestId: "chat" });
+      const request = await ext.receive();
+      if (
+        typeof request !== "object" ||
+        request === null ||
+        !("requestId" in request) ||
+        typeof request.requestId !== "string"
+      ) {
+        throw new Error("Expected a history request ID");
+      }
+      ext.send({ t: "history", requestId: request.requestId, items: [], commands: [] });
+      expect(await app.receive()).toMatchObject({ t: "history", requestId: "chat" });
+
+      async function live(text: string) {
+        const item = { id: "live", role: "assistant", text, ts: 1 } as const;
+        ext.send({ t: "item", item });
+        expect(await app.receive()).toEqual({ t: "item", sessionId: "one", item });
+      }
+      async function barrier() {
+        app.send({ t: "open", sessionId: "missing", requestId: "barrier" });
+        expect(await app.receive()).toEqual({
+          t: "history_error",
+          sessionId: "missing",
+          requestId: "barrier",
+        });
+      }
+
+      await live("First");
+      await vi.advanceTimersByTimeAsync(90);
+      await live("Second");
+      await live("Latest");
+      const newcomer = await phone(url, key);
+      newcomer.hello();
+      expect(await newcomer.receive()).toMatchObject({
+        t: "sessions",
+        sessions: [{ lastLine: "Latest" }],
+      });
+      expect(await newcomer.receive()).toEqual({ t: "synced" });
+      await vi.advanceTimersByTimeAsync(9);
+      await barrier();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await app.receive()).toMatchObject({
+        t: "sessions",
+        sessions: [{ lastLine: "Latest" }],
+      });
+      await barrier();
+
+      await live("Before question");
+      const question = { id: "q", kind: "confirm", title: "Continue?", answerable: true } as const;
+      ext.send({ t: "question", question });
+      expect(await app.receive()).toMatchObject({
+        t: "sessions",
+        sessions: [{ lastLine: "Before question" }],
+      });
+      expect(await app.receive()).toEqual({ t: "question", sessionId: "one", question });
+      expect(vi.getTimerCount()).toBe(0);
+
+      await live("Before status");
+      ext.send({ t: "status", status: "working" });
+      expect(await app.receive()).toMatchObject({
+        t: "sessions",
+        sessions: [{ status: "working", lastLine: "Before status" }],
+      });
+      expect(vi.getTimerCount()).toBe(0);
+
+      await live("Before completion");
+      ext.send({ t: "settled", outcome: "done", preview: "Done", durationMs: 4_000 });
+      expect(await app.receive()).toMatchObject({
+        t: "sessions",
+        sessions: [{ status: "idle", lastLine: "Before completion" }],
+      });
+      expect(vi.getTimerCount()).toBe(0);
+
+      await live("Before disconnect");
+      ext.close();
+      expect(await app.receive()).toEqual({ t: "sessions", sessions: [] });
+      await vi.advanceTimersByTimeAsync(100);
+      await barrier();
+
+      const other = await extension(path, registry, "two");
+      const itemReceived = once(registry, "item");
+      other.send({ t: "item", item: { id: "tail", role: "assistant", text: "Late", ts: 1 } });
+      await itemReceived;
+      expect(vi.getTimerCount()).toBe(1);
+      await closeAppServer();
+      expect(vi.getTimerCount()).toBe(0);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 test("times out missing hello and terminates a client that misses a pong", async () => {
@@ -338,8 +779,8 @@ test("re-pairing replaces the private key and disconnects clients using it", asy
       expect("qr" in message && typeof message.qr === "string" && /\S/.test(message.qr)).toBe(true);
       const payload = parsePairingPayload(message.payload);
       if (!payload) throw new Error("Expected a valid pairing payload");
-      expect(payload.h[0]).toBe("fluorine.tailnet.test");
-      expect(payload.h.at(-1)).toBe("fluorine.local");
+      expect(payload.h[0]).toBe("cellpi.tailnet.test");
+      expect(payload.h.at(-1)).toBe("cellpi.local");
       const key = Buffer.from(payload.k, "base64");
       expect(key.length).toBe(32);
       return key;
@@ -350,7 +791,7 @@ test("re-pairing replaces the private key and disconnects clients using it", asy
     expect(statSync(join(configDir, "pairing.json")).mode & 0o777).toBe(0o600);
     const app = await phone(url, original);
     app.hello();
-    expect(await app.receive()).toMatchObject({ t: "theme" });
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
     await app.receive();
 
     const disconnected = once(app.socket, "close");
@@ -364,6 +805,6 @@ test("re-pairing replaces the private key and disconnects clients using it", asy
     expect((await rejected)[0]).toBe(4001);
     const newApp = await phone(url, replacement);
     newApp.hello();
-    expect(await newApp.receive()).toMatchObject({ t: "theme" });
+    expect(await newApp.receive()).toMatchObject({ t: "sessions" });
   });
 });

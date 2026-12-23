@@ -1,6 +1,6 @@
 # 55 — Refresh visible session ages
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Use one low-frequency refresh shared by visible timestamps, not one timer per ro
 
 ## Done when
 
-- [ ] Refresh across minute, hour and day boundaries and on resume. Future clock skew never yields negative ages. Stop work when the screen is disposed.
-- [ ] Advance test time across each boundary without changing session data. Verify multiple rows update, then remove the screen and check for lingering timers.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Refresh across minute, hour and day boundaries and on resume. Future clock skew never yields negative ages. Stop work when the screen is disposed.
+- [x] Advance test time across each boundary without changing session data. Verify multiple rows update, then remove the screen and check for lingering timers.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

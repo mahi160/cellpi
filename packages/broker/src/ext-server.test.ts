@@ -4,7 +4,7 @@ import { connect, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { ExtToBroker } from "@fluorine/protocol";
+import type { ExtToBroker } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import { startExtServer } from "./ext-server.ts";
 import { resolvePaths } from "./paths.ts";
@@ -24,7 +24,7 @@ function write(socket: Socket, message: ExtToBroker) {
 }
 
 test("tracks sessions on separate sockets and routes history to the current session", async () => {
-  const home = mkdtempSync(join(tmpdir(), "fluorine-"));
+  const home = mkdtempSync(join(tmpdir(), "cellpi-"));
   const paths = resolvePaths(home);
   const registry = new Registry();
   try {

@@ -12,7 +12,7 @@ The broker's `notify` messages become Android notifications, and short questions
 
 - `docs/design.md`: "Notifications"
 - `flutter_local_notifications` on pub.dev: Android setup, `AndroidNotificationAction`, `onDidReceiveNotificationResponse`, `onDidReceiveBackgroundNotificationResponse` (top-level, `@pragma('vm:entry-point')`), `getNotificationAppLaunchDetails`
-- `lib/connection/task.dart` (the `fluorine.task` port)
+- `lib/connection/task.dart` (the `cellpi.task` port)
 
 ## Do
 
@@ -23,7 +23,7 @@ The broker's `notify` messages become Android notifications, and short questions
    - `select` with ≤ 3 options → one action per option
    - otherwise no actions
    - Actions use `showsUserInterface: false`.
-4. Action handling, both foreground and background responses: look up `IsolateNameServer.lookupPortByName("fluorine.task")` and send the `answer` `AppMessage` JSON. When the port is missing (service stopped), send nothing and leave the notification visible so the user can tap it to open the chat.
+4. Action handling, both foreground and background responses: look up `IsolateNameServer.lookupPortByName("cellpi.task")` and send the `answer` `AppMessage` JSON. When the port is missing (service stopped), send nothing and leave the notification visible so the user can tap it to open the chat.
 5. Tap (not an action) → open the chat for `sessionId`. Handle the cold start with `getNotificationAppLaunchDetails`.
 6. On `question_closed` → cancel that question's notification. On opening a chat → cancel that session's done/error notification.
 

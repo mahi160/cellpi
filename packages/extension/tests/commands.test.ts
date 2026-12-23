@@ -10,13 +10,13 @@ import {
   SessionManager,
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
-import type { BrokerToExt } from "@fluorine/protocol";
+import type { BrokerToExt } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
-import fluorine from "../src/index.ts";
+import cellpi from "../src/index.ts";
 
 test("lists session commands, dispatches idle arguments, and rejects busy or local commands", async () => {
   const home = mkdtempSync(join(tmpdir(), "fl-"));
-  const state = join(home, ".local", "state", "fluorine");
+  const state = join(home, ".local", "state", "cellpi");
   const previousHome = process.env.HOME;
   process.env.HOME = home;
   mkdirSync(state, { recursive: true });
@@ -41,13 +41,13 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
       additionalPromptTemplatePaths: [promptPath],
       additionalSkillPaths: [skillDir],
       extensionFactories: [
-        fluorine,
+        cellpi,
         (pi) => {
           pi.registerCommand("echo", {
             description: "Echo arguments",
             handler: async (args, ctx) => ctx.ui.notify(args),
           });
-          pi.registerCommand("fluorine", { handler: async () => {} });
+          pi.registerCommand("cellpi", { handler: async () => {} });
           pi.on("input", async ({ text }, ctx) => {
             ctx.ui.notify(`Input: ${text}`);
             return { action: "handled" };
@@ -88,7 +88,7 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
           items: [],
           commands: [
             { name: "echo", description: "Echo arguments", source: "extension" },
-            { name: "fluorine:2", source: "extension" },
+            { name: "cellpi:2", source: "extension" },
             { name: "skill:review", description: "Review changes", source: "skill" },
           ],
         });
@@ -109,15 +109,17 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
           t: "item",
           item: { role: "notice", text: "Pi is busy; the command was not run." },
         });
-        send({ t: "prompt", text: "/fluorine:1 pair", deliverAs: "followUp" });
+        for (const name of ["cellpi", "cellpi:1"]) {
+          send({ t: "prompt", text: `/${name} pair`, deliverAs: "followUp" });
+          expect(await receive()).toMatchObject({
+            t: "item",
+            item: { role: "notice", text: "Run /cellpi pair in the terminal." },
+          });
+        }
+        send({ t: "prompt", text: "/cellpi:42", deliverAs: "steer" });
         expect(await receive()).toMatchObject({
           t: "item",
-          item: { role: "notice", text: "Run /fluorine in the terminal." },
-        });
-        send({ t: "prompt", text: "/fluorine:42", deliverAs: "steer" });
-        expect(await receive()).toMatchObject({
-          t: "item",
-          item: { role: "notice", text: "Input: /fluorine:42" },
+          item: { role: "notice", text: "Input: /cellpi:42" },
         });
       } finally {
         lines.close();

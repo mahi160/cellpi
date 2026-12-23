@@ -6,7 +6,7 @@ packages:
 catalogMode: prefer
 
 catalog:
-  "@fluorine/protocol": workspace:*
+  "@cellpi/protocol": workspace:*
   "@types/node": ^24
   "@types/qrcode": 1.5.6
   "@types/ws": 8.18.2

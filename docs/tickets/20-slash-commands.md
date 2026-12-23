@@ -17,13 +17,13 @@ Discover and run commands from the phone without turning chat into a terminal.
 ## Do
 
 1. Add the command list to `history` on both protocol hops. Update the broker's extension-message validation and history routing, the Dart decoder and chat state, and the shared fixtures.
-2. Build the list from the current Pi session when the chat opens. Keep command dispatch on the existing `prompt` route. Check the live command list and Pi's busy state at dispatch time; keep `/fluorine` local-only.
-3. Add command-name autocomplete to the composer. Selection fills the editor; only Send executes. Disable sending matched commands while Pi is working or waiting for a dialog visible to Fluorine.
+2. Build the list from the current Pi session when the chat opens. Keep command dispatch on the existing `prompt` route. Check the live command list and Pi's busy state at dispatch time; keep `/cellpi` local-only.
+3. Add command-name autocomplete to the composer. Selection fills the editor; only Send executes. Disable sending matched commands while Pi is working or waiting for a dialog visible to CellPi.
 
 ## Done when
 
 - [x] History carries only the selected session's command names, descriptions, and sources; reopening after reconnect refreshes the list.
-- [x] An idle extension command runs with its arguments, and prompt templates and skills expand. `/fluorine` is neither listed nor executable from the phone.
+- [x] An idle extension command runs with its arguments, and prompt templates and skills expand. `/cellpi` is neither listed nor executable from the phone.
 - [x] A matched command sent against stale idle state produces a chat notice, not a queued prompt. Unknown slash-prefixed text and normal steer/follow-up behavior are unchanged.
 - [x] Typing `/` shows suggestions; selecting one does not send it. The composer explains why a matched command cannot be sent when busy.
 - [x] `vp check`, `vp test`, `flutter analyze`, and `flutter test` pass.

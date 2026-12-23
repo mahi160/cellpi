@@ -17,6 +17,7 @@ sealed class BrokerMessage {
             'sessions',
             (value) => SessionSummary.fromJson(jsonObject(value)),
           ),
+          visibleChat: json.readOptional<bool>('visibleChat') == true,
         ),
         'history' => HistoryMessage(
           json.read<String>('sessionId'),
@@ -32,6 +33,11 @@ sealed class BrokerMessage {
             'commands',
             (value) => SlashCommand.fromJson(jsonObject(value)),
           ),
+          requestId: json.readOptional<String>('requestId'),
+        ),
+        'history_error' => HistoryErrorMessage(
+          json.read<String>('sessionId'),
+          json.read<String>('requestId'),
         ),
         'item' => ItemMessage(
           json.read<String>('sessionId'),
@@ -45,10 +51,8 @@ sealed class BrokerMessage {
           json.read<String>('sessionId'),
           json.read<String>('questionId'),
         ),
+        'synced' => const SyncedMessage(),
         'notify' => NotifyMessage.fromJson(json),
-        'theme' => ThemeMessage(
-          FluorineTheme.fromJson(json.read<JsonMap>('theme')),
-        ),
         'error' => ErrorMessage(json.read<String>('message')),
         _ => null,
       };
@@ -72,9 +76,10 @@ final class ChallengeMessage extends BrokerMessage {
 }
 
 final class SessionsMessage extends BrokerMessage {
-  SessionsMessage(List<SessionSummary> sessions)
+  SessionsMessage(List<SessionSummary> sessions, {this.visibleChat = false})
     : sessions = List.unmodifiable(sessions);
   final List<SessionSummary> sessions;
+  final bool visibleChat;
 }
 
 final class HistoryMessage extends BrokerMessage {
@@ -82,14 +87,22 @@ final class HistoryMessage extends BrokerMessage {
     this.sessionId,
     List<ChatItem> items,
     List<Question> questions,
-    List<SlashCommand> commands,
-  ) : items = List.unmodifiable(items),
-      questions = List.unmodifiable(questions),
-      commands = List.unmodifiable(commands);
+    List<SlashCommand> commands, {
+    this.requestId,
+  }) : items = List.unmodifiable(items),
+       questions = List.unmodifiable(questions),
+       commands = List.unmodifiable(commands);
   final String sessionId;
   final List<ChatItem> items;
   final List<Question> questions;
   final List<SlashCommand> commands;
+  final String? requestId;
+}
+
+final class HistoryErrorMessage extends BrokerMessage {
+  const HistoryErrorMessage(this.sessionId, this.requestId);
+  final String sessionId;
+  final String requestId;
 }
 
 final class ItemMessage extends BrokerMessage {
@@ -108,6 +121,11 @@ final class QuestionClosedMessage extends BrokerMessage {
   const QuestionClosedMessage(this.sessionId, this.questionId);
   final String sessionId;
   final String questionId;
+}
+
+/// Every pending question has been replayed on this connection.
+final class SyncedMessage extends BrokerMessage {
+  const SyncedMessage();
 }
 
 final class NotifyMessage extends BrokerMessage {
@@ -136,11 +154,6 @@ final class NotifyMessage extends BrokerMessage {
   }
 }
 
-final class ThemeMessage extends BrokerMessage {
-  const ThemeMessage(this.theme);
-  final FluorineTheme theme;
-}
-
 final class ErrorMessage extends BrokerMessage {
   const ErrorMessage(this.message);
   final String message;
@@ -155,8 +168,13 @@ sealed class AppMessage {
         'hello' => HelloMessage(
           json.read<String>('c'),
           json.read<String>('client'),
+          visibleChat: json.readOptional<bool>('visibleChat') == true,
         ),
-        'open' => OpenMessage(json.read<String>('sessionId')),
+        'open' => OpenMessage(
+          json.read<String>('sessionId'),
+          json.readOptional<String>('requestId'),
+        ),
+        'close' => const CloseMessage(),
         'prompt' => PromptMessage(
           json.read<String>('sessionId'),
           json.read<String>('text'),
@@ -181,20 +199,38 @@ sealed class AppMessage {
 }
 
 final class HelloMessage extends AppMessage {
-  const HelloMessage(this.challenge, this.client);
+  const HelloMessage(this.challenge, this.client, {this.visibleChat = false});
   final String challenge;
   final String client;
+  final bool visibleChat;
 
   @override
-  JsonMap toJson() => {'t': 'hello', 'c': challenge, 'client': client};
+  JsonMap toJson() => {
+    't': 'hello',
+    'c': challenge,
+    'client': client,
+    if (visibleChat) 'visibleChat': true,
+  };
 }
 
 final class OpenMessage extends AppMessage {
-  const OpenMessage(this.sessionId);
+  const OpenMessage(this.sessionId, this.requestId);
   final String sessionId;
+  final String? requestId;
 
   @override
-  JsonMap toJson() => {'t': 'open', 'sessionId': sessionId};
+  JsonMap toJson() => {
+    't': 'open',
+    'sessionId': sessionId,
+    'requestId': ?requestId,
+  };
+}
+
+final class CloseMessage extends AppMessage {
+  const CloseMessage();
+
+  @override
+  JsonMap toJson() => {'t': 'close'};
 }
 
 final class PromptMessage extends AppMessage {

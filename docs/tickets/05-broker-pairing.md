@@ -17,8 +17,8 @@ Handle `pair` from an extension: a fresh key, the host list, and a terminal QR.
 
 1. Add `qrcode` (exact version) and its types.
 2. `src/pairing.ts`:
-   - `loadKey(): Uint8Array | null` reads `~/.config/fluorine/pairing.json`.
-   - `rotateKey(): Uint8Array` writes a new key with `newKey()` to a temp file with mode `0600`, then renames it over `pairing.json`. Creates `~/.config/fluorine/` with mode `0700`.
+   - `loadKey(): Uint8Array | null` reads `~/.config/cellpi/pairing.json`.
+   - `rotateKey(): Uint8Array` writes a new key with `newKey()` to a temp file with mode `0600`, then renames it over `pairing.json`. Creates `~/.config/cellpi/` with mode `0700`.
    - `discoverHosts(): Promise<string[]>`, in the design's order, de-duplicated:
      - MagicDNS: run `tailscale status --json`; if `tailscale` isn't on PATH, try `/Applications/Tailscale.app/Contents/MacOS/Tailscale`. Parse `Self.DNSName` and strip the trailing dot. Any failure → skip.
      - IPv4: `os.networkInterfaces()`, `family === "IPv4"`, `!internal`.

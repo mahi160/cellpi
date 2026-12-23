@@ -1,6 +1,6 @@
 # 59 — Balance generic confirmation choices
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,10 @@ Confirm that No and Cancel both resolve false for confirmation dialogs. Remove t
 
 ## Done when
 
-- [ ] Use balanced emphasis, readable labels and distinct accessible targets. Disabled or view-only questions cannot submit.
-- [ ] Widget test Yes and No each send exactly one correct boolean, disconnected controls send nothing and select/input cancellation still sends the existing cancel value.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Use balanced emphasis, readable labels and distinct accessible targets. Disabled or view-only questions cannot submit.
+- [x] Widget test Yes and No each send exactly one correct boolean, disconnected controls send nothing and select/input cancellation still sends the existing cancel value.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+
+## Notes
+
+The extension maps both `false` and legacy Cancel (`null`) to false for confirmation. The phone now shows equal Yes/No buttons without a third action. The widget test covers both values, disabled controls, and Cancel on select and input. Analysis and all 85 tests passed.

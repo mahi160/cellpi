@@ -11,10 +11,10 @@ export function ensurePrivateStateDir(stateDir: string) {
 }
 
 export function resolvePaths(home = homedir()) {
-  const stateDir = join(home, ".local", "state", "fluorine");
+  const stateDir = join(home, ".local", "state", "cellpi");
   return {
     stateDir,
-    configDir: join(home, ".config", "fluorine"),
+    configDir: join(home, ".config", "cellpi"),
     socketPath: join(stateDir, "broker.sock"),
   };
 }

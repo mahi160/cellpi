@@ -24,7 +24,7 @@ Stream<String> discoverBrokers({Duration window = const Duration(seconds: 5)}) {
     ..onListen = () async {
       timer = Timer(window, () => unawaited(finish()));
       try {
-        final started = await startDiscovery('_fluorine._tcp');
+        final started = await startDiscovery('_cellpi._tcp');
         if (done) {
           await stopDiscovery(started);
           return;

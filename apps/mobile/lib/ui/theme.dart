@@ -1,41 +1,60 @@
 import 'package:material_ui/material_ui.dart';
 
-import '../protocol/models.dart';
+const _teal = Color(0xff08796e);
 
-const fallbackTheme = FluorineTheme(
-  name: 'kanagawa-wave',
-  bg: '#16161d',
-  surface: '#1f1f28',
-  text: '#dcd7ba',
-  muted: '#727169',
-  accent: '#7e9cd8',
-  success: '#98bb6c',
-  warning: '#e6c384',
-  error: '#e46876',
+Color warningInk(ColorScheme colors) => readableOn(
+  colors.brightness == Brightness.dark
+      ? const Color(0xffffcb86)
+      : const Color(0xff795100),
+  colors.surface,
 );
 
-Color themeColor(String hex, String fallback) {
-  final value = RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(hex) ? hex : fallback;
-  return Color(0xff000000 | int.parse(value.substring(1), radix: 16));
+Color successInk(ColorScheme colors) => readableOn(
+  colors.brightness == Brightness.dark
+      ? const Color(0xff9bd9ab)
+      : const Color(0xff286438),
+  colors.surface,
+);
+
+Color contrastInk(Color fill) {
+  final light = fill.computeLuminance() + .05;
+  return light / .05 >= 1.05 / light ? Colors.black : Colors.white;
 }
 
-Color contrastInk(Color fill) =>
-    fill.computeLuminance() > .179 ? Colors.black : Colors.white;
+double _contrast(Color foreground, Color surface) {
+  final ink = foreground.computeLuminance() + .05;
+  final paper = surface.computeLuminance() + .05;
+  return ink > paper ? ink / paper : paper / ink;
+}
 
-ThemeData buildTheme(FluorineTheme theme) {
-  final accent = themeColor(theme.accent, fallbackTheme.accent);
-  final colors =
-      ColorScheme.fromSeed(
-        seedColor: accent,
-        brightness: Brightness.dark,
-      ).copyWith(
-        surface: themeColor(theme.bg, fallbackTheme.bg),
-        surfaceContainer: themeColor(theme.surface, fallbackTheme.surface),
-        primary: accent,
-        error: themeColor(theme.error, fallbackTheme.error),
-        onSurface: themeColor(theme.text, fallbackTheme.text),
-        onSurfaceVariant: themeColor(theme.muted, fallbackTheme.muted),
-      );
+Color readableOn(Color foreground, Color surface) {
+  if (_contrast(foreground, surface) >= 4.5) return foreground;
+  final ink = contrastInk(surface);
+  var low = 1;
+  var high = 255;
+  while (low < high) {
+    final alpha = (low + high) ~/ 2;
+    final mixed = Color.alphaBlend(ink.withAlpha(alpha), foreground);
+    if (_contrast(mixed, surface) >= 4.5) {
+      high = alpha;
+    } else {
+      low = alpha + 1;
+    }
+  }
+  return Color.alphaBlend(ink.withAlpha(low), foreground);
+}
+
+ThemeData buildTheme(Brightness brightness) {
+  final base = ColorScheme.fromSeed(seedColor: _teal, brightness: brightness);
+  final primary = readableOn(base.primary, base.surface);
+  final error = readableOn(base.error, base.surface);
+  final colors = base.copyWith(
+    primary: primary,
+    onPrimary: contrastInk(primary),
+    error: error,
+    onError: contrastInk(error),
+    onSurfaceVariant: readableOn(base.onSurfaceVariant, base.surface),
+  );
   final material = ThemeData(
     useMaterial3: true,
     colorScheme: colors,
@@ -53,6 +72,10 @@ ThemeData buildTheme(FluorineTheme theme) {
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: colors.surfaceContainer,
+      hintStyle: TextStyle(
+        color: readableOn(colors.onSurfaceVariant, colors.surfaceContainer),
+      ),
+      errorStyle: TextStyle(color: error),
       border: const OutlineInputBorder(
         borderRadius: BorderRadius.all(Radius.circular(28)),
       ),

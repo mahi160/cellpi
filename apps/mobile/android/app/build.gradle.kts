@@ -13,7 +13,7 @@ if (keystorePropertiesFile.isFile) {
 }
 
 android {
-    namespace = "dev.fluorine.fluorine"
+    namespace = "dev.cellpi.app"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -24,7 +24,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.fluorine.fluorine"
+        applicationId = "dev.cellpi.app"
         minSdk = 26
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

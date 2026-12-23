@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CellPi — Switchyard prototype</title>
+  <link rel="stylesheet" href="prototype.css">
+  <script src="prototype.js" defer></script>
+</head>
+<body class="switchyard">
+  <main class="preview">
+    <header class="concept">
+      <p>CellPi design study</p>
+      <div class="app-icon"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 7h8c4 0 4 7 8 7h2M5 14h18M5 21h8c4 0 4-7 8-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="14" r="3" fill="currentColor"/></svg></div>
+      <h1>Switchyard</h1>
+      <p class="tag">A live session board</p>
+      <p class="description">Group panes by what they’re doing, so you know what to check at a glance.</p>
+    </header>
+    <section class="app" aria-label="CellPi app preview">
+      <header class="app-header">
+        <span class="brand"><svg viewBox="0 0 28 28" aria-hidden="true"><path d="M5 7h8c4 0 4 7 8 7h2M5 14h18M5 21h8c4 0 4-7 8-7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="14" r="3" fill="currentColor"/></svg> cellpi</span>
+        <span class="connection">Mac connected</span>
+      </header>
+      <div class="app-body">
+        <div class="app-title"><h2>Sessions</h2><p>3 sessions on the Mac</p></div>
+        <div class="lanes"><section class="lane waiting"><h2>Needs you<span>1</span></h2><details class="session"><summary><span class="row-head"><strong>cellpi</strong><span class="status waiting">Needs you</span></span><span class="meta">mobile:2 · Now</span><span class="last-line">Allow Pi to write apps/mobile/lib/widgets/composer.dart?</span></summary><div class="detail"><p>Pi is adding slash-command suggestions to the chat composer.</p><div class="actions"><button type="button" data-answer="Allowed">Allow</button><button type="button" data-answer="Denied">Deny</button></div><p class="answer" role="status"></p></div></details></section><section class="lane working"><h2>Working<span>1</span></h2><details class="session"><summary><span class="row-head"><strong>ruby</strong><span class="status working">Working</span></span><span class="meta">api:1 · 2 min ago</span><span class="last-line">Running the integration tests for reconnects.</span></summary><div class="detail"><p>The first 12 tests passed. Pi is checking what happens when the socket closes mid-run.</p></div></details></section><section class="lane idle"><h2>Idle<span>1</span></h2><details class="session"><summary><span class="row-head"><strong>dotfiles</strong><span class="status idle">Idle</span></span><span class="meta">mac:3 · 18 min ago</span><span class="last-line">Finished updating the tmux keybindings.</span></summary><div class="detail"><p>The new bindings are in tmux.conf. No further action needed.</p></div></details></section></div>
+      </div>
+    </section>
+  </main>
+  <nav class="variants" aria-label="Design variations"><a href="relay.html">Relay</a><a href="switchyard.html" aria-current="page">Switchyard</a><a href="margin.html">Margin</a><a href="duplex.html">Duplex</a><a href="signal.html">Signal</a></nav>
+</body>
+</html>

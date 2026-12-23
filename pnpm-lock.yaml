@@ -183,7 +183,7 @@ settings:
 
 catalogs:
   default:
-    '@fluorine/protocol':
+    '@cellpi/protocol':
       specifier: workspace:*
       version: workspace:*
     '@types/node':
@@ -227,7 +227,7 @@ importers:
 
   packages/broker:
     dependencies:
-      '@fluorine/protocol':
+      '@cellpi/protocol':
         specifier: 'catalog:'
         version: link:../protocol
       qrcode:
@@ -258,15 +258,15 @@ importers:
 
   packages/extension:
     devDependencies:
+      '@cellpi/protocol':
+        specifier: 'catalog:'
+        version: link:../protocol
       '@earendil-works/pi-coding-agent':
         specifier: 1.7.0
         version: 1.7.0(@smithy/signature-v4@5.7.5)(google-auth-library@10.9.1)(ws@8.23.1)
       '@earendil-works/pi-tui':
         specifier: 1.7.0
         version: 1.7.0
-      '@fluorine/protocol':
-        specifier: 'catalog:'
-        version: link:../protocol
       '@types/node':
         specifier: 'catalog:'
         version: 24.19.4

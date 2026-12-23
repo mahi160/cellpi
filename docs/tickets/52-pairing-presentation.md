@@ -1,6 +1,6 @@
 # 52 — Separate pairing presentation from session lifecycle
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Extract the cohesive presentation logic only. Keep request ownership, timeout, c
 
 ## Done when
 
-- [ ] The full QR and instructions appear only when they fit. A narrow or short terminal shows resize guidance, resizing restores the QR and any key dismisses it.
-- [ ] Test synthetic QR output at exact fit, too narrow and too short, plus resize and dismissal. Retain command and pending-request behavior.
-- [ ] Pass `vp check` and `vp test` at the repository root.
+- [x] The full QR and instructions appear only when they fit. A narrow or short terminal shows resize guidance, resizing restores the QR and any key dismisses it.
+- [x] Test synthetic QR output at exact fit, too narrow and too short, plus resize and dismissal. Retain command and pending-request behavior.
+- [x] Pass `vp check` and `vp test` at the repository root.

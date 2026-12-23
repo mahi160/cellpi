@@ -1,28 +1,40 @@
-import 'package:fluorine/protocol/models.dart';
-import 'package:fluorine/ui/theme.dart';
+import 'package:cellpi/protocol/models.dart';
+import 'package:cellpi/ui/theme.dart';
+import 'package:cellpi/widgets/session_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+double _contrast(Color ink, Color paper) {
+  final luminances = [ink.computeLuminance(), paper.computeLuminance()]..sort();
+  return (luminances.last + .05) / (luminances.first + .05);
+}
+
 void main() {
-  test('maps the broker colors onto the dark Material color scheme', () {
-    const remote = FluorineTheme(
-      name: 'remote',
-      bg: '#010203',
-      surface: '#040506',
-      text: '#e0dfde',
-      muted: '#a0a1a2',
-      accent: '#aabbcc',
-      success: '#98bb6c',
-      warning: '#e6c384',
-      error: '#ff3344',
-    );
-    final scheme = buildTheme(remote).colorScheme;
-    expect(scheme.brightness, Brightness.dark);
-    expect(scheme.surface, const Color(0xff010203));
-    expect(scheme.surfaceContainer, const Color(0xff040506));
-    expect(scheme.onSurface, const Color(0xffe0dfde));
-    expect(scheme.onSurfaceVariant, const Color(0xffa0a1a2));
-    expect(scheme.primary, const Color(0xffaabbcc));
-    expect(scheme.error, const Color(0xffff3344));
-  });
+  for (final brightness in Brightness.values) {
+    test('${brightness.name} keeps CellPi semantic text readable', () {
+      final theme = buildTheme(brightness);
+      final colors = theme.colorScheme;
+      for (final ink in [
+        colors.onSurface,
+        colors.onSurfaceVariant,
+        colors.primary,
+        colors.error,
+        warningInk(colors),
+        successInk(colors),
+      ]) {
+        expect(_contrast(ink, colors.surface), greaterThanOrEqualTo(4.5));
+      }
+      expect(
+        _contrast(theme.inputDecorationTheme.hintStyle!.color!, colors.surfaceContainer),
+        greaterThanOrEqualTo(4.5),
+      );
+      for (final status in SessionStatus.values) {
+        final (label, ink) = statusLabel(status, colors);
+        expect(label, isNotEmpty);
+        expect(_contrast(ink, colors.surface), greaterThanOrEqualTo(4.5));
+      }
+      expect(_contrast(colors.onPrimary, colors.primary), greaterThanOrEqualTo(4.5));
+      expect(_contrast(colors.onError, colors.error), greaterThanOrEqualTo(4.5));
+    });
+  }
 }

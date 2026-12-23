@@ -1,28 +1,27 @@
-import 'dart:convert';
-
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-
-import '../protocol/json.dart';
 import '../protocol/models.dart';
+import 'saved_hosts.dart';
 
-const _storage = FlutterSecureStorage();
-const _pairingKey = 'pairing';
+export 'saved_hosts.dart' show parsePairingCode;
 
-Future<PairingPayload?> loadPairing() async {
-  final saved = await _storage.read(key: _pairingKey);
-  return saved == null ? null : parsePairingCode(saved);
-}
+final savedHosts = SavedHostStore();
 
-PairingPayload? parsePairingCode(String code) {
-  try {
-    final payload = PairingPayload.fromJson(jsonObject(jsonDecode(code)));
-    return payload.hosts.isEmpty ? null : payload;
-  } on FormatException {
-    return null;
+Future<PairingPayload?> loadPairing() async =>
+    (await savedHosts.load()).firstOrNull?.payload;
+
+Future<void> savePairing(
+  PairingPayload payload, {
+  bool confirmLegacyIdentity = false,
+}) async {
+  final hosts = await savedHosts.load();
+  if (hosts.isEmpty) {
+    await savedHosts.add(payload);
+  } else if (hosts.length == 1) {
+    await savedHosts.repair(
+      hosts.single.id,
+      payload,
+      confirmLegacyIdentity: confirmLegacyIdentity,
+    );
+  } else {
+    throw SavedHostIssue.wrongHost;
   }
 }
-
-Future<void> savePairing(PairingPayload payload) =>
-    _storage.write(key: _pairingKey, value: jsonEncode(payload.toJson()));
-
-Future<void> deletePairing() => _storage.delete(key: _pairingKey);

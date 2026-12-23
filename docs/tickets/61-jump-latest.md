@@ -1,6 +1,6 @@
 # 61 — Return to the latest chat activity
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,10 @@ Preserve reading position when away from the bottom. No persisted unread counts 
 
 ## Done when
 
-- [ ] Show a labelled jump action when away from the bottom and indicate unseen activity only for this chat. Clear at the bottom and keep following when already there.
-- [ ] Widget test a long variable-height thread, streamed replacement, appended item, unrelated update and jump action. Verify the final item is visible after layout.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Show a labelled jump action when away from the bottom and indicate unseen activity only for this chat. Clear at the bottom and keep following when already there.
+- [x] Widget test a long variable-height thread, streamed replacement, appended item, unrelated update and jump action. Verify the final item is visible after layout.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+
+## Notes
+
+Jump to latest preserves the reading offset until pressed or the reader scrolls back. Matching chat activity marks the action; unrelated updates do not. Scroll metrics correct the final position as variable-height rows are laid out. Analysis and all 88 Flutter tests passed.

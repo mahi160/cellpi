@@ -7,9 +7,18 @@ import '../protocol/crypto.dart' as wire;
 import '../protocol/json.dart';
 import '../protocol/messages.dart';
 
-enum BrokerState { notPaired, connecting, connected, disconnected }
+enum BrokerState {
+  notPaired,
+  connecting,
+  retrying,
+  retryingHandshake,
+  connected,
+  disconnected,
+}
 
 typedef BrokerStatus = ({BrokerState state, String? host});
+
+enum _HostResult { connected, unreachable, handshakeFailed }
 
 class BrokerConnector {
   BrokerConnector({
@@ -38,9 +47,9 @@ class BrokerConnector {
   Future<void> run() async {
     const delays = [1, 2, 5, 10];
     var step = 0;
+    if (!_stopped) onStatus((state: BrokerState.connecting, host: null));
     while (!_stopped) {
-      onStatus((state: BrokerState.connecting, host: null));
-      final live = await _race();
+      final (live, handshakeFailed) = await _race();
       if (_stopped) {
         live?.close();
         return;
@@ -49,7 +58,7 @@ class BrokerConnector {
         _live = live;
         step = 0;
         onStatus((state: BrokerState.connected, host: live.host));
-        onMessage(live.theme);
+        onMessage(live.initialSessions);
         while (!_stopped) {
           final message = await live.next();
           if (message == null || _stopped) break;
@@ -57,9 +66,14 @@ class BrokerConnector {
         }
         _live = null;
         live.close();
-        if (_stopped) return;
-        onStatus((state: BrokerState.connecting, host: null));
       }
+      if (_stopped) return;
+      onStatus((
+        state: handshakeFailed
+            ? BrokerState.retryingHandshake
+            : BrokerState.retrying,
+        host: null,
+      ));
       if (_stopped) return;
       final delay = _retryWait = Completer<void>();
       _retryTimer = Timer(Duration(seconds: delays[step]), delay.complete);
@@ -70,12 +84,13 @@ class BrokerConnector {
     }
   }
 
-  Future<_Host?> _race() async {
+  Future<(_Host?, bool)> _race() async {
     final attempts = _attempts = <_Host>[];
     final result = _raceResult = Completer<_Host?>();
     final tried = <String>{};
     var pending = 0;
     var discovering = false;
+    var handshakeFailed = false;
     void settle() {
       if (!result.isCompleted && pending == 0 && !discovering) {
         result.complete(null);
@@ -88,12 +103,13 @@ class BrokerConnector {
       attempts.add(attempt);
       pending++;
       unawaited(
-        attempt.authenticate().then((ok) {
+        attempt.authenticate().then((outcome) {
           pending--;
           if (result.isCompleted) return;
-          if (ok) {
+          if (outcome == _HostResult.connected) {
             result.complete(attempt);
           } else {
+            handshakeFailed |= outcome == _HostResult.handshakeFailed;
             settle();
           }
         }),
@@ -121,7 +137,7 @@ class BrokerConnector {
       if (attempt != winner) attempt.close();
     }
     _attempts = [];
-    return winner;
+    return (winner, winner == null && handshakeFailed);
   }
 
   void send(AppMessage message) {
@@ -153,11 +169,11 @@ class _Host {
   StreamIterator<Object?>? _frames;
   bool _closed = false;
   late final ({Uint8List appToBroker, Uint8List brokerToApp}) _keys;
-  late final JsonMap theme;
+  late final JsonMap initialSessions;
   int _outgoing = 1;
   int _incoming = 0;
 
-  Future<bool> authenticate() async {
+  Future<_HostResult> authenticate() async {
     try {
       final url = Uri(scheme: 'ws', host: host, port: port, path: '/');
       final socket =
@@ -171,16 +187,19 @@ class _Host {
                 return socket;
               })
               .timeout(const Duration(seconds: 3));
-      if (_closed) return false;
+      if (_closed) return _HostResult.unreachable;
       final frames = StreamIterator<Object?>(socket);
       _frames = frames;
       await _handshake(socket, frames).timeout(const Duration(seconds: 10));
-      if (_closed) return false;
+      if (_closed) return _HostResult.unreachable;
       socket.pingInterval = const Duration(seconds: 25);
-      return true;
+      return _HostResult.connected;
     } catch (_) {
+      final outcome = _socket == null
+          ? _HostResult.unreachable
+          : _HostResult.handshakeFailed;
       close(4001);
-      return false;
+      return outcome;
     }
   }
 
@@ -195,16 +214,20 @@ class _Host {
       throw const FormatException('Invalid broker challenge');
     }
     final key = wire.deriveHelloKey(pairingKey, challenge.challenge);
-    final hello = HelloMessage(challenge.challenge, 'fluorine-android/0.1.0');
+    final hello = HelloMessage(
+      challenge.challenge,
+      'cellpi-android/0.1.0',
+      visibleChat: true,
+    );
     final frame = wire.seal(key, _outgoing, hello.toJson());
     socket.add(frame);
     _keys = wire.deriveTrafficKeys(key, frame);
 
     final initial = await _read(frames);
-    if (initial == null || BrokerMessage.fromJson(initial) is! ThemeMessage) {
-      throw const FormatException('Missing authenticated broker theme');
+    if (initial == null || BrokerMessage.fromJson(initial) is! SessionsMessage) {
+      throw const FormatException('Missing authenticated session directory');
     }
-    theme = initial;
+    initialSessions = initial;
   }
 
   Future<JsonMap?> _read(StreamIterator<Object?> frames) async {

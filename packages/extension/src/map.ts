@@ -1,5 +1,5 @@
 import type { MessageStartEvent, SessionEntry } from "@earendil-works/pi-coding-agent";
-import type { ChatItem, ExtToBroker } from "@fluorine/protocol";
+import type { ChatItem, ExtToBroker } from "@cellpi/protocol";
 
 type Message = MessageStartEvent["message"];
 type Content = Extract<Message, { role: "user" | "assistant" }>["content"];
@@ -64,28 +64,40 @@ export function toolEndToItem(
 
 export function entriesToItems(entries: SessionEntry[]): ChatItem[] {
   const items = new Map<string, ChatItem>();
+  const seen = new Set<string>();
+  function retain(item: ChatItem | null) {
+    if (!item) return;
+    if (!items.has(item.id)) {
+      // An evicted ID stays in its original position, outside the window.
+      if (seen.has(item.id)) return;
+      seen.add(item.id);
+      if (items.size === 50) {
+        const oldest = items.keys().next();
+        if (!oldest.done) items.delete(oldest.value);
+      }
+    }
+    items.set(item.id, item);
+  }
   for (const entry of entries) {
     if (entry.type !== "message") continue;
     const { message } = entry;
-    const item = messageToItem(entry.id, message);
-    if (item) items.set(item.id, item);
-    const error = messageErrorToItem(entry.id, message);
-    if (error) items.set(error.id, error);
+    retain(messageToItem(entry.id, message));
+    retain(messageErrorToItem(entry.id, message));
     if (message.role === "assistant") {
       for (const part of message.content) {
         if (part.type !== "toolCall") continue;
-        const tool = toolStartToItem(
-          { toolCallId: part.id, toolName: part.name, args: part.arguments },
-          message.timestamp,
+        retain(
+          toolStartToItem(
+            { toolCallId: part.id, toolName: part.name, args: part.arguments },
+            message.timestamp,
+          ),
         );
-        items.set(tool.id, tool);
       }
     } else if (message.role === "toolResult") {
-      const tool = toolEndToItem(message, message.timestamp, items.get(message.toolCallId));
-      items.set(tool.id, tool);
+      retain(toolEndToItem(message, message.timestamp, items.get(message.toolCallId)));
     }
   }
-  return [...items.values()].slice(-50);
+  return [...items.values()];
 }
 
 export function outcomeOf(messages: Message[]): Outcome {

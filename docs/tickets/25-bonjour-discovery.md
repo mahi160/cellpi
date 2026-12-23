@@ -15,7 +15,7 @@ The pairing QR freezes the Mac's addresses. After the Mac joins a new network, i
 
 ## Done when
 
-- [x] The broker keeps `dns-sd -R fluorine _fluorine._tcp local 47821` running while it runs.
-- [x] The app adds the IPv4 addresses it finds for `_fluorine._tcp` to each connection race, alongside the paired hosts.
+- [x] The broker keeps `dns-sd -R cellpi _cellpi._tcp local 47821` running while it runs.
+- [x] The app adds the IPv4 addresses it finds for `_cellpi._tcp` to each connection race, alongside the paired hosts.
 - [x] A connector test covers a broker reachable only through a discovered host.
 - [x] `vp check`, `vp test`, `flutter analyze`, and `flutter test` pass.

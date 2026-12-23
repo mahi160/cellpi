@@ -8,7 +8,7 @@ import type {
   Question,
   SessionSummary,
   SlashCommand,
-} from "@fluorine/protocol";
+} from "@cellpi/protocol";
 
 type Connection = (message: BrokerToExt) => void;
 type History = { items: ChatItem[]; questions: Question[]; commands: SlashCommand[] };
@@ -19,7 +19,6 @@ type HistoryRequest = {
 };
 type Entry = {
   summary: SessionSummary;
-  items: ChatItem[];
   questions: Map<string, Question>;
   history: Map<string, HistoryRequest>;
 };
@@ -37,47 +36,50 @@ const historyLimit = 50;
 
 export class Registry extends EventEmitter<RegistryEvents> {
   readonly #entries = new Map<Connection, Entry>();
+  readonly #retired = new WeakSet<Connection>();
 
   receive(connection: Connection, message: ExtToBroker) {
+    if (this.#retired.has(connection)) return;
     const entry = this.#entries.get(connection);
     if (message.t === "register") {
       if (entry?.summary.id === message.session.id) {
         Object.assign(entry.summary, message.session, { updatedAt: Date.now() });
       } else {
         if (entry) this.#cancelHistory(entry);
+        const replaced = this.#find(message.session.id);
         this.#entries.set(connection, {
           summary: { ...message.session, status: "idle", lastLine: "", updatedAt: Date.now() },
-          items: [],
           questions: new Map(),
           history: new Map(),
         });
+        if (replaced) {
+          const [displaced, previous] = replaced;
+          this.#retired.add(displaced);
+          this.#entries.delete(displaced);
+          this.#cancelHistory(previous);
+          for (const questionId of previous.questions.keys()) {
+            this.emit("question_closed", message.session.id, questionId);
+          }
+        }
       }
       this.emit("sessions", message.session.id);
       return;
     }
     if (!entry) return;
 
-    const { summary, items, questions, history } = entry;
+    const { summary, questions, history } = entry;
     const firstPending = questions.size === 0;
     switch (message.t) {
       case "status":
         summary.status = message.status;
         if (message.lastLine !== undefined) summary.lastLine = message.lastLine.slice(0, 120);
         break;
-      case "item": {
-        const index = items.findIndex(({ id }) => id === message.item.id);
-        if (index === -1) {
-          items.push(message.item);
-          if (items.length > historyLimit) items.shift();
-        } else {
-          items[index] = message.item;
-        }
+      case "item":
         if (message.item.role === "assistant") {
           const text = message.item.text;
           summary.lastLine = text.slice(text.lastIndexOf("\n") + 1).slice(0, 120);
         }
         break;
-      }
       case "question":
         questions.set(message.question.id, message.question);
         break;
@@ -104,8 +106,11 @@ export class Registry extends EventEmitter<RegistryEvents> {
     }
 
     summary.updatedAt = Date.now();
+    if (message.t === "item") {
+      this.emit("item", summary.id, message.item);
+      return;
+    }
     this.emit("sessions", summary.id);
-    if (message.t === "item") this.emit("item", summary.id, message.item);
     if (message.t === "question") this.emit("question", summary.id, message.question, firstPending);
     if (message.t === "question_closed")
       this.emit("question_closed", summary.id, message.questionId);

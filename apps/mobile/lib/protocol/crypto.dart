@@ -11,7 +11,7 @@ const _minimumFrame = _nonceLength + nacl.SecretBox.macBytes;
 const _maxSequence = 9007199254740991;
 
 Uint8List deriveHelloKey(Uint8List pairingKey, String challenge) =>
-    _hmac(pairingKey, utf8.encode('fluorine-v1/hello\x00$challenge'));
+    _hmac(pairingKey, utf8.encode('cellpi-v1/hello\x00$challenge'));
 
 ({Uint8List appToBroker, Uint8List brokerToApp}) deriveTrafficKeys(
   Uint8List helloKey,
@@ -23,7 +23,7 @@ Uint8List deriveHelloKey(Uint8List pairingKey, String challenge) =>
   }
   final nonce = Uint8List.sublistView(bytes, 0, _nonceLength);
   Uint8List derive(String label) =>
-      _hmac(helloKey, [...utf8.encode('fluorine-v1/$label\x00'), ...nonce]);
+      _hmac(helloKey, [...utf8.encode('cellpi-v1/$label\x00'), ...nonce]);
   return (
     appToBroker: derive('app-to-broker'),
     brokerToApp: derive('broker-to-app'),

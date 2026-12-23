@@ -16,14 +16,14 @@ Every interactive pi session reports itself to the broker and obeys `open`, `pro
 
 ## Constraints
 
-- External runtime imports are limited to Node built-ins and host-provided `@earendil-works/*` modules. Relative imports within this extension are allowed. Use `import type` for anything from `@fluorine/protocol`. pi loads this package from a local path and installs nothing for it.
+- External runtime imports are limited to Node built-ins and host-provided `@earendil-works/*` modules. Relative imports within this extension are allowed. Use `import type` for anything from `@cellpi/protocol`. pi loads this package from a local path and installs nothing for it.
 - Start nothing in the factory. Open a fresh connection in `session_start` and close it in `session_shutdown` (idempotent), including when pi switches sessions.
 - Stay silent in child pi processes (`process.env.PI_CHILD`) and when `ctx.mode !== "tui"`.
 - A missing broker must never break pi: retry the socket every 5 s quietly, and drop outgoing messages while disconnected (re-`register` on reconnect).
 
 ## Do
 
-1. `src/link.ts`: a socket client to `~/.local/state/fluorine/broker.sock` with NDJSON framing, `send(msg: ExtToBroker)`, `onMessage(cb)`, auto-reconnect.
+1. `src/link.ts`: a socket client to `~/.local/state/cellpi/broker.sock` with NDJSON framing, `send(msg: ExtToBroker)`, `onMessage(cb)`, auto-reconnect.
 2. `src/index.ts`, the extension factory:
    - Keep the latest `ctx` from every handler in a variable; socket handlers act through it.
    - `session_start` → connect; `register` with `SessionInfo`. The tmux label comes from `pi.exec("tmux", ["display-message", "-p", "-t", process.env.TMUX_PANE, "#S:#I #W"])` when `TMUX_PANE` is set; on failure, `tmux: null`.

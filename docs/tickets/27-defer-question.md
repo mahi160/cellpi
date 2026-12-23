@@ -1,6 +1,6 @@
 # 27 — Scope writing mode to question identity
 
-- **Status:** ready-for-agent
+- **Status:** done
 - **Size:** S
 - **Minimum model:** Luna / Haiku
 - **Blocked by:** None (can start immediately)
@@ -20,6 +20,6 @@ Do not change question ordering or draft storage. If the contract changes, updat
 
 ## Done when
 
-- [ ] Deferral survives updates to the same question. Back clears it. Closing the deferred question or switching to another shows the appropriate panel.
-- [ ] Widget test: defer A, close A remotely, then receive B. B appears without another tap, including when both updates arrive before a frame.
-- [ ] Pass `flutter analyze` and `flutter test` in `apps/mobile`.
+- [x] Deferral survives updates to the same question. Back clears it. Closing the deferred question or switching to another shows the appropriate panel.
+- [x] Widget test: defer A, close A remotely, then receive B. B appears without another tap, including when both updates arrive before a frame.
+- [x] Pass `flutter analyze` and `flutter test` in `apps/mobile`.

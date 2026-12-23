@@ -1,5 +1,5 @@
 import type { ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
-import type { ExtToBroker } from "@fluorine/protocol";
+import type { ExtToBroker } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import { Questions } from "../src/questions.ts";
 

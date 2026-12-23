@@ -2,8 +2,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:fluorine/protocol/crypto.dart';
-import 'package:fluorine/protocol/messages.dart';
+import 'package:cellpi/protocol/crypto.dart';
+import 'package:cellpi/protocol/messages.dart';
 
 void main() {
   const seq = 1;

@@ -1,24 +1,30 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../protocol/input_limits.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
+import '../ui/theme.dart';
 
 class Composer extends StatefulWidget {
   const Composer({
     super.key,
+    required this.controller,
     required this.connected,
     required this.working,
     required this.waiting,
     required this.commands,
     required this.send,
     required this.stop,
+    this.header,
   });
+  final TextEditingController controller;
   final bool connected;
   final bool working;
   final bool waiting;
   final List<SlashCommand> commands;
   final void Function(String, DeliverAs?) send;
   final VoidCallback stop;
+  final Widget? header;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -27,7 +33,7 @@ class Composer extends StatefulWidget {
 class _ComposerState extends State<Composer> {
   static final _commandName = RegExp(r'^/([^\s]+)');
   static final _commandPrefix = RegExp(r'^/[^\s]*$');
-  final _text = TextEditingController();
+  TextEditingController get _text => widget.controller;
   DeliverAs _mode = DeliverAs.followUp;
 
   @override
@@ -47,7 +53,7 @@ class _ComposerState extends State<Composer> {
   bool get _canSend =>
       widget.connected &&
       _text.text.trim().isNotEmpty &&
-      _text.text.length <= 20000 &&
+      textLimitError(_text.text.trim()) == null &&
       !_blockedCommand;
 
   void _select(SlashCommand command) {
@@ -58,54 +64,49 @@ class _ComposerState extends State<Composer> {
     );
   }
 
-  Widget _commandSuggestions(BuildContext context) {
+  List<SlashCommand> get _matches {
     final text = _text.text.trimLeft();
-    final matches = _commandPrefix.hasMatch(text)
-        ? widget.commands
-              .where((command) => command.name.startsWith(text.substring(1)))
-              .toList()
-        : const <SlashCommand>[];
-    // Leave room for the app bar and composer when the keyboard reduces the viewport.
-    final height =
-        (MediaQuery.sizeOf(context).height -
-                MediaQuery.viewInsetsOf(context).bottom -
-                (widget.working ? 260 : 210))
-            .clamp(0.0, 144.0);
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        if (matches.isNotEmpty && height > 0)
-          ConstrainedBox(
-            constraints: BoxConstraints(maxHeight: height),
-            child: ListView.builder(
-              shrinkWrap: true,
-              itemCount: matches.length,
-              itemBuilder: (_, index) {
-                final command = matches[index];
-                final description = command.description;
-                return ListTile(
-                  title: Text('/${command.name}'),
-                  subtitle: description == null
-                      ? null
-                      : Text(
-                          description,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                  onTap: () => _select(command),
-                );
-              },
-            ),
-          ),
-        if (_blockedCommand)
-          Text(
-            'Pi is busy. Wait before sending a command.',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
-      ],
-    );
+    if (!widget.connected || !_commandPrefix.hasMatch(text)) return const [];
+    return widget.commands
+        .where((command) => command.name.startsWith(text.substring(1)))
+        .toList();
   }
+
+  Widget _commandSuggestions(List<SlashCommand> matches) => LayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.maxHeight < kMinInteractiveDimension) {
+        return const SizedBox.shrink();
+      }
+      return ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 144),
+        child: ListView.builder(
+          primary: false,
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          itemCount: matches.length,
+          itemBuilder: (_, index) {
+            final command = matches[index];
+            final description = command.description;
+            return ListTile(
+              title: Text(
+                '/${command.name}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: description == null
+                  ? null
+                  : Text(
+                      description,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+              onTap: () => _select(command),
+            );
+          },
+        ),
+      );
+    },
+  );
 
   void _send() {
     if (!_canSend) return;
@@ -123,78 +124,127 @@ class _ComposerState extends State<Composer> {
       ),
       child: SafeArea(
         top: false,
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.connected)
-                ListenableBuilder(
-                  listenable: _text,
-                  builder: (context, _) => _commandSuggestions(context),
-                ),
-              if (widget.working)
-                SegmentedButton<DeliverAs>(
-                  segments: const [
-                    ButtonSegment(value: DeliverAs.steer, label: Text('Steer')),
-                    ButtonSegment(
-                      value: DeliverAs.followUp,
-                      label: Text('Follow-up'),
-                    ),
-                  ],
-                  showSelectedIcon: false,
-                  selected: {_mode},
-                  onSelectionChanged: widget.connected
-                      ? (value) => setState(() => _mode = value.single)
-                      : null,
-                ),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Expanded(
-                    child: TextField(
-                      controller: _text,
-                      enabled: widget.connected,
-                      minLines: 1,
-                      maxLines: 5,
-                      maxLength: 20000,
-                      decoration: InputDecoration(
-                        hintText: widget.connected
-                            ? 'Message pi'
-                            : 'Disconnected',
-                        counterText: '',
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxHeight < 200;
+            final labelSize = MediaQuery.textScalerOf(context).scale(14);
+            final inlineMode = compact || constraints.maxWidth < labelSize * 13 + 48;
+            final gutter = compact ? 4.0 : 10.0;
+            final padding = EdgeInsets.fromLTRB(16, gutter, 12, gutter);
+            return Padding(
+              padding: padding,
+              child: ListenableBuilder(
+                listenable: _text,
+                builder: (context, _) {
+                  final matches = _matches;
+                  return Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      if (widget.header case final header?)
+                        Flexible(child: SingleChildScrollView(child: header)),
+                      if (matches.isNotEmpty)
+                        Flexible(child: _commandSuggestions(matches)),
+                      ConstrainedBox(
+                        constraints: BoxConstraints(
+                          maxHeight: constraints.deflate(padding).maxHeight,
+                        ),
+                        child: _controls(context, inlineMode),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ListenableBuilder(
-                    listenable: _text,
-                    builder: (_, _) => IconButton.filled(
-                      tooltip: 'Send prompt',
-                      icon: const Icon(Icons.send),
-                      onPressed: _canSend ? _send : null,
-                    ),
-                  ),
-                  if (widget.working)
-                    IconButton(
-                      tooltip: 'Stop run',
-                      color: colors.error,
-                      icon: const Icon(Icons.stop_circle_outlined),
-                      onPressed: widget.connected ? widget.stop : null,
-                    ),
-                ],
+                    ],
+                  );
+                },
               ),
-            ],
-          ),
+            );
+          },
         ),
       ),
     );
   }
 
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
+  Widget _controls(BuildContext context, bool inlineMode) {
+    final colors = Theme.of(context).colorScheme;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (widget.connected && _blockedCommand)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              'Pi is busy. Wait before sending a command.',
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+          ),
+        if (widget.working && !inlineMode)
+          SegmentedButton<DeliverAs>(
+            segments: const [
+              ButtonSegment(value: DeliverAs.steer, label: Text('Steer')),
+              ButtonSegment(value: DeliverAs.followUp, label: Text('Follow-up')),
+            ],
+            showSelectedIcon: false,
+            selected: {_mode},
+            onSelectionChanged: widget.connected
+                ? (value) => setState(() => _mode = value.single)
+                : null,
+          ),
+        Flexible(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _text,
+                  style: TextStyle(
+                    color: readableOn(
+                      colors.onSurface,
+                      colors.surfaceContainer,
+                    ),
+                  ),
+                  enabled: widget.connected,
+                  minLines: 1,
+                  maxLines: 5,
+                  onSubmitted: (_) => _send(),
+                  decoration: InputDecoration(
+                    hintText: widget.connected ? 'Message pi' : 'Disconnected',
+                    errorText: textLimitError(_text.text.trim()),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (widget.working && inlineMode)
+                PopupMenuButton<DeliverAs>(
+                  tooltip: _mode == DeliverAs.steer
+                      ? 'Delivery: Steer'
+                      : 'Delivery: Follow-up',
+                  icon: const Icon(Icons.tune),
+                  enabled: widget.connected,
+                  initialValue: _mode,
+                  onSelected: (mode) => setState(() => _mode = mode),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: DeliverAs.steer, child: Text('Steer')),
+                    PopupMenuItem(
+                      value: DeliverAs.followUp,
+                      child: Text('Follow-up'),
+                    ),
+                  ],
+                ),
+              IconButton.filled(
+                tooltip: 'Send prompt',
+                icon: const Icon(Icons.send),
+                onPressed: _canSend ? _send : null,
+              ),
+              if (widget.working)
+                IconButton(
+                  tooltip: 'Stop run',
+                  color: colors.error,
+                  icon: const Icon(Icons.stop_circle_outlined),
+                  onPressed: widget.connected ? widget.stop : null,
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
   }
 }
