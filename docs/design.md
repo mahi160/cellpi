@@ -45,7 +45,9 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 
 ## Session model
 
-Each active pi extension runtime opens one Unix-socket connection and registers at most one session. On `/new`, `/resume`, or fork, pi shuts down the old runtime and starts a new one. The broker drops the old registration when that socket closes; the new extension registers on a fresh connection. A model change re-registers the same session on its existing connection.
+Each active pi extension runtime opens one Unix-socket connection and registers at most one session. On `/new`, `/resume`, or fork, pi shuts down the old runtime and starts a new one. The broker drops an owned registration when its socket closes; the new extension registers on a fresh connection. A model change re-registers the same session on its existing connection, updating metadata without resetting status, questions or pending history.
+
+Each session ID has one owner. When another socket registers that ID, it takes over the existing row and all commands route to it. The broker resets runtime state, rejects the old owner's pending history, and sends `question_closed` for its pending questions. Existing live subscriptions remain keyed by session ID. The displaced socket stays open so it does not automatically reconnect, but all further session messages (including registrations) and its eventual disconnect are ignored. Other sessions are unaffected. No wire changes.
 
 `SessionInfo`:
 

@@ -81,29 +81,34 @@ async function fixture(
   }
 }
 
-async function extension(path: string, registry: Registry, sessionId: string) {
+async function extension(
+  path: string,
+  registry: Registry,
+  sessionId: string,
+  model: string | null = null,
+) {
   const socket = connect(path);
   await once(socket, "connect");
   const lines = on(createInterface({ input: socket }), "line", { close: ["close"] });
   function send(...messages: ExtToBroker[]) {
     socket.write(messages.map((message) => JSON.stringify(message) + "\n").join(""));
   }
+  const session = {
+    id: sessionId,
+    pid: 123,
+    cwd: "/example",
+    project: "example",
+    tmux: null,
+    model,
+  };
   const registered = once(registry, "sessions");
-  send({
-    t: "register",
-    session: {
-      id: sessionId,
-      pid: 123,
-      cwd: "/example",
-      project: "example",
-      tmux: null,
-      model: null,
-    },
-  });
+  send({ t: "register", session });
   await registered;
   return {
+    session,
     send,
     close: () => socket.end(),
+    closed: () => once(socket, "close"),
     async receive(): Promise<unknown> {
       const next = await lines.next();
       const line: unknown = next.value?.[0];
@@ -289,6 +294,116 @@ test("routes commands and questions and keeps a connection alive after an invali
         questionId: "q",
       });
     }
+  });
+});
+
+test("a second runtime takes over a session without inheriting old requests or questions", async () => {
+  await fixture(async ({ key, url, path, registry }) => {
+    const first = await extension(path, registry, "one", "old");
+    await extension(path, registry, "two");
+    const oldQuestion = { id: "q", kind: "confirm", title: "Old?", answerable: true } as const;
+    const waiting = once(registry, "question");
+    first.send({ t: "question", question: oldQuestion });
+    await waiting;
+
+    const app = await phone(url, key);
+    app.hello();
+    expect(await app.receive()).toMatchObject({ t: "theme" });
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+    expect(await app.receive()).toEqual({ t: "question", sessionId: "one", question: oldQuestion });
+    expect(await app.receive()).toEqual({ t: "synced" });
+
+    async function openOn(ext: typeof first, requestId: string) {
+      app.send({ t: "open", sessionId: "one", requestId });
+      const request = await ext.receive();
+      if (
+        typeof request !== "object" ||
+        request === null ||
+        !("t" in request) ||
+        request.t !== "open" ||
+        !("requestId" in request) ||
+        typeof request.requestId !== "string"
+      ) {
+        throw new Error("Expected an extension history request");
+      }
+      return request.requestId;
+    }
+
+    const oldRequest = await openOn(first, "old");
+    const replacement = await extension(path, registry, "one", "new");
+    expect(await app.receive()).toEqual({
+      t: "question_closed",
+      sessionId: "one",
+      questionId: "q",
+    });
+    const takeover = await app.receive();
+    expect(takeover).toMatchObject({
+      t: "sessions",
+      sessions: expect.arrayContaining([
+        expect.objectContaining({ id: "one", model: "new" }),
+        expect.objectContaining({ id: "two" }),
+      ]),
+    });
+    expect(takeover).toHaveProperty("sessions.length", 2);
+    expect(await app.receive()).toEqual({ t: "history_error", sessionId: "one", requestId: "old" });
+
+    const question = { ...oldQuestion, title: "New?" };
+    replacement.send(
+      { t: "question", question },
+      { t: "status", status: "working", lastLine: "Still working" },
+    );
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+    expect(await app.receive()).toEqual({ t: "question", sessionId: "one", question });
+    expect(await app.receive()).toMatchObject({ t: "sessions" });
+
+    app.send({ t: "prompt", sessionId: "one", text: "Continue" });
+    app.send({ t: "abort", sessionId: "one" });
+    app.send({ t: "answer", sessionId: "one", questionId: "q", value: false });
+    expect(await replacement.receive()).toEqual({
+      t: "prompt",
+      text: "Continue",
+      deliverAs: "followUp",
+    });
+    expect(await replacement.receive()).toEqual({ t: "abort" });
+    expect(await replacement.receive()).toEqual({ t: "answer", questionId: "q", value: false });
+    const currentRequest = await openOn(replacement, "current");
+
+    const disconnected = first.closed();
+    first.send(
+      { t: "register", session: first.session },
+      { t: "status", status: "error", lastLine: "Stale" },
+      { t: "question_closed", questionId: "q" },
+      { t: "history", requestId: oldRequest, items: [], commands: [] },
+    );
+    first.close();
+    await disconnected;
+
+    replacement.send(
+      { t: "register", session: { ...replacement.session, model: "refreshed" } },
+      { t: "history", requestId: currentRequest, items: [], commands: [] },
+    );
+    const refreshed = await app.receive();
+    expect(refreshed).toMatchObject({
+      t: "sessions",
+      sessions: expect.arrayContaining([
+        expect.objectContaining({
+          id: "one",
+          model: "refreshed",
+          status: "working",
+          lastLine: "Still working",
+        }),
+        expect.objectContaining({ id: "two" }),
+      ]),
+    });
+    expect(refreshed).toHaveProperty("sessions.length", 2);
+    expect(await app.receive()).toEqual({
+      t: "history",
+      sessionId: "one",
+      requestId: "current",
+      items: [],
+      questions: [question],
+      commands: [],
+    });
   });
 });
 

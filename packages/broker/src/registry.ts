@@ -37,20 +37,32 @@ const historyLimit = 50;
 
 export class Registry extends EventEmitter<RegistryEvents> {
   readonly #entries = new Map<Connection, Entry>();
+  readonly #retired = new WeakSet<Connection>();
 
   receive(connection: Connection, message: ExtToBroker) {
+    if (this.#retired.has(connection)) return;
     const entry = this.#entries.get(connection);
     if (message.t === "register") {
       if (entry?.summary.id === message.session.id) {
         Object.assign(entry.summary, message.session, { updatedAt: Date.now() });
       } else {
         if (entry) this.#cancelHistory(entry);
+        const replaced = this.#find(message.session.id);
         this.#entries.set(connection, {
           summary: { ...message.session, status: "idle", lastLine: "", updatedAt: Date.now() },
           items: [],
           questions: new Map(),
           history: new Map(),
         });
+        if (replaced) {
+          const [displaced, previous] = replaced;
+          this.#retired.add(displaced);
+          this.#entries.delete(displaced);
+          this.#cancelHistory(previous);
+          for (const questionId of previous.questions.keys()) {
+            this.emit("question_closed", message.session.id, questionId);
+          }
+        }
       }
       this.emit("sessions", message.session.id);
       return;
