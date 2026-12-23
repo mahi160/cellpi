@@ -3,8 +3,8 @@
 set -euo pipefail
 
 version="${1:?usage: scripts/release.sh X.Y.Z}"
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Version must be X.Y.Z" >&2; exit 1; }
 root="$(cd "$(dirname "$0")/.." && pwd)"
+bash "$root/scripts/android-version.sh" "$@" >/dev/null
 
 [[ -z "$(git -C "$root" status --porcelain)" ]] || { echo "Commit your changes first" >&2; exit 1; }
 git -C "$root" fetch --quiet origin main
