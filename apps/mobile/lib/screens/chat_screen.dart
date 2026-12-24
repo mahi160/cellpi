@@ -255,19 +255,46 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
-  /// The project over its model; tapping opens the model and thinking picker.
+  /// Thinking level and context used of the window, whichever are known.
+  String _usage(SessionSummary session) {
+    String short(int tokens) => tokens >= 1000000
+        ? '${(tokens / 1000000).toStringAsFixed(tokens % 1000000 == 0 ? 0 : 1)}M'
+        : tokens >= 1000
+        ? '${(tokens / 1000).round()}k'
+        : '$tokens';
+    final context = switch (session.contextUsage) {
+      null => null,
+      (tokens: null, :final window) => '? / ${short(window)}',
+      (:final tokens?, :final window) =>
+        '${short(tokens)} / ${short(window)}'
+            '${window > 0 ? ' (${(tokens * 100 / window).round()}%)' : ''}',
+    };
+    return [
+      if (session.thinking case final level?)
+        level == 'off' ? 'thinking off' : level,
+      ?context,
+    ].join(' · ');
+  }
+
+  /// The project, its model, then thinking and context; tapping opens the picker.
   Widget _title(BuildContext context, SessionSummary? session, bool connected) {
     final project = Text(
       session?.project ?? 'Session',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final model = session == null ? null : modelLabel(session);
-    if (model == null) return project;
+    final ref = session?.model;
+    if (session == null || ref == null) return project;
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final canSwitch =
         connected && widget.store.modelsFor(widget.sessionId).isNotEmpty;
+    Widget line(String text) => Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(color: muted),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     final title = ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 48),
       child: Column(
@@ -279,17 +306,12 @@ class _ChatScreenState extends State<ChatScreen> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(
-                child: Text(
-                  model,
-                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              Flexible(child: line(ref.replaceFirst('/', ' · '))),
               if (canSwitch) Icon(Icons.expand_more, size: 16, color: muted),
             ],
           ),
+          if (_usage(session) case final usage when usage.isNotEmpty)
+            line(usage),
         ],
       ),
     );
@@ -340,7 +362,8 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     return Scaffold(
       appBar: AppBar(
-        toolbarHeight: 64,
+        // Room for the title's three lines at its largest clamped text scale.
+        toolbarHeight: session?.model == null ? 64 : 92,
         scrolledUnderElevation: 0,
         title: _title(context, session, connected),
         bottom: host == null && session == null ? null : PreferredSize(

@@ -61,7 +61,12 @@ const cellpi: ExtensionFactory = (pi) => {
   }
 
   function sendStatus() {
-    link.send({ t: "status", status: waiting || questions.hasPending ? "waiting" : status });
+    const usage = current?.getContextUsage();
+    link.send({
+      t: "status",
+      status: waiting || questions.hasPending ? "waiting" : status,
+      ...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow } } : {}),
+    });
   }
 
   function register() {
@@ -316,6 +321,14 @@ const cellpi: ExtensionFactory = (pi) => {
 
   pi.on("thinking_level_select", (_, ctx) => {
     if (updateContext(ctx)) register();
+  });
+
+  pi.on("turn_end", (_, ctx) => {
+    if (updateContext(ctx)) sendStatus();
+  });
+
+  pi.on("session_compact", (_, ctx) => {
+    if (updateContext(ctx)) sendStatus();
   });
 
   pi.on("agent_start", (_, ctx) => {

@@ -70,6 +70,7 @@ final class SessionSummary {
     required this.updatedAt,
     this.images = false,
     this.thinking,
+    this.contextUsage,
   });
 
   final String id;
@@ -86,8 +87,12 @@ final class SessionSummary {
   final bool images;
   final String? thinking;
 
+  /// Tokens in context, unknown just after compaction, of the model's window.
+  final ({int? tokens, int window})? contextUsage;
+
   factory SessionSummary.fromJson(JsonMap json) {
     final tmux = json.read<JsonMap?>('tmux');
+    final usage = json.readOptional<JsonMap>('context');
     return SessionSummary(
       id: json.read<String>('id'),
       pid: json.read<int>('pid'),
@@ -100,6 +105,12 @@ final class SessionSummary {
       updatedAt: json.read<int>('updatedAt'),
       images: json.readOptional<bool>('images') == true,
       thinking: json.readOptional<String>('thinking'),
+      contextUsage: usage == null
+          ? null
+          : (
+              tokens: usage.read<int?>('tokens'),
+              window: usage.read<int>('window'),
+            ),
     );
   }
 

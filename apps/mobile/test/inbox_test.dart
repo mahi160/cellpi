@@ -1,5 +1,6 @@
 import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:cellpi/state/store.dart';
+import 'package:cellpi/widgets/device_segment.dart';
 import 'package:cellpi/ui/theme.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -55,6 +56,9 @@ void _ask(String hostId, String sessionId, String title, {String kind = 'confirm
       'sessionId': sessionId,
       'question': {'id': 'q', 'kind': kind, 'title': title, 'answerable': true},
     });
+
+Finder heading(String text) =>
+    find.descendant(of: find.byType(ListView), matching: find.text(text));
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,15 +118,42 @@ void main() {
       for (final text in ['stuck', 'busy', 'quiet', 'broken']) top(tester, text),
     ];
     expect(order, [...order]..sort());
-    expect(find.text('Earlier'), findsOneWidget);
-    expect(find.text('All'), findsNothing);
+    expect(heading('Earlier'), findsOneWidget);
+    expect(find.byType(DeviceSegment), findsNothing);
 
     // A disconnected host's sessions are no longer working or waiting.
     _host('mac', 'Mac', 0, state: 'retrying');
     await tester.pumpAndSettle();
     expect(find.text('Offline'), findsNWidgets(4));
-    expect(find.text('Needs you'), findsNothing);
-    expect(find.text('Working'), findsNothing);
+    expect(heading('Needs you'), findsNothing);
+    expect(heading('Working'), findsNothing);
+  });
+
+  testWidgets('the state filter shows one section and keeps typed answers', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.reset);
+    _host('mac', 'Mac', 0);
+    _sessions('mac', {'stuck': 'waiting', 'busy': 'working', 'quiet': 'idle'});
+    _ask('mac', 'stuck', 'Name the build', kind: 'input');
+    await show(tester);
+    await tester.enterText(find.byType(TextField), 'Preview');
+    Finder chip(String label) => find.widgetWithText(FilterChip, label);
+
+    await tester.tap(chip('Working'));
+    await tester.pumpAndSettle();
+    expect(find.text('busy'), findsOneWidget);
+    expect(find.text('quiet'), findsNothing);
+    expect(find.text('Name the build'), findsNothing);
+    // The hidden question still says it is waiting.
+    expect(chip('Needs you · 1'), findsOneWidget);
+
+    await tester.tap(chip('Working'));
+    await tester.pumpAndSettle();
+    expect(find.text('quiet'), findsOneWidget);
+    expect(find.text('Preview'), findsOneWidget);
   });
 
   testWidgets('a new question never moves a card, and answers go to their own', (
@@ -177,7 +208,7 @@ void main() {
     await tester.tap(segment('devbox'));
     await tester.pumpAndSettle();
     expect(find.text('Name the build'), findsNothing);
-    expect(find.text('Needs you'), findsNothing);
+    expect(heading('Needs you'), findsNothing);
     expect(find.text('site'), findsOneWidget);
     // The hidden device still says it is waiting.
     expect(
@@ -195,7 +226,7 @@ void main() {
       callback({'type': 'hostRemoved', 'hostId': 'mac', 'revision': 'mac'});
     }
     await tester.pumpAndSettle();
-    expect(find.text('All'), findsNothing);
+    expect(find.byType(DeviceSegment), findsNothing);
     expect(find.text('site'), findsOneWidget);
   });
 

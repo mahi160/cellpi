@@ -50,7 +50,7 @@ test("tracks sessions on separate sockets and routes history to the current sess
       ).toEqual(["one", "two"]);
 
       changed = once(registry, "sessions");
-      write(first, { t: "status", status: "working" });
+      write(first, { t: "status", status: "working", context: { tokens: null, window: 200_000 } });
       await changed;
       const item = {
         id: "item-1",
@@ -73,6 +73,7 @@ test("tracks sessions on separate sockets and routes history to the current sess
       expect(registry.list().find(({ id }) => id === "one")).toMatchObject({
         model: "provider/model",
         status: "working",
+        context: { tokens: null, window: 200_000 },
         lastLine: "x".repeat(120),
       });
 

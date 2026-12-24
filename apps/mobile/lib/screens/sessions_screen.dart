@@ -23,6 +23,8 @@ import 'pair_screen.dart';
 
 enum _Menu { appearance, update, pair, disconnect }
 
+enum _State { needsYou, working, earlier }
+
 class SessionsScreen extends StatefulWidget {
   const SessionsScreen({
     super.key,
@@ -48,6 +50,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
   final _progress = ValueNotifier<double?>(null);
   /// The host the inbox is filtered to; null shows all.
   String? _device;
+  /// The one section shown; null for every section.
+  _State? _state;
 
   /// Pending questions in the order they arrived, so a new one never moves a card.
   final _asked = <(String, String)>{};
@@ -283,6 +287,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
         for (final session in sessions)
           if (carded.contains(session.id) || waiting(session)) session,
       ];
+      bool shows(_State state) => _state == null || _state == state;
       final needRows = <SessionSummary>[];
       final working = <SessionSummary>[];
       final earlier = <SessionSummary>[];
@@ -381,14 +386,15 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final needsYou = Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (needRows.isNotEmpty ||
-              pending.values.any((entry) => onDevice(entry.session)))
+          if (shows(_State.needsYou) &&
+              (needRows.isNotEmpty ||
+                  pending.values.any((entry) => onDevice(entry.session))))
             _heading(context, 'Needs you'),
           for (final key in _asked)
             if (pending[key] case final entry?)
               Visibility(
                 key: ValueKey(key),
-                visible: onDevice(entry.session),
+                visible: shows(_State.needsYou) && onDevice(entry.session),
                 maintainState: true,
                 child: QuestionCard(
                   pending: entry,
@@ -404,10 +410,18 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ],
       );
       final rows = <Widget>[
-        ..._section(context, null, needRows),
-        ..._section(context, 'Working', working),
-        ..._section(context, 'Earlier', earlier),
+        if (shows(_State.needsYou)) ..._section(context, null, needRows),
+        if (shows(_State.working)) ..._section(context, 'Working', working),
+        if (shows(_State.earlier)) ..._section(context, 'Earlier', earlier),
       ];
+      final needingHere = needing.where(onDevice).length;
+      final nothingShown = switch (_state) {
+        _ when !sessions.any(onDevice) => null,
+        _State.needsYou when needingHere == 0 => 'Nothing needs you',
+        _State.working when working.isEmpty => 'Nothing working',
+        _State.earlier when earlier.isEmpty => 'Nothing earlier',
+        _ => null,
+      };
       final items = <Widget>[
         header,
         if (sessions.isEmpty)
@@ -429,6 +443,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
               'No sessions on ${store.hosts[device]?.name}',
               'Choose All to see your other devices.',
             ),
+          if (nothingShown != null)
+            _empty(context, nothingShown, 'Tap the filter again to see every session.'),
         ],
       ];
       return Scaffold(
@@ -486,6 +502,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   selected: device,
                   onSelected: (id) => setState(() => _device = id),
                 ),
+              if (sessions.isNotEmpty)
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: _stateFilter(needingHere),
+                ),
               Expanded(
                 child: ListView.builder(
                   padding: const EdgeInsets.only(top: 8, bottom: 32),
@@ -498,6 +519,31 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ),
       );
     },
+  );
+
+  Widget _stateFilter(int needing) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    padding: const EdgeInsets.fromLTRB(16, 2, 16, 4),
+    child: Row(
+      spacing: 8,
+      children: [
+        for (final (state, label) in [
+          (_State.needsYou, needing == 0 ? 'Needs you' : 'Needs you · $needing'),
+          (_State.working, 'Working'),
+          (_State.earlier, 'Earlier'),
+        ])
+          FilterChip(
+            label: Text(label),
+            selected: _state == state,
+            showCheckmark: false,
+            side: BorderSide.none,
+            backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
+            selectedColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+            // Tapping the chosen state again shows every section.
+            onSelected: (on) => setState(() => _state = on ? state : null),
+          ),
+      ],
+    ),
   );
 
   Widget _heading(BuildContext context, String title) => Semantics(
@@ -597,7 +643,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
   ) => SessionCard(
     key: ValueKey(session.id),
     session: session,
-    hostName: store.hostNameFor(session.id),
+    // With one host its name says nothing.
+    hostName: store.hosts.length > 1 ? store.hostNameFor(session.id) : null,
     hostColor: store.hostColorFor(session.id),
     online: store.connectionFor(session.id).state == BrokerState.connected,
     ageClock: _ageClock,

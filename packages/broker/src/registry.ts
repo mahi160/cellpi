@@ -89,6 +89,7 @@ export class Registry extends EventEmitter<RegistryEvents> {
       case "status":
         summary.status = message.status;
         if (message.lastLine !== undefined) summary.lastLine = message.lastLine.slice(0, 120);
+        if (message.context) summary.context = message.context;
         break;
       case "item":
         if (message.item.role === "assistant") {

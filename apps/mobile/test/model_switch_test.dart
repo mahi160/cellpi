@@ -30,6 +30,7 @@ void main() {
         'tmux': null,
         'model': model,
         'thinking': thinking,
+        'context': {'tokens': thinking == 'off' ? null : 42000, 'window': 200000},
         'status': 'idle',
         'lastLine': '',
         'updatedAt': 0,
@@ -84,7 +85,8 @@ void main() {
 
   testWidgets('the header shows the model and thinking level and changes both', (tester) async {
     await open(tester);
-    expect(find.text('claude-sonnet · high'), findsOneWidget);
+    expect(find.text('anthropic · claude-sonnet'), findsOneWidget);
+    expect(find.text('high · 42k / 200k (21%)'), findsOneWidget);
 
     await openSheet(tester);
     await tester.tap(find.widgetWithText(ChoiceChip, 'off'));
@@ -99,10 +101,12 @@ void main() {
     expect(sent.last, {'t': 'configure', 'sessionId': 'session', 'model': 'openai/gpt'});
 
     // The header follows what Pi reports, not what was tapped.
-    expect(find.text('claude-sonnet · high'), findsOneWidget);
+    expect(find.text('anthropic · claude-sonnet'), findsOneWidget);
+    expect(find.text('high · 42k / 200k (21%)'), findsOneWidget);
     session('openai/gpt', 'off');
     await tester.pumpAndSettle();
-    expect(find.text('gpt · thinking off'), findsOneWidget);
+    expect(find.text('openai · gpt'), findsOneWidget);
+    expect(find.text('thinking off · ? / 200k'), findsOneWidget);
     await openSheet(tester);
     expect(find.byType(ChoiceChip), findsNothing);
   });
@@ -127,7 +131,8 @@ void main() {
 
   testWidgets('a session without a model list shows the model but cannot switch', (tester) async {
     await open(tester, withModels: false);
-    expect(find.text('claude-sonnet · high'), findsOneWidget);
+    expect(find.text('anthropic · claude-sonnet'), findsOneWidget);
+    expect(find.text('high · 42k / 200k (21%)'), findsOneWidget);
     expect(find.byTooltip('Change model or thinking'), findsNothing);
   });
 }

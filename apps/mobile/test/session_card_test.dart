@@ -87,7 +87,10 @@ void main() {
           }
           expect(inside(session.project), findsOneWidget);
           expect(inside('Long build server host name'), findsOneWidget);
-          expect(inside(session.tmux?.label ?? 'No tmux'), findsOneWidget);
+          expect(inside('No tmux'), findsNothing);
+          if (session.tmux case final tmux?) {
+            expect(inside(tmux.label), findsOneWidget);
+          }
           if (session.lastLine.isNotEmpty) {
             expect(inside(session.lastLine), findsOneWidget);
           }
