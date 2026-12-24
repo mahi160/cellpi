@@ -1,5 +1,9 @@
 export type Status = "idle" | "working" | "waiting" | "error";
 
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
+export type ModelOption = { ref: string; name: string; levels: ThinkingLevel[] };
+
 export type SessionInfo = {
   id: string;
   pid: number;
@@ -7,6 +11,7 @@ export type SessionInfo = {
   project: string;
   tmux: { pane: string; label: string } | null;
   model: string | null;
+  thinking?: ThinkingLevel;
   images?: true;
 };
 
@@ -61,7 +66,13 @@ export type ExtToBroker =
   | { t: "register"; session: SessionInfo }
   | { t: "status"; status: Status; lastLine?: string }
   | { t: "item"; item: ChatItem }
-  | { t: "history"; requestId: string; items: ChatItem[]; commands: SlashCommand[] }
+  | {
+      t: "history";
+      requestId: string;
+      items: ChatItem[];
+      commands: SlashCommand[];
+      models?: ModelOption[];
+    }
   | { t: "question"; question: Question }
   | { t: "question_closed"; questionId: string }
   | { t: "settled"; outcome: "done" | "error" | "aborted"; preview: string; durationMs: number }
@@ -78,6 +89,7 @@ export type BrokerToExt =
       images?: PromptImage[];
     }
   | { t: "abort" }
+  | { t: "configure"; model?: string; thinking?: ThinkingLevel }
   | { t: "answer"; questionId: string; value: AnswerValue }
   | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload };
 
@@ -94,6 +106,7 @@ export type AppToBroker =
       images?: PromptImage[];
     }
   | { t: "abort"; sessionId: string }
+  | { t: "configure"; sessionId: string; model?: string; thinking?: ThinkingLevel }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };
 
 export type BrokerToApp =
@@ -106,6 +119,7 @@ export type BrokerToApp =
       items: ChatItem[];
       questions: Question[];
       commands: SlashCommand[];
+      models?: ModelOption[];
     }
   | { t: "history_error"; sessionId: string; requestId: string }
   | {

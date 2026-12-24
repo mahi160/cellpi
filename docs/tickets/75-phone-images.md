@@ -2,7 +2,7 @@
 
 - **Status:** blocked
 - **Size:** M
-- **Blocked by:** A device build
+- **Blocked by:** A check on the phone
 
 ## Goal
 
@@ -20,4 +20,4 @@ The contract is in the design under Prompt images. No new dependency.
 
 ## Notes
 
-`scripts/verify.sh` passed with the image paths covered in broker, extension and widget tests. The Kotlin in `MainActivity` is uncompiled: this Mac no longer has the Android SDK command-line tools.
+`scripts/verify.sh` passed with the image paths covered in broker, extension and widget tests. The v0.2.2 release build compiled the Kotlin. This Mac no longer has the Android SDK command-line tools, so nothing was run on a device.

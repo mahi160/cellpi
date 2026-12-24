@@ -55,6 +55,7 @@ class CellPiStore {
   final _items = <String, Map<String, ChatItem>>{};
   final _questions = <String, Map<String, Question>>{};
   final _commands = <String, List<SlashCommand>>{};
+  final _models = <String, List<ModelOption>>{};
   final _questionnaireDrafts = <(String, String), QuestionnaireDraft>{};
   final _prompts = <String, PromptDraft>{};
   var _nextPromptId = 0;
@@ -133,6 +134,10 @@ class CellPiStore {
 
   List<SlashCommand> commandsFor(String sessionId) =>
       _commands[sessionId] ?? const [];
+
+  /// Empty when the session's model can't be changed from the phone.
+  List<ModelOption> modelsFor(String sessionId) =>
+      _models[sessionId] ?? const [];
 
   QuestionnaireDraft questionnaireDraftFor(String sessionId, Question question) {
     final key = (sessionId, question.id);
@@ -367,10 +372,12 @@ class CellPiStore {
         :final items,
         :final questions,
         :final commands,
+        :final models,
       ):
         _pendingHistory.remove(sessionId)?.timer.cancel();
         _historyResults[sessionId] = ChatHistoryState.loaded;
         _commands[sessionId] = commands;
+        _models[sessionId] = models;
         final retained = <String, ChatItem>{};
         for (final item in items) {
           _retainItem(retained, item);
@@ -431,6 +438,7 @@ class CellPiStore {
     _items.removeWhere((id, _) => !live.containsKey(id));
     _questions.removeWhere((id, _) => !live.containsKey(id));
     _commands.removeWhere((id, _) => !live.containsKey(id));
+    _models.removeWhere((id, _) => !live.containsKey(id));
     _discardDraftsWhere((key, _) => !live.containsKey(key.$1));
     if (_visibleChat case final id?) open(id);
     for (final id in _chatChanges.keys.toList()) {
@@ -441,10 +449,15 @@ class CellPiStore {
     _directory.publish();
   }
 
-  (String, String?, SessionStatus)? _chatHeader(SessionSummary? session) =>
-      session == null
+  Object? _chatHeader(SessionSummary? session) => session == null
       ? null
-      : (session.project, session.tmux?.label, session.status);
+      : (
+          session.project,
+          session.tmux?.label,
+          session.status,
+          session.model,
+          session.thinking,
+        );
 
   void _retainItem(Map<String, ChatItem> items, ChatItem item) {
     items[item.id] = item;
@@ -461,6 +474,7 @@ class CellPiStore {
     _items.clear();
     _questions.clear();
     _commands.clear();
+    _models.clear();
     _discardDraftsWhere((_, _) => true);
     _discardPromptsWhere((_) => true);
     if (connection == _searching) {
@@ -627,6 +641,10 @@ class CellPiStore {
   }
 
   void abort(String sessionId) => _send(AbortMessage(sessionId));
+
+  void configure(String sessionId, {String? model, String? thinking}) => _send(
+    ConfigureMessage(sessionId, model: model, thinking: thinking),
+  );
 
   void answer(String sessionId, String questionId, AnswerValue value) =>
       _send(AnswerMessage(sessionId, questionId, value));

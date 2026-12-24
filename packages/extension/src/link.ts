@@ -8,9 +8,27 @@ import type {
   ExtToBroker,
   PairingPayload,
   PromptImage,
+  ThinkingLevel,
 } from "@cellpi/protocol";
 
-type Action = Extract<BrokerToExt, { t: "open" | "prompt" | "abort" | "answer" | "pair_result" }>;
+type Action = Extract<
+  BrokerToExt,
+  { t: "open" | "prompt" | "abort" | "configure" | "answer" | "pair_result" }
+>;
+
+const thinkingLevels: readonly unknown[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] satisfies ThinkingLevel[];
+
+function isThinkingLevel(value: unknown): value is ThinkingLevel {
+  return thinkingLevels.includes(value);
+}
 
 function parsePairingPayload(input: unknown): PairingPayload | null {
   if (
@@ -96,6 +114,14 @@ function parseAction(line: string): Action | null {
       break;
     case "abort":
       return { t: "abort" };
+    case "configure":
+      return {
+        t: "configure",
+        ...("model" in value && typeof value.model === "string" ? { model: value.model } : {}),
+        ...("thinking" in value && isThinkingLevel(value.thinking)
+          ? { thinking: value.thinking }
+          : {}),
+      };
     case "answer":
       if (
         "questionId" in value &&

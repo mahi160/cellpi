@@ -5,7 +5,7 @@ import type {
   ExtensionFactory,
   MessageStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import type { BrokerToExt, ChatItem, SessionInfo, Status } from "@cellpi/protocol";
+import type { BrokerToExt, ChatItem, SessionInfo, Status, ThinkingLevel } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
 import { createLink } from "./link.ts";
 import {
@@ -24,6 +24,15 @@ type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
+const allThinkingLevels = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+] satisfies ThinkingLevel[];
 
 const cellpi: ExtensionFactory = (pi) => {
   if (process.env.PI_CHILD) return;
@@ -66,7 +75,8 @@ const cellpi: ExtensionFactory = (pi) => {
         cwd,
         project: basename(cwd),
         tmux,
-        model: model ? `${model.provider}/${model.id}` : null,
+        model: model ? modelRef(model) : null,
+        thinking: pi.getThinkingLevel(),
         images: true,
       },
     });
@@ -78,6 +88,39 @@ const cellpi: ExtensionFactory = (pi) => {
       t: "item",
       item: { id: randomUUID(), role: "notice", text: text.slice(0, 4_000), ts: Date.now() },
     });
+  }
+
+  function modelRef(model: { provider: string; id: string }) {
+    return `${model.provider}/${model.id}`;
+  }
+
+  function modelOptions(ctx: ExtensionContext) {
+    const scoped = ctx.scopedModels.map((entry) => entry.model);
+    return (scoped.length ? scoped : ctx.modelRegistry.getAvailable()).map((model) => ({
+      ref: modelRef(model),
+      name: model.name,
+      // Mirrors pi-ai's getSupportedThinkingLevels, which this package does not depend on.
+      levels: model.reasoning
+        ? allThinkingLevels.filter((level) => {
+            const mapped = model.thinkingLevelMap?.[level];
+            if (mapped === null) return false;
+            return mapped !== undefined || (level !== "xhigh" && level !== "max");
+          })
+        : ["off" as const],
+    }));
+  }
+
+  async function configure(ref?: string, thinking?: ThinkingLevel) {
+    if (ref) {
+      const model = current?.modelRegistry.getAvailable().find((item) => modelRef(item) === ref);
+      if (model) {
+        pi.events.emit("cellpi:model", { ref });
+        await pi.setModel(model).catch(() => false);
+      }
+      const now = current?.model ? modelRef(current.model) : "no model";
+      if (now !== ref) notice(`Couldn't switch to ${ref}; this session is on ${now}.`);
+    }
+    if (thinking) pi.setThinkingLevel(thinking);
   }
 
   function catalog() {
@@ -108,6 +151,7 @@ const cellpi: ExtensionFactory = (pi) => {
           t: "history",
           requestId: message.requestId,
           items: entriesToItems(current.sessionManager.buildContextEntries()),
+          models: modelOptions(current),
           commands: [...catalog().values()]
             .filter((command) => !isLocalCommand(command.name, command))
             .map(({ name, description, source }) => ({ name, description, source })),
@@ -156,6 +200,9 @@ const cellpi: ExtensionFactory = (pi) => {
       }
       case "abort":
         current.abort();
+        break;
+      case "configure":
+        void configure(message.model, message.thinking);
         break;
       case "answer":
         questions.answer(message.questionId, message.value);
@@ -264,6 +311,10 @@ const cellpi: ExtensionFactory = (pi) => {
   });
 
   pi.on("model_select", (_, ctx) => {
+    if (updateContext(ctx)) register();
+  });
+
+  pi.on("thinking_level_select", (_, ctx) => {
     if (updateContext(ctx)) register();
   });
 

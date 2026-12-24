@@ -60,6 +60,7 @@ Each session ID has one owner. When another socket registers that ID, it takes o
   project: string;       // basename(cwd)
   tmux: { pane: string; label: string } | null;  // $TMUX_PANE, `#S:#I #W`
   model: string | null;  // `${ctx.model.provider}/${ctx.model.id}`
+  thinking?: ThinkingLevel;  // pi.getThinkingLevel(): "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   images?: true }        // this extension accepts prompt images
 ```
 
@@ -149,6 +150,12 @@ The phone learns whether a prompt reached the extension, not whether Pi ran it: 
 - The extension passes the text and image blocks to `pi.sendUserMessage()`. A slash command with images is rejected. In chat history each image of a user message reads `[Image]`.
 - The app waits 30 s instead of 10 s for the result of a prompt with images. Images stay in the draft like the text; `accepted` removes the ones that were sent.
 
+## Model and thinking
+
+- `history` may carry `models: { ref: "provider/id", name, levels: ThinkingLevel[] }[]`: the session's scoped models, or every model with a login when none are scoped, each with the thinking levels it supports. The app offers switching only when this list is not empty, so an older broker or extension is never sent `configure`.
+- `configure` changes one session through `pi.setModel()` and `pi.setThinkingLevel()`; neither becomes Pi's saved default. There is no reply: the extension re-registers on `model_select` and `thinking_level_select`. If the session ends up on another model than the one picked, it sends a notice saying so.
+- Before `setModel()` the extension emits `cellpi:model` `{ ref }` on `pi.events`, so an extension that holds a session to a model can accept the user's pick.
+
 ## Extension ↔ broker protocol
 
 Newline-delimited JSON over the Unix socket. Every message has a `t` field. The socket is local and `0700`, so there is no encryption on this hop.
@@ -160,7 +167,7 @@ Extension → broker:
 | `register` | `session: SessionInfo` |
 | `status` | `status`, `lastLine?` |
 | `item` | `item: ChatItem` |
-| `history` | `requestId`, `items: ChatItem[]`, `commands` (slash command list) |
+| `history` | `requestId`, `items: ChatItem[]`, `commands` (slash command list), `models?` |
 | `question` | `question: Question` |
 | `question_closed` | `questionId` |
 | `settled` | `outcome: "done" \| "error" \| "aborted"`, `preview`, `durationMs` |
@@ -174,6 +181,7 @@ Broker → extension:
 | `open` | `requestId` (reply with `history`) |
 | `prompt` | `text`, `deliverAs: "steer" \| "followUp"`, `requestId?`, `images?` |
 | `abort` | — |
+| `configure` | `model?: "provider/id"`, `thinking?: ThinkingLevel` |
 | `answer` | `questionId`, `value: AnswerValue` |
 | `pair_result` | `requestId`, `qr: string` (terminal-rendered QR), `payload: PairingPayload` |
 
@@ -211,6 +219,7 @@ App → broker:
 | `close` | — (only after `sessions.visibleChat` is true) |
 | `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle), `requestId?`, `images?` |
 | `abort` | `sessionId` |
+| `configure` | `sessionId`, `model?: "provider/id"`, `thinking?: ThinkingLevel` |
 | `answer` | `sessionId`, `questionId`, `value: AnswerValue` |
 
 Broker → app:
@@ -219,7 +228,7 @@ Broker → app:
 |---|---|
 | `challenge` | plaintext, see above |
 | `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated); full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
-| `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list) |
+| `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list), `models?` |
 | `history_error` | `sessionId`, `requestId` |
 | `prompt_result` | `sessionId`, `requestId`, `outcome: "accepted" \| "rejected" \| "unknown"`, `error?` (only to the connection that sent the prompt) |
 | `item` | `sessionId`, `item: ChatItem` (only for sessions this connection has `open`ed) |
@@ -269,10 +278,10 @@ Use one CellPi palette with Material 3 light and dark variants. Default to **Sys
 
 ## App screens
 
-1. **Sessions** — a conversation inbox, newest first (`updatedAt` desc) across hosts, with no status filter. The header shows CellPi branding and access to host management. Each row leads with the project and a trailing relative time, then shows the host, tmux context (or "No tmux"), state, and latest preview. Long project, tmux and preview text truncate independently; time and state stay visible. The full row is one button that opens the chat. One 15-second clock refreshes displayed ages while Sessions is visible; returning to Sessions or resuming the app refreshes immediately. Future timestamps show "now".
+1. **Sessions** — a conversation inbox, newest first (`updatedAt` desc) across hosts, with no status filter. The header shows CellPi branding and access to host management. Each row leads with the project and a trailing relative time, then shows the host, tmux context (or "No tmux"), model and thinking level, state, and latest preview. Long project, tmux and preview text truncate independently; time and state stay visible. The full row is one button that opens the chat. One 15-second clock refreshes displayed ages while Sessions is visible; returning to Sessions or resuming the app refreshes immediately. Future timestamps show "now".
    When any session has a pending question, a dock pinned to the bottom holds them one at a time, ordered as the list, with previous/next when there are several. Initially select the first question; preserve selection by local host ID, session ID and question ID across insertions and reordering. If the selected pair disappears, select the item at its previous position, clamped to the last remaining item, or hide the empty dock. Previous/next wrap around. The dock can collapse to its pending count and reopen without losing the selected question or input. It hides when no questions remain. It shows the session's tmux label (or project), the question, and its answer controls; answering sends the same `answer` as the chat. Tapping the session name opens the chat, which is the only way to reach view-only questions.
    When multiple connected Pi sessions on the same host share a tmux session, show them under one expandable workspace heading. Use the session name from the existing `#S:#I #W` label; don’t infer relationships from window prefixes or worktree paths. Workspaces and their rows follow the same newest-first order, a workspace placed by its newest session. Equal timestamps keep directory order. The browser reuses this journal until a new directory snapshot or reset. Unshared or unlabeled sessions stay as individual rows. A Workmux window appears only if it has a registered Pi session.
-2. **Chat** — Gemini-style thread: user bubbles right, assistant markdown left (`flutter_markdown_plus`), tool items as one-line chips, notices small and muted. A pending question replaces the composer with a bottom sheet holding its buttons, text field (input), or stepped form (questionnaire). The conversation distinguishes waiting for the directory, loading history, loaded-empty, loaded, failed (with Retry), and ended. Within a chat, use the dock's question identity, removal and wrapping navigation rules for that session only; show position and labelled previous/next controls when multiple questions are pending, including view-only questions. "Write to pi instead" defers only the displayed question by ID and swaps its sheet for the composer; updates to that question preserve deferral. "Back to the question" clears deferral and restores the sheet. Closing the deferred question or displaying a different question clears deferral, including when updates arrive before the next frame. Pill composer at the bottom: a text field, a steer/follow-up toggle shown only while the session is `working`, a send button, and a stop button while `working`.
+2. **Chat** — the header shows the project over the model and thinking level; tapping it opens a sheet to change either. Gemini-style thread: user bubbles right, assistant markdown left (`flutter_markdown_plus`), tool items as one-line chips, notices small and muted. A pending question replaces the composer with a bottom sheet holding its buttons, text field (input), or stepped form (questionnaire). The conversation distinguishes waiting for the directory, loading history, loaded-empty, loaded, failed (with Retry), and ended. Within a chat, use the dock's question identity, removal and wrapping navigation rules for that session only; show position and labelled previous/next controls when multiple questions are pending, including view-only questions. "Write to pi instead" defers only the displayed question by ID and swaps its sheet for the composer; updates to that question preserve deferral. "Back to the question" clears deferral and restores the sheet. Closing the deferred question or displaying a different question clears deferral, including when updates arrive before the next frame. Pill composer at the bottom: a text field, a steer/follow-up toggle shown only while the session is `working`, a send button, and a stop button while `working`.
 
 The browser listens for directory and pending-question changes, not live item frames. A chat listens for its own items, history, questions and header changes; unrelated sessions and preview-only directory updates do not refresh it. Connection and appearance changes reach both screens. Mounted chats attach local store listeners and remove them on disposal; the broker's live item subscription follows only the visible chat. Chat follows new items and streamed replacements when at the end. Away from the end it preserves the reading position and shows Jump to latest, marking activity from that conversation until the user returns. A directory snapshot still distinguishes waiting for the directory from an ended session after reconnect.
 

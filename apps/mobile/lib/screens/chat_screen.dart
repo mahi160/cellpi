@@ -7,6 +7,7 @@ import '../protocol/models.dart';
 import '../state/store.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
+import '../widgets/model_sheet.dart';
 import '../widgets/question_dock.dart';
 import '../widgets/question_panel.dart';
 import '../widgets/session_card.dart';
@@ -253,6 +254,54 @@ class _ChatScreenState extends State<ChatScreen> {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// The project over its model; tapping opens the model and thinking picker.
+  Widget _title(BuildContext context, SessionSummary? session, bool connected) {
+    final project = Text(
+      session?.project ?? 'Session',
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final model = session == null ? null : modelLabel(session);
+    if (model == null) return project;
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final canSwitch =
+        connected && widget.store.modelsFor(widget.sessionId).isNotEmpty;
+    final title = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          project,
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: Text(
+                  model,
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              if (canSwitch) Icon(Icons.expand_more, size: 16, color: muted),
+            ],
+          ),
+        ],
+      ),
+    );
+    if (!canSwitch) return title;
+    return Tooltip(
+      message: 'Change model or thinking',
+      child: InkWell(
+        onTap: () => showModelSheet(context, widget.store, widget.sessionId),
+        child: title,
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -292,7 +341,7 @@ class _ChatScreenState extends State<ChatScreen> {
       appBar: AppBar(
         toolbarHeight: 64,
         scrolledUnderElevation: 0,
-        title: Text(session?.project ?? 'Session', maxLines: 1, overflow: TextOverflow.ellipsis),
+        title: _title(context, session, connected),
         bottom: host == null && session == null ? null : PreferredSize(
           preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(18) + 16),
           child: Padding(

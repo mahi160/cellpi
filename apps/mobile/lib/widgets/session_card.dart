@@ -11,6 +11,18 @@ import '../ui/theme.dart';
   SessionStatus.error => ('Error', colors.error),
 };
 
+/// The model's id and thinking level, e.g. `claude-sonnet-5-6 · high`.
+String? modelLabel(SessionSummary session) {
+  final model = session.model;
+  if (model == null) return null;
+  final id = model.substring(model.lastIndexOf('/') + 1);
+  return switch (session.thinking) {
+    null => id,
+    'off' => '$id · thinking off',
+    final level => '$id · $level',
+  };
+}
+
 class SessionCard extends StatelessWidget {
   const SessionCard({
     super.key,
@@ -104,6 +116,8 @@ class SessionCard extends StatelessWidget {
                   ),
                 ],
               ),
+              if (modelLabel(session) case final model?)
+                Text(model, style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
               const SizedBox(height: 4),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.baseline,
