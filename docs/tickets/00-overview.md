@@ -127,6 +127,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [ ] [73 — Verify CellPi with macOS and Linux over Tailscale](73-multi-host-acceptance.md) · M · blocked by 66, 72 · human runs it on real devices
 - [x] [74 — Remove the old name everywhere](74-rename-to-cellpi.md) · M
 - [ ] [75 — Send screenshots from the phone](75-phone-images.md)
+- [ ] [76 — Show and change model and thinking level](76-model-thinking.md)
 
 ## Deferred audit proposals
 

@@ -183,6 +183,11 @@ export async function startAppServer({
         case "abort":
           if (!registry.abort(message.sessionId)) error("Unknown session");
           break;
+        case "configure":
+          if (!registry.configure(message.sessionId, message.model, message.thinking)) {
+            error("Unknown session");
+          }
+          break;
         case "answer":
           if (!registry.answer(message.sessionId, message.questionId, message.value)) {
             error("Unknown session");

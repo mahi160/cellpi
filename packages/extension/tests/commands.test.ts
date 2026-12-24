@@ -92,6 +92,7 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
             { name: "cellpi:2", source: "extension" },
             { name: "skill:review", description: "Review changes", source: "skill" },
           ],
+          models: expect.any(Array),
         });
 
         send({ t: "prompt", text: "/echo\ttwo words", deliverAs: "followUp" });

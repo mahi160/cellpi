@@ -1,6 +1,7 @@
 import type { ExtToBroker } from "@cellpi/protocol";
 import * as v from "valibot";
 
+const thinking = v.picklist(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
 const sessionInfo = v.object({
   id: v.string(),
   pid: v.number(),
@@ -8,6 +9,7 @@ const sessionInfo = v.object({
   project: v.string(),
   tmux: v.nullable(v.object({ pane: v.string(), label: v.string() })),
   model: v.nullable(v.string()),
+  thinking: v.optional(thinking),
   images: v.optional(v.literal(true)),
 });
 const status = v.picklist(["idle", "working", "waiting", "error"]);
@@ -51,6 +53,9 @@ const message = v.variant("t", [
     requestId: v.string(),
     items: v.array(item),
     commands: v.array(command),
+    models: v.optional(
+      v.array(v.object({ ref: v.string(), name: v.string(), levels: v.array(thinking) })),
+    ),
   }),
   v.object({ t: v.literal("question"), question }),
   v.object({ t: v.literal("question_closed"), questionId: v.string() }),

@@ -34,6 +34,12 @@ sealed class BrokerMessage {
             (value) => SlashCommand.fromJson(jsonObject(value)),
           ),
           requestId: json.readOptional<String>('requestId'),
+          models: json.containsKey('models')
+              ? json.readList(
+                  'models',
+                  (value) => ModelOption.fromJson(jsonObject(value)),
+                )
+              : const [],
         ),
         'history_error' => HistoryErrorMessage(
           json.read<String>('sessionId'),
@@ -110,6 +116,7 @@ final class HistoryMessage extends BrokerMessage {
     List<Question> questions,
     List<SlashCommand> commands, {
     this.requestId,
+    this.models = const [],
   }) : items = List.unmodifiable(items),
        questions = List.unmodifiable(questions),
        commands = List.unmodifiable(commands);
@@ -118,6 +125,7 @@ final class HistoryMessage extends BrokerMessage {
   final List<Question> questions;
   final List<SlashCommand> commands;
   final String? requestId;
+  final List<ModelOption> models;
 }
 
 final class HistoryErrorMessage extends BrokerMessage {
@@ -208,6 +216,11 @@ sealed class AppMessage {
               : const [],
         ),
         'abort' => AbortMessage(json.read<String>('sessionId')),
+        'configure' => ConfigureMessage(
+          json.read<String>('sessionId'),
+          model: json.readOptional<String>('model'),
+          thinking: json.readOptional<String>('thinking'),
+        ),
         'answer' => AnswerMessage(
           json.read<String>('sessionId'),
           json.read<String>('questionId'),
@@ -294,6 +307,21 @@ final class AbortMessage extends AppMessage {
 
   @override
   JsonMap toJson() => {'t': 'abort', 'sessionId': sessionId};
+}
+
+final class ConfigureMessage extends AppMessage {
+  const ConfigureMessage(this.sessionId, {this.model, this.thinking});
+  final String sessionId;
+  final String? model;
+  final String? thinking;
+
+  @override
+  JsonMap toJson() => {
+    't': 'configure',
+    'sessionId': sessionId,
+    'model': ?model,
+    'thinking': ?thinking,
+  };
 }
 
 final class AnswerMessage extends AppMessage {

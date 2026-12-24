@@ -27,6 +27,23 @@ final class SlashCommand {
   );
 }
 
+final class ModelOption {
+  const ModelOption({required this.ref, required this.name, required this.levels});
+
+  /// `provider/id`.
+  final String ref;
+  final String name;
+
+  /// The thinking levels this model supports.
+  final List<String> levels;
+
+  factory ModelOption.fromJson(JsonMap json) => ModelOption(
+    ref: json.read<String>('ref'),
+    name: json.read<String>('name'),
+    levels: json.readList('levels', jsonString),
+  );
+}
+
 final class TmuxInfo {
   const TmuxInfo({required this.pane, required this.label});
   final String pane;
@@ -52,6 +69,7 @@ final class SessionSummary {
     required this.lastLine,
     required this.updatedAt,
     this.images = false,
+    this.thinking,
   });
 
   final String id;
@@ -66,6 +84,7 @@ final class SessionSummary {
 
   /// Whether this session's extension accepts prompt images.
   final bool images;
+  final String? thinking;
 
   factory SessionSummary.fromJson(JsonMap json) {
     final tmux = json.read<JsonMap?>('tmux');
@@ -80,6 +99,7 @@ final class SessionSummary {
       lastLine: json.read<String>('lastLine'),
       updatedAt: json.read<int>('updatedAt'),
       images: json.readOptional<bool>('images') == true,
+      thinking: json.readOptional<String>('thinking'),
     );
   }
 
@@ -91,6 +111,7 @@ final class SessionSummary {
     'tmux': tmux?.toJson(),
     'model': model,
     if (images) 'images': true,
+    'thinking': ?thinking,
     'status': status.name,
     'lastLine': lastLine,
     'updatedAt': updatedAt,

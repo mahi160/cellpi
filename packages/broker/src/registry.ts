@@ -5,15 +5,22 @@ import type {
   BrokerToExt,
   ChatItem,
   ExtToBroker,
+  ModelOption,
   PromptImage,
   PromptOutcome,
   Question,
   SessionSummary,
   SlashCommand,
+  ThinkingLevel,
 } from "@cellpi/protocol";
 
 type Connection = (message: BrokerToExt) => void;
-type History = { items: ChatItem[]; questions: Question[]; commands: SlashCommand[] };
+type History = {
+  items: ChatItem[];
+  questions: Question[];
+  commands: SlashCommand[];
+  models?: ModelOption[];
+};
 type HistoryRequest = {
   resolve: (history: History) => void;
   reject: (error: Error) => void;
@@ -107,6 +114,7 @@ export class Registry extends EventEmitter<RegistryEvents> {
           items: message.items.slice(-historyLimit),
           questions: [...questions.values()],
           commands: message.commands,
+          ...(message.models ? { models: message.models } : {}),
         });
         return;
       }
@@ -216,6 +224,14 @@ export class Registry extends EventEmitter<RegistryEvents> {
 
   abort(sessionId: string): boolean {
     return this.#route(sessionId, { t: "abort" });
+  }
+
+  configure(sessionId: string, model?: string, thinking?: ThinkingLevel): boolean {
+    return this.#route(sessionId, {
+      t: "configure",
+      ...(model ? { model } : {}),
+      ...(thinking ? { thinking } : {}),
+    });
   }
 
   answer(sessionId: string, questionId: string, value: AnswerValue): boolean {

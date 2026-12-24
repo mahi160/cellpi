@@ -38,6 +38,12 @@ const appMessage = v.variant("t", [
     images: v.optional(images),
   }),
   v.object({ t: v.literal("abort"), sessionId: id }),
+  v.object({
+    t: v.literal("configure"),
+    sessionId: id,
+    model: v.optional(v.pipe(v.string(), v.maxLength(300))),
+    thinking: v.optional(v.picklist(["off", "minimal", "low", "medium", "high", "xhigh", "max"])),
+  }),
   v.object({ t: v.literal("answer"), sessionId: id, questionId: id, value: answerValue }),
 ]);
 
