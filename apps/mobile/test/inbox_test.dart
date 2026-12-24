@@ -213,6 +213,34 @@ void main() {
     expect(find.text('Keep me'), findsOneWidget);
   });
 
+  for (final (count, scale) in [(2, 1.0), (2, 2.0), (3, 1.0), (3, 2.0)]) {
+    testWidgets('$count hosts fit without scrolling at ${scale}x text', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 700);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final names = [
+        'Salauddins-MacBook-Pro.local',
+        'devbox',
+        'build-server.local',
+      ].take(count).toList();
+      for (final (i, name) in names.indexed) {
+        _host('host$i', name, i);
+        _sessions('host$i', {'ask$i': 'waiting'});
+      }
+      await show(tester);
+      for (final name in ['All', ...names]) {
+        final button = tester.getRect(find.widgetWithText(TextButton, name));
+        expect(button.left, greaterThanOrEqualTo(0), reason: name);
+        expect(button.right, lessThanOrEqualTo(320), reason: name);
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('cards and segment fit a narrow phone at twice the text size', (
     tester,
   ) async {
