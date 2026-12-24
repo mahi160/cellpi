@@ -466,6 +466,7 @@ class CellPiStore {
           session.status,
           session.model,
           session.thinking,
+          session.contextUsage,
         );
 
   void _retainItem(Map<String, ChatItem> items, ChatItem item) {

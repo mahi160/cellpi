@@ -46,7 +46,12 @@ const command = v.object({
 });
 const message = v.variant("t", [
   v.object({ t: v.literal("register"), session: sessionInfo }),
-  v.object({ t: v.literal("status"), status, lastLine: v.optional(v.string()) }),
+  v.object({
+    t: v.literal("status"),
+    status,
+    lastLine: v.optional(v.string()),
+    context: v.optional(v.object({ tokens: v.nullable(v.number()), window: v.number() })),
+  }),
   v.object({ t: v.literal("item"), item }),
   v.object({
     t: v.literal("history"),

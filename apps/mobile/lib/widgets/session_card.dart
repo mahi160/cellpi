@@ -11,18 +11,6 @@ import '../ui/theme.dart';
   SessionStatus.error => ('Error', colors.error),
 };
 
-/// The model's id and thinking level, e.g. `claude-sonnet-5-6 · high`.
-String? modelLabel(SessionSummary session) {
-  final model = session.model;
-  if (model == null) return null;
-  final id = model.substring(model.lastIndexOf('/') + 1);
-  return switch (session.thinking) {
-    null => id,
-    'off' => '$id · thinking off',
-    final level => '$id · $level',
-  };
-}
-
 class SessionCard extends StatelessWidget {
   const SessionCard({
     super.key,
@@ -51,20 +39,16 @@ class SessionCard extends StatelessWidget {
     final (label, color) = online
         ? statusLabel(session.status, colors)
         : ('Offline', colors.onSurfaceVariant);
-    final model = modelLabel(session);
     return Semantics(
       button: true,
       child: InkWell(
         onTap: onTap,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            border: Border(
-              left: BorderSide(color: color, width: 4),
-              bottom: BorderSide(color: colors.outlineVariant),
-            ),
+            border: Border(bottom: BorderSide(color: colors.outlineVariant)),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 20, 18),
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -113,8 +97,10 @@ class SessionCard extends StatelessWidget {
                     ],
                   ],
                 ),
-                const SizedBox(height: 8),
-                _meta(colors, meta, model),
+                if (hostName != null || session.tmux != null) ...[
+                  const SizedBox(height: 8),
+                  _meta(colors, meta),
+                ],
               ],
             ),
           ),
@@ -123,47 +109,37 @@ class SessionCard extends StatelessWidget {
     );
   }
 
-  /// Host and tmux take only what they need, so the model gets the rest.
-  Widget _meta(ColorScheme colors, TextStyle? style, String? model) {
+  Widget _meta(ColorScheme colors, TextStyle? style) {
     Widget part(String text, [TextStyle? textStyle]) => Text(
       text,
       style: textStyle ?? style,
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
-    final dot = ExcludeSemantics(child: Text(' · ', style: style));
-    final tmux = part(session.tmux?.label ?? 'No tmux');
+    final tmux = session.tmux?.label;
     return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        return Row(
-          children: [
-            if (hostName case final host?) ...[
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width * .25),
-                child: part(
-                  host,
-                  style?.copyWith(
-                    color: deviceInk(hostColor ?? 0, colors),
-                    fontWeight: FontWeight.w600,
-                  ),
+      builder: (context, constraints) => Row(
+        children: [
+          if (hostName case final host?) ...[
+            ConstrainedBox(
+              // A long host name leaves room for the tmux label.
+              constraints: BoxConstraints(
+                maxWidth: constraints.maxWidth * (tmux == null ? 1 : .4),
+              ),
+              child: part(
+                host,
+                style?.copyWith(
+                  color: deviceInk(hostColor ?? 0, colors),
+                  fontWeight: FontWeight.w600,
                 ),
               ),
-              dot,
-            ],
-            if (model == null)
-              Expanded(child: tmux)
-            else ...[
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: width * .35),
-                child: tmux,
-              ),
-              dot,
-              Expanded(child: part(model)),
-            ],
+            ),
+            if (tmux != null)
+              ExcludeSemantics(child: Text(' · ', style: style)),
           ],
-        );
-      },
+          if (tmux != null) Expanded(child: part(tmux)),
+        ],
+      ),
     );
   }
 }

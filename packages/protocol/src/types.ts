@@ -17,7 +17,10 @@ export type SessionInfo = {
 
 export type PromptImage = { mimeType: "image/jpeg"; data: string };
 
+export type ContextUsage = { tokens: number | null; window: number };
+
 export type SessionSummary = SessionInfo & {
+  context?: ContextUsage;
   status: Status;
   lastLine: string;
   updatedAt: number;
@@ -64,7 +67,7 @@ export type PromptOutcome = "accepted" | "rejected" | "unknown";
 
 export type ExtToBroker =
   | { t: "register"; session: SessionInfo }
-  | { t: "status"; status: Status; lastLine?: string }
+  | { t: "status"; status: Status; lastLine?: string; context?: ContextUsage }
   | { t: "item"; item: ChatItem }
   | {
       t: "history";
