@@ -39,15 +39,16 @@ class QuestionCard extends StatelessWidget {
       fontSize: 12.5,
       color: readableOn(colors.onSurfaceVariant, paper),
     );
-    return Container(
-      margin: const EdgeInsets.fromLTRB(14, 0, 14, 10),
-      padding: const EdgeInsets.fromLTRB(14, 6, 14, 8),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+      // Material, not a decorated box, so the rows inside keep their fill and ink.
+      child: Material(
         color: paper,
-        border: Border.all(color: warning),
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: QuestionPanel(
+        shape: RoundedRectangleBorder(
+          side: BorderSide(color: colors.outlineVariant),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Padding(padding: const EdgeInsets.all(20), child: QuestionPanel(
         question: question,
         enabled: enabled,
         answer: answer,
@@ -103,6 +104,7 @@ class QuestionCard extends StatelessWidget {
             ),
           ),
         ),
+      )),
       ),
     );
   }

@@ -488,7 +488,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 ),
               Expanded(
                 child: ListView.builder(
-                  padding: const EdgeInsets.only(bottom: 20),
+                  padding: const EdgeInsets.only(top: 8, bottom: 32),
                   itemCount: items.length,
                   itemBuilder: (_, index) => items[index],
                 ),
@@ -503,7 +503,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Widget _heading(BuildContext context, String title) => Semantics(
     header: true,
     child: Padding(
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+      padding: const EdgeInsets.fromLTRB(22, 28, 22, 12),
       child: Text(
         title,
         style: Theme.of(context).textTheme.titleSmall?.copyWith(

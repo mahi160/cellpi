@@ -98,6 +98,10 @@ void main() {
       tester.getTopLeft(find.text(text)).dy;
 
   testWidgets('sections order sessions by what they need', (tester) async {
+    // Tall enough for every row to be built.
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.reset);
     _host('mac', 'Mac', 0);
     _sessions('mac', {
       'quiet': 'idle',

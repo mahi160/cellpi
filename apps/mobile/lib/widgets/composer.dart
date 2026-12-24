@@ -198,7 +198,7 @@ class _ComposerState extends State<Composer> {
             final compact = constraints.maxHeight < 200;
             final labelSize = MediaQuery.textScalerOf(context).scale(14);
             final inlineMode = compact || constraints.maxWidth < labelSize * 13 + 48;
-            final gutter = compact ? 4.0 : 10.0;
+            final gutter = compact ? 4.0 : 14.0;
             final padding = EdgeInsets.fromLTRB(16, gutter, 12, gutter);
             return Padding(
               padding: padding,

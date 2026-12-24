@@ -403,33 +403,12 @@ class _ChatScreenState extends State<ChatScreen> {
                     : _historyList(),
                 sheet: asking
                     ? AnswerSheet(
+                      onDismiss: () =>
+                          setState(() => _deferredQuestionId = question.id),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           if (_targetClosed) closedNotice,
-                          if (questions.length > 1)
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.end,
-                              children: [
-                                IconButton.filledTonal(
-                                  tooltip: 'Previous question',
-                                  onPressed: () => _selectQuestion(
-                                    questions,
-                                    (_questionIndex - 1 + questions.length) %
-                                        questions.length,
-                                  ),
-                                  icon: const Icon(Icons.chevron_left),
-                                ),
-                                IconButton.filledTonal(
-                                  tooltip: 'Next question',
-                                  onPressed: () => _selectQuestion(
-                                    questions,
-                                    (_questionIndex + 1) % questions.length,
-                                  ),
-                                  icon: const Icon(Icons.chevron_right),
-                                ),
-                              ],
-                            ),
                           QuestionPanel(
                             key: ValueKey((id, question.id)),
                             question: question,
@@ -437,25 +416,7 @@ class _ChatScreenState extends State<ChatScreen> {
                             answer: (value) => store.answer(id, question.id, value),
                             questionnaireDraft: (question) =>
                                 store.questionnaireDraftFor(id, question),
-                            source: Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                questions.length == 1
-                                    ? 'pi is asking'
-                                    : 'pi is asking, ${_questionIndex + 1} of ${questions.length}',
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(
-                                      color: Theme.of(
-                                        context,
-                                      ).colorScheme.onSurfaceVariant,
-                                    ),
-                              ),
-                            ),
-                          ),
-                          TextButton(
-                            onPressed: () =>
-                                setState(() => _deferredQuestionId = question.id),
-                            child: const Text('Write to pi instead'),
+                            source: _sheetHeader(questions, question),
                           ),
                         ],
                       ),
@@ -488,9 +449,10 @@ class _ChatScreenState extends State<ChatScreen> {
                             children: [
                               if (_targetClosed) closedNotice,
                               if (question != null)
-                                TextButton(
+                                FilledButton.tonalIcon(
                                   onPressed: () => setState(() => _deferredQuestionId = null),
-                                  child: const Text('Back to the question'),
+                                  icon: const Icon(Icons.keyboard_arrow_up),
+                                  label: const Text('Back to the question'),
                                 ),
                             ],
                           ),
@@ -500,6 +462,51 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
       ),
+    );
+  }
+
+  Widget _sheetHeader(List<Question> questions, Question question) {
+    final theme = Theme.of(context);
+    final ink = readableOn(
+      warningInk(theme.colorScheme),
+      theme.colorScheme.surfaceContainer,
+    );
+    final count = questions.length;
+    void step(int by) =>
+        _selectQuestion(questions, (_questionIndex + by + count) % count);
+    return Row(
+      children: [
+        Icon(Icons.circle, size: 8, color: ink),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text(
+            count == 1
+                ? 'pi is asking'
+                : 'pi is asking, ${_questionIndex + 1} of $count',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: ink,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        if (count > 1) ...[
+          IconButton(
+            tooltip: 'Previous question',
+            onPressed: () => step(-1),
+            icon: const Icon(Icons.chevron_left),
+          ),
+          IconButton(
+            tooltip: 'Next question',
+            onPressed: () => step(1),
+            icon: const Icon(Icons.chevron_right),
+          ),
+        ],
+        IconButton(
+          tooltip: 'Write to pi instead',
+          onPressed: () => setState(() => _deferredQuestionId = question.id),
+          icon: const Icon(Icons.keyboard_arrow_down),
+        ),
+      ],
     );
   }
 
@@ -513,7 +520,7 @@ class _ChatScreenState extends State<ChatScreen> {
         },
         child: ListView.builder(
           controller: _scroll,
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
           itemCount: _items.length,
           itemBuilder: (context, index) {
             final item = _items[index];
@@ -523,7 +530,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 _items[index + 1].role == ChatRole.tool;
             return Padding(
               key: ValueKey(item.id),
-              padding: EdgeInsets.only(bottom: run ? 2 : 14),
+              padding: EdgeInsets.only(bottom: run ? 4 : 20),
               child: item.role == ChatRole.tool
                   ? ToolChip(item: item)
                   : MessageBubble(item: item),

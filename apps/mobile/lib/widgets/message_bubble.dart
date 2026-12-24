@@ -80,6 +80,7 @@ class _MessageBubbleState extends State<MessageBubble> {
     final line = BorderSide(color: colors.outlineVariant);
     return MarkdownStyleSheet(
       p: body,
+      blockSpacing: 14,
       h1: heading(theme.textTheme.headlineSmall),
       h2: heading(theme.textTheme.titleLarge),
       h3: heading(theme.textTheme.titleMedium),
@@ -139,7 +140,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             ),
           ),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
             child: SizedBox(
               width: double.infinity,
               child: SelectableText(

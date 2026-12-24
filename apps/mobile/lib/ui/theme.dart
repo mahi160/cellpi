@@ -72,26 +72,26 @@ Color readableOn(Color foreground, Color surface) {
 ColorScheme _scheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   Color pick(int inDark, int inLight) => Color(dark ? inDark : inLight);
-  final surface = pick(0xff10131f, 0xffeef0f6);
+  final surface = pick(0xff1e2230, 0xffeef0f6);
   final primary = pick(0xffffb547, 0xff8a5300);
   final error = pick(0xffff8a80, 0xffb3261e);
   return ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
       .copyWith(
         surface: surface,
         onSurface: pick(0xffe8ebf5, 0xff141829),
-        onSurfaceVariant: pick(0xff98a0bb, 0xff4c536d),
-        surfaceContainerLowest: pick(0xff0c0f19, 0xffffffff),
-        surfaceContainerLow: pick(0xff151929, 0xfff8f9fc),
-        surfaceContainer: pick(0xff1a1f31, 0xffffffff),
-        surfaceContainerHigh: pick(0xff222840, 0xffe6e9f2),
-        surfaceContainerHighest: pick(0xff2a3048, 0xffdde1ec),
-        outline: pick(0xff5d6584, 0xff7a819c),
-        outlineVariant: pick(0xff2a3048, 0xffd5d9e6),
+        onSurfaceVariant: pick(0xffadb4cd, 0xff4c536d),
+        surfaceContainerLowest: pick(0xff1a1e2b, 0xffffffff),
+        surfaceContainerLow: pick(0xff232838, 0xfff8f9fc),
+        surfaceContainer: pick(0xff282d3f, 0xffffffff),
+        surfaceContainerHigh: pick(0xff333950, 0xffe6e9f2),
+        surfaceContainerHighest: pick(0xff3d445e, 0xffdde1ec),
+        outline: pick(0xff767ea0, 0xff7a819c),
+        outlineVariant: pick(0xff3a4058, 0xffd5d9e6),
         primary: primary,
         onPrimary: contrastInk(primary),
-        primaryContainer: pick(0xff3d2f14, 0xffffe2b0),
+        primaryContainer: pick(0xff4d3d1d, 0xffffe2b0),
         onPrimaryContainer: pick(0xffffdfae, 0xff2b1a00),
-        secondaryContainer: pick(0xff2a3048, 0xffdde1ec),
+        secondaryContainer: pick(0xff3d445e, 0xffdde1ec),
         onSecondaryContainer: pick(0xffe8ebf5, 0xff141829),
         error: error,
         onError: contrastInk(error),
@@ -100,7 +100,7 @@ ColorScheme _scheme(Brightness brightness) {
 
 ThemeData buildTheme(Brightness brightness) {
   final colors = _scheme(brightness);
-  const corner = BorderRadius.all(Radius.circular(8));
+  const corner = BorderRadius.all(Radius.circular(14));
   OutlineInputBorder field(Color color, [double width = 1]) =>
       OutlineInputBorder(
         borderRadius: const BorderRadius.all(Radius.circular(28)),
@@ -161,7 +161,7 @@ ThemeData buildTheme(Brightness brightness) {
     bodyLarge: sans(type.bodyLarge, 16, 1.45),
     bodyMedium: sans(type.bodyMedium, 16),
     bodySmall: sans(type.bodySmall, 14, 1.35),
-    labelLarge: mono(type.labelLarge, 14),
+    labelLarge: sans(type.labelLarge, 15)?.copyWith(fontWeight: FontWeight.w600),
     labelMedium: mono(type.labelMedium, 13),
   );
   return material.copyWith(
