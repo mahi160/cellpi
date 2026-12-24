@@ -57,6 +57,35 @@ void main() {
     },
   );
 
+  test('a host keeps its colour, and older entries get one', () async {
+    final store = SavedHostStore();
+    final mac = await store.add(_payload(1, id: _mac));
+    final linux = await store.add(_payload(2, id: _linux));
+    expect([mac.color, linux.color], [0, 1]);
+    await store.remove(mac.id);
+    expect((await store.load()).single.color, 1);
+    await store.rename(linux.id, 'Build');
+    await store.repair(linux.id, _payload(3, id: _linux));
+    expect((await SavedHostStore().load()).single.color, 1);
+    expect((await store.add(_payload(4, id: _mac))).color, 0);
+
+    FlutterSecureStorage.setMockInitialValues({
+      'savedHosts': jsonEncode({
+        'version': 1,
+        'hosts': [
+          for (final (i, color) in [null, 0, null, 99].indexed)
+            {
+              'id': '$i',
+              'revision': '$i',
+              'payload': _payload(i + 1).toJson(),
+              'color': ?color,
+            },
+        ],
+      }),
+    });
+    expect((await SavedHostStore().load()).map((host) => host.color), [1, 0, 2, 3]);
+  });
+
   test('a failed migration leaves the original pairing readable', () async {
     final raw = jsonEncode(_payload(1).toJson());
     FlutterSecureStoragePlatform.instance = _FailingStorage({'pairing': raw});

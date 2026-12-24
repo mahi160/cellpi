@@ -67,11 +67,15 @@ class _MessageBubbleState extends State<MessageBubble> {
   MarkdownStyleSheet _markdownStyle(ThemeData theme, Color fill) {
     final colors = theme.colorScheme;
     final body = theme.textTheme.bodyLarge!.copyWith(color: colors.onSurface, height: 1.5);
-    final small = theme.textTheme.bodyMedium!.copyWith(color: colors.onSurface);
+    final small = theme.textTheme.bodyMedium!.copyWith(
+      color: colors.onSurface,
+      fontSize: 14,
+    );
     TextStyle heading(TextStyle? style) => style!.copyWith(color: colors.onSurface);
     final block = BoxDecoration(
       color: colors.surfaceContainer,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: colors.outlineVariant),
     );
     final line = BorderSide(color: colors.outlineVariant);
     return MarkdownStyleSheet(
@@ -90,9 +94,10 @@ class _MessageBubbleState extends State<MessageBubble> {
       blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       a: TextStyle(color: readableOn(colors.primary, fill)),
       code: TextStyle(
-        fontFamily: 'monospace',
-        fontSize: small.fontSize,
+        fontFamily: monoFamily,
+        fontSize: 13,
         color: readableOn(colors.onSurface, colors.surfaceContainer),
+        backgroundColor: colors.surfaceContainer,
       ),
       codeblockPadding: const EdgeInsets.all(10),
       codeblockDecoration: block,
@@ -123,34 +128,26 @@ class _MessageBubbleState extends State<MessageBubble> {
       );
     }
     if (item.role == ChatRole.user) {
-      final fill = colors.primaryContainer;
-      return Align(
-        alignment: Alignment.centerRight,
-        child: FractionallySizedBox(
-          widthFactor: .86,
-          alignment: Alignment.centerRight,
-          child: Align(
-            alignment: Alignment.centerRight,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: fill,
-                borderRadius: const BorderRadius.only(
-                  topLeft: Radius.circular(14),
-                  topRight: Radius.circular(14),
-                  bottomLeft: Radius.circular(14),
-                  bottomRight: Radius.circular(4),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 10,
-                ),
-                child: SelectableText(
-                  item.text,
-                  onSelectionChanged: (selection, _) =>
-                      _selection(!selection.isCollapsed),
-                  style: TextStyle(color: readableOn(colors.onPrimaryContainer, fill)),
+      final fill = colors.surfaceContainer;
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: fill,
+            border: Border(
+              left: BorderSide(color: workingInk(colors), width: 3),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+            child: SizedBox(
+              width: double.infinity,
+              child: SelectableText(
+                item.text,
+                onSelectionChanged: (selection, _) =>
+                    _selection(!selection.isCollapsed),
+                style: theme.textTheme.bodyLarge?.copyWith(
+                  color: readableOn(colors.onSurface, fill),
                 ),
               ),
             ),
@@ -158,35 +155,20 @@ class _MessageBubbleState extends State<MessageBubble> {
         ),
       );
     }
-    final fill = colors.surfaceContainerLow;
     return Align(
       alignment: Alignment.centerLeft,
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: fill,
-          borderRadius: const BorderRadius.only(
-            topLeft: Radius.circular(14),
-            topRight: Radius.circular(14),
-            bottomLeft: Radius.circular(4),
-            bottomRight: Radius.circular(14),
-          ),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          child: MarkdownBody(
-            data: item.text,
-            selectable: true,
-            onSelectionChanged: (_, selection, _) =>
-                _selection(!selection.isCollapsed),
-            contextMenuBuilder: (_, state) =>
-                AdaptiveTextSelectionToolbar.editableText(editableTextState: state),
-            onTapLink: (_, href, _) {
-              if (href != null) _showLink(context, href);
-            },
-            styleSheet: _markdownStyle(theme, fill),
-            imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
-          ),
-        ),
+      child: MarkdownBody(
+        data: item.text,
+        selectable: true,
+        onSelectionChanged: (_, selection, _) =>
+            _selection(!selection.isCollapsed),
+        contextMenuBuilder: (_, state) =>
+            AdaptiveTextSelectionToolbar.editableText(editableTextState: state),
+        onTapLink: (_, href, _) {
+          if (href != null) _showLink(context, href);
+        },
+        styleSheet: _markdownStyle(theme, colors.surface),
+        imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
       ),
     );
   }

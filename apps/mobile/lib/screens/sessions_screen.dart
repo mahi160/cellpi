@@ -13,7 +13,8 @@ import '../ui/appearance.dart';
 import '../ui/session_journal.dart';
 import '../ui/theme.dart';
 import '../update/updater.dart';
-import '../widgets/question_dock.dart';
+import '../widgets/device_segment.dart';
+import '../widgets/question_card.dart';
 import '../widgets/session_card.dart';
 import '../widgets/signal_mark.dart';
 import 'chat_screen.dart';
@@ -45,8 +46,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Release? _update;
   bool _downloading = false;
   final _progress = ValueNotifier<double?>(null);
-  List<SessionSummary>? _journalSource;
-  List<JournalEntry> _journal = const [];
+  /// The host the inbox is filtered to; null shows all.
+  String? _device;
+
+  /// Pending questions in the order they arrived, so a new one never moves a card.
+  final _asked = <(String, String)>{};
   late final ValueNotifier<DateTime> _ageClock;
   late final AppLifecycleListener _ageLifecycle;
   Timer? _ageTimer;
@@ -251,22 +255,53 @@ class _SessionsScreenState extends State<SessionsScreen> {
           status.state == BrokerState.disconnected ||
           status.state == BrokerState.notPaired;
       final sessions = store.sessions;
-      if (!identical(sessions, _journalSource)) {
-        _journal = sessionJournal(sessions);
-        _journalSource = sessions;
-      }
-      final visible = _journal;
-      final pending = <PendingQuestion>[
-        for (final entry in visible)
-          for (final session in entry.sessions)
-            for (final question in store.questionsFor(session.id))
-              (session: session, question: question),
+      final devices = hostCount > 1
+          ? (store.hosts.entries.toList()..sort((a, b) {
+              final slot = a.value.color.compareTo(b.value.color);
+              return slot == 0 ? a.key.compareTo(b.key) : slot;
+            }))
+          : const <MapEntry<String, HostConnection>>[];
+      final device = devices.any((host) => host.key == _device) ? _device : null;
+      String? hostOf(SessionSummary session) =>
+          splitSessionId(session.id)?.hostId;
+      bool onDevice(SessionSummary session) =>
+          device == null || hostOf(session) == device;
+      bool connected(SessionSummary session) =>
+          store.connectionFor(session.id).state == BrokerState.connected;
+      final pending = <(String, String), PendingQuestion>{
+        for (final session in sessions)
+          for (final question in store.questionsFor(session.id))
+            (session.id, question.id): (session: session, question: question),
+      };
+      _asked
+        ..removeWhere((key) => !pending.containsKey(key))
+        ..addAll(pending.keys);
+      final carded = {for (final key in pending.keys) key.$1};
+      bool waiting(SessionSummary session) =>
+          connected(session) && session.status == SessionStatus.waiting;
+      final needing = [
+        for (final session in sessions)
+          if (carded.contains(session.id) || waiting(session)) session,
       ];
+      final needRows = <SessionSummary>[];
+      final working = <SessionSummary>[];
+      final earlier = <SessionSummary>[];
+      for (final session in sessions) {
+        if (carded.contains(session.id) || !onDevice(session)) continue;
+        if (waiting(session)) {
+          needRows.add(session);
+        } else if (connected(session) &&
+            session.status == SessionStatus.working) {
+          working.add(session);
+        } else {
+          earlier.add(session);
+        }
+      }
       final header = Column(
         children: [
           if (_update case final release?)
             Card(
-              margin: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
                 child: Column(
@@ -301,7 +336,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
               ),
             ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+            padding: const EdgeInsets.fromLTRB(18, 2, 14, 0),
             child: Row(
               children: [
                 Icon(Icons.circle, size: 8, color: color),
@@ -342,12 +377,70 @@ class _SessionsScreenState extends State<SessionsScreen> {
             ),
         ],
       );
+      // One item, so scrolling and filtering keep what was typed into a card.
+      final needsYou = Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (needRows.isNotEmpty ||
+              pending.values.any((entry) => onDevice(entry.session)))
+            _heading(context, 'Needs you'),
+          for (final key in _asked)
+            if (pending[key] case final entry?)
+              Visibility(
+                key: ValueKey(key),
+                visible: onDevice(entry.session),
+                maintainState: true,
+                child: QuestionCard(
+                  pending: entry,
+                  enabled: connected(entry.session),
+                  hostName: store.hostNameFor(entry.session.id),
+                  hostColor: store.hostColorFor(entry.session.id),
+                  answer: (value) => store.answer(key.$1, key.$2, value),
+                  questionnaireDraft: (question) =>
+                      store.questionnaireDraftFor(key.$1, question),
+                  open: () => _openChat(context, key.$1),
+                ),
+              ),
+        ],
+      );
+      final rows = <Widget>[
+        ..._section(context, null, needRows),
+        ..._section(context, 'Working', working),
+        ..._section(context, 'Earlier', earlier),
+      ];
+      final items = <Widget>[
+        header,
+        if (sessions.isEmpty)
+          _empty(
+            context,
+            online ? 'No active sessions' : 'Waiting for hosts',
+            online
+                ? 'Start Pi on a connected host.'
+                : stopped
+                ? 'Tap Connect to resume.'
+                : 'Sessions appear when the connection is restored.',
+          )
+        else ...[
+          needsYou,
+          ...rows,
+          if (device != null && !sessions.any(onDevice))
+            _empty(
+              context,
+              'No sessions on ${store.hosts[device]?.name}',
+              'Choose All to see your other devices.',
+            ),
+        ],
+      ];
       return Scaffold(
         appBar: AppBar(
           toolbarHeight: 64,
           scrolledUnderElevation: 0,
           title: const Row(
-            children: [SignalMark(), SizedBox(width: 8), Text('CellPi')],
+            children: [
+              SignalMark(),
+              SizedBox(width: 8),
+              Flexible(child: Text('CellPi', overflow: TextOverflow.ellipsis)),
+            ],
           ),
           actions: [
             IconButton(
@@ -376,108 +469,114 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ),
         body: SafeArea(
           top: false,
-          child: AnswerSheetArea(
-            content: ListView.builder(
-              padding: const EdgeInsets.fromLTRB(8, 4, 8, 20),
-              itemCount: visible.length + 2,
-              itemBuilder: (context, index) {
-                if (index == 0) return header;
-                if (sessions.isEmpty) {
-                  return Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(24),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            online
-                                ? 'No active sessions'
-                                : 'Waiting for hosts',
-                            style: Theme.of(context).textTheme.titleMedium,
-                          ),
-                          const SizedBox(height: 8),
-                          Text(
-                            online
-                                ? 'Start Pi on a connected host.'
-                                : stopped
-                                ? 'Tap Connect to resume.'
-                                : 'Sessions appear when the connection is restored.',
-                            textAlign: TextAlign.center,
-                          ),
-                        ],
+          child: Column(
+            children: [
+              if (devices.isNotEmpty)
+                DeviceSegment(
+                  devices: [
+                    for (final MapEntry(:key, :value) in devices)
+                      (
+                        id: key,
+                        name: value.name,
+                        color: value.color,
+                        needing: needing.where((s) => hostOf(s) == key).length,
                       ),
-                    ),
-                  );
-                }
-                if (index == 1) {
-                  return Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-                    child: Text(
-                      sessions.length == 1
-                          ? '1 session'
-                          : '${sessions.length} sessions',
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w700),
-                    ),
-                  );
-                }
-                final entry = visible[index - 2];
-                final workspace = entry.workspace;
-                if (workspace == null) {
-                  return _sessionRow(context, entry.sessions.single);
-                }
-                final waiting = entry.sessions
-                    .where(
-                      (session) =>
-                          session.status == SessionStatus.waiting,
-                    )
-                    .length;
-                final count = entry.sessions.length;
-                final host = store.hostNameFor(entry.sessions.first.id);
-                return ExpansionTile(
-                  key: PageStorageKey((
-                    splitSessionId(entry.sessions.first.id)?.hostId,
-                    workspace,
-                  )),
-                  initiallyExpanded: true,
-                  tilePadding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                  ),
-                  childrenPadding: const EdgeInsets.only(left: 12),
-                  title: Text(
-                    workspace,
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  subtitle: Text(
-                    '${host == null ? '' : '$host · '}'
-                    '${count == 1 ? '1 session' : '$count sessions'}'
-                    '${waiting > 0 ? ' · $waiting need${waiting == 1 ? 's' : ''} you' : ''}',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                  children: [
-                    for (final session in entry.sessions)
-                      _sessionRow(context, session),
                   ],
-                );
-              },
-            ),
-            sheet: pending.isEmpty
-                ? null
-                : QuestionDock(
-                    pending: pending,
-                    enabled: online,
-                    enabledFor: (id) =>
-                        store.connectionFor(id).state == BrokerState.connected,
-                    highlight: warning,
-                    answer: store.answer,
-                    questionnaireDraft: store.questionnaireDraftFor,
-                    open: (id) => _openChat(context, id),
-                  ),
+                  needing: needing.length,
+                  selected: device,
+                  onSelected: (id) => setState(() => _device = id),
+                ),
+              Expanded(
+                child: ListView.builder(
+                  padding: const EdgeInsets.only(bottom: 20),
+                  itemCount: items.length,
+                  itemBuilder: (_, index) => items[index],
+                ),
+              ),
+            ],
           ),
         ),
       );
     },
   );
+
+  Widget _heading(BuildContext context, String title) => Semantics(
+    header: true,
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 8),
+      child: Text(
+        title,
+        style: Theme.of(context).textTheme.titleSmall?.copyWith(
+          color: Theme.of(context).colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ),
+  );
+
+  Widget _empty(BuildContext context, String title, String hint) => Center(
+    child: Padding(
+      padding: const EdgeInsets.all(24),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            title,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
+          const SizedBox(height: 8),
+          Text(hint, textAlign: TextAlign.center),
+        ],
+      ),
+    ),
+  );
+
+  /// Rows under [title], with shared tmux sessions grouped. No title when the
+  /// heading is already shown.
+  List<Widget> _section(
+    BuildContext context,
+    String? title,
+    List<SessionSummary> sessions,
+  ) => [
+    if (title != null && sessions.isNotEmpty) _heading(context, title),
+    for (final entry in sessionJournal(sessions))
+      if (entry.workspace case final workspace?)
+        _workspace(context, title, workspace, entry.sessions)
+      else
+        _sessionRow(context, entry.sessions.single),
+  ];
+
+  Widget _workspace(
+    BuildContext context,
+    String? section,
+    String workspace,
+    List<SessionSummary> sessions,
+  ) {
+    final theme = Theme.of(context);
+    final host = store.hostNameFor(sessions.first.id);
+    final count = sessions.length;
+    return ExpansionTile(
+      key: PageStorageKey((
+        section,
+        splitSessionId(sessions.first.id)?.hostId,
+        workspace,
+      )),
+      initiallyExpanded: true,
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: const EdgeInsets.symmetric(horizontal: 18),
+      childrenPadding: const EdgeInsets.only(left: 14),
+      title: Text(workspace, style: theme.textTheme.titleSmall),
+      subtitle: Text(
+        '${host == null ? '' : '$host · '}'
+        '${count == 1 ? '1 session' : '$count sessions'}',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+      children: [for (final session in sessions) _sessionRow(context, session)],
+    );
+  }
 
   void _openHosts(BuildContext context) => unawaited(
     Navigator.push<void>(context, MaterialPageRoute(builder: (_) => HostsScreen(store: store))),
@@ -499,6 +598,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
     key: ValueKey(session.id),
     session: session,
     hostName: store.hostNameFor(session.id),
+    hostColor: store.hostColorFor(session.id),
     online: store.connectionFor(session.id).state == BrokerState.connected,
     ageClock: _ageClock,
     onTap: () => _openChat(context, session.id),

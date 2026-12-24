@@ -21,6 +21,7 @@ class SavedHost {
     required this.pairingRevision,
     required this.payload,
     this.customName,
+    this.color = 0,
   });
 
   final String id;
@@ -28,8 +29,14 @@ class SavedHost {
   final PairingPayload payload;
   final String? customName;
 
+  /// The device colour slot, below [deviceColors].
+  final int color;
+
+  static const deviceColors = 4;
+
   String get name => customName ?? payload.name ?? payload.hosts.first;
 
+  /// Entries saved without a colour read as -1 until [_colored] fills them.
   factory SavedHost._fromJson(JsonMap json) {
     final id = json.read<String>('id');
     final revision = json.read<String>('revision');
@@ -42,14 +49,27 @@ class SavedHost {
       pairingRevision: revision,
       payload: payload,
       customName: json.readOptional<String>('name'),
+      color: switch (json.readOptional<int>('color')) {
+        final color? when color >= 0 && color < deviceColors => color,
+        _ => -1,
+      },
     );
   }
+
+  SavedHost _withColor(int color) => SavedHost(
+    id: id,
+    pairingRevision: pairingRevision,
+    payload: payload,
+    customName: customName,
+    color: color,
+  );
 
   JsonMap _toJson() => {
     'id': id,
     'revision': pairingRevision,
     'payload': payload.toJson(),
     if (customName != null) 'name': customName,
+    'color': color,
   };
 }
 
@@ -85,7 +105,7 @@ class SavedHostStore {
 
   Future<SavedHost> add(PairingPayload payload) => _change((hosts) {
     _checkPairing(hosts, payload);
-    final host = _newHost(payload);
+    final host = _newHost(payload, _freeColor(hosts));
     hosts.add(host);
     return host;
   });
@@ -102,6 +122,7 @@ class SavedHostStore {
       pairingRevision: current.pairingRevision,
       payload: current.payload,
       customName: trimmed,
+      color: current.color,
     );
   });
 
@@ -157,7 +178,7 @@ class SavedHostStore {
         'hosts',
         (entry) => SavedHost._fromJson(jsonObject(entry)),
       );
-      return (hosts: List<SavedHost>.unmodifiable(hosts), legacy: false);
+      return (hosts: List<SavedHost>.unmodifiable(_colored(hosts)), legacy: false);
     }
     final legacy = await _storage.read(key: _legacyKey);
     final payload = legacy == null ? null : parsePairingCode(legacy);
@@ -168,6 +189,25 @@ class SavedHostStore {
       ],
       legacy: true,
     );
+  }
+
+  static List<SavedHost> _colored(List<SavedHost> hosts) {
+    final result = [...hosts];
+    for (var i = 0; i < result.length; i++) {
+      if (result[i].color < 0) {
+        result[i] = result[i]._withColor(_freeColor(result));
+      }
+    }
+    return result;
+  }
+
+  /// The least used slot, lowest first.
+  static int _freeColor(List<SavedHost> hosts) {
+    final used = List.filled(SavedHost.deviceColors, 0);
+    for (final host in hosts) {
+      if (host.color >= 0) used[host.color]++;
+    }
+    return used.indexOf(used.reduce(min));
   }
 
   Future<void> _write(List<SavedHost> hosts) => _storage.write(
@@ -201,8 +241,12 @@ class SavedHostStore {
     }
   }
 
-  SavedHost _newHost(PairingPayload payload) =>
-      SavedHost(id: _newId(), pairingRevision: _newId(), payload: payload);
+  SavedHost _newHost(PairingPayload payload, int color) => SavedHost(
+    id: _newId(),
+    pairingRevision: _newId(),
+    payload: payload,
+    color: color,
+  );
 
   SavedHost _replacement(
     SavedHost current,
@@ -221,6 +265,7 @@ class SavedHostStore {
       pairingRevision: _newId(),
       payload: payload,
       customName: current.customName,
+      color: current.color,
     );
   }
 

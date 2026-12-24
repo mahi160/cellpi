@@ -1,19 +1,44 @@
 import 'package:material_ui/material_ui.dart';
 
-const _teal = Color(0xff08796e);
+const sansFamily = 'PlexSans';
+const monoFamily = 'PlexMono';
 
-Color warningInk(ColorScheme colors) => readableOn(
-  colors.brightness == Brightness.dark
-      ? const Color(0xffffcb86)
-      : const Color(0xff795100),
+/// The fill of primary actions in both appearances; [onAccent] is its ink.
+const accent = Color(0xffffb547);
+const onAccent = Color(0xff1c1300);
+
+const _deviceDark = [
+  Color(0xffb9a2ff),
+  Color(0xffff93c9),
+  Color(0xffc5d96b),
+  Color(0xff8db4ff),
+];
+const _deviceLight = [
+  Color(0xff6236c9),
+  Color(0xffa81f68),
+  Color(0xff56660a),
+  Color(0xff2456c4),
+];
+
+Color _ink(ColorScheme colors, Color dark, Color light) => readableOn(
+  colors.brightness == Brightness.dark ? dark : light,
   colors.surface,
 );
 
-Color successInk(ColorScheme colors) => readableOn(
-  colors.brightness == Brightness.dark
-      ? const Color(0xff9bd9ab)
-      : const Color(0xff286438),
-  colors.surface,
+Color warningInk(ColorScheme colors) =>
+    _ink(colors, accent, const Color(0xff8a5300));
+
+Color workingInk(ColorScheme colors) =>
+    _ink(colors, const Color(0xff5bd0e8), const Color(0xff00687e));
+
+Color successInk(ColorScheme colors) =>
+    _ink(colors, const Color(0xff8ddf9f), const Color(0xff1c6b35));
+
+/// The colour of the host in [slot]; show the host's name beside it.
+Color deviceInk(int slot, ColorScheme colors) => _ink(
+  colors,
+  _deviceDark[slot % _deviceDark.length],
+  _deviceLight[slot % _deviceLight.length],
 );
 
 Color contrastInk(Color fill) {
@@ -44,67 +69,108 @@ Color readableOn(Color foreground, Color surface) {
   return Color.alphaBlend(ink.withAlpha(low), foreground);
 }
 
+ColorScheme _scheme(Brightness brightness) {
+  final dark = brightness == Brightness.dark;
+  Color pick(int inDark, int inLight) => Color(dark ? inDark : inLight);
+  final surface = pick(0xff10131f, 0xffeef0f6);
+  final primary = pick(0xffffb547, 0xff8a5300);
+  final error = pick(0xffff8a80, 0xffb3261e);
+  return ColorScheme.fromSeed(seedColor: accent, brightness: brightness)
+      .copyWith(
+        surface: surface,
+        onSurface: pick(0xffe8ebf5, 0xff141829),
+        onSurfaceVariant: pick(0xff98a0bb, 0xff4c536d),
+        surfaceContainerLowest: pick(0xff0c0f19, 0xffffffff),
+        surfaceContainerLow: pick(0xff151929, 0xfff8f9fc),
+        surfaceContainer: pick(0xff1a1f31, 0xffffffff),
+        surfaceContainerHigh: pick(0xff222840, 0xffe6e9f2),
+        surfaceContainerHighest: pick(0xff2a3048, 0xffdde1ec),
+        outline: pick(0xff5d6584, 0xff7a819c),
+        outlineVariant: pick(0xff2a3048, 0xffd5d9e6),
+        primary: primary,
+        onPrimary: contrastInk(primary),
+        primaryContainer: pick(0xff3d2f14, 0xffffe2b0),
+        onPrimaryContainer: pick(0xffffdfae, 0xff2b1a00),
+        secondaryContainer: pick(0xff2a3048, 0xffdde1ec),
+        onSecondaryContainer: pick(0xffe8ebf5, 0xff141829),
+        error: error,
+        onError: contrastInk(error),
+      );
+}
+
 ThemeData buildTheme(Brightness brightness) {
-  final base = ColorScheme.fromSeed(seedColor: _teal, brightness: brightness);
-  final primary = readableOn(base.primary, base.surface);
-  final error = readableOn(base.error, base.surface);
-  final colors = base.copyWith(
-    primary: primary,
-    onPrimary: contrastInk(primary),
-    error: error,
-    onError: contrastInk(error),
-    onSurfaceVariant: readableOn(base.onSurfaceVariant, base.surface),
-  );
+  final colors = _scheme(brightness);
+  const corner = BorderRadius.all(Radius.circular(8));
+  OutlineInputBorder field(Color color, [double width = 1]) =>
+      OutlineInputBorder(
+        borderRadius: const BorderRadius.all(Radius.circular(28)),
+        borderSide: BorderSide(color: color, width: width),
+      );
   final material = ThemeData(
     useMaterial3: true,
     colorScheme: colors,
-    cardTheme: const CardThemeData(
+    fontFamily: sansFamily,
+    scaffoldBackgroundColor: colors.surface,
+    cardTheme: CardThemeData(
       elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(14)),
-      ),
+      color: colors.surfaceContainer,
+      shape: const RoundedRectangleBorder(borderRadius: corner),
     ),
     chipTheme: const ChipThemeData(
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(10)),
+      shape: RoundedRectangleBorder(borderRadius: corner),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(
+        backgroundColor: accent,
+        foregroundColor: onAccent,
+        shape: const RoundedRectangleBorder(borderRadius: corner),
       ),
     ),
+    dividerTheme: DividerThemeData(color: colors.outlineVariant),
     inputDecorationTheme: InputDecorationThemeData(
       filled: true,
       fillColor: colors.surfaceContainer,
       hintStyle: TextStyle(
         color: readableOn(colors.onSurfaceVariant, colors.surfaceContainer),
       ),
-      errorStyle: TextStyle(color: error),
-      border: const OutlineInputBorder(
-        borderRadius: BorderRadius.all(Radius.circular(28)),
-      ),
+      errorStyle: TextStyle(color: colors.error),
+      border: field(colors.outlineVariant),
+      enabledBorder: field(colors.outlineVariant),
+      disabledBorder: field(colors.outlineVariant),
+      focusedBorder: field(colors.primary, 2),
+      errorBorder: field(colors.error),
+      focusedErrorBorder: field(colors.error, 2),
     ),
   );
   final type = material.textTheme;
+  TextStyle? mono(TextStyle? style, double size) => style?.copyWith(
+    fontFamily: monoFamily,
+    fontSize: size,
+    fontWeight: FontWeight.w600,
+    height: 1.3,
+    letterSpacing: 0,
+  );
+  TextStyle? sans(TextStyle? style, double size, [double height = 1.4]) =>
+      style?.copyWith(fontSize: size, height: height, letterSpacing: 0);
   final textTheme = type.copyWith(
-    headlineMedium: type.headlineMedium?.copyWith(
-      fontSize: 32,
-      fontWeight: FontWeight.w700,
-    ),
-    titleLarge: type.titleLarge?.copyWith(fontSize: 24),
-    titleMedium: type.titleMedium?.copyWith(fontSize: 20),
-    titleSmall: type.titleSmall?.copyWith(fontSize: 17),
-    bodyLarge: type.bodyLarge?.copyWith(fontSize: 18, height: 1.4),
-    bodyMedium: type.bodyMedium?.copyWith(fontSize: 18, height: 1.4),
-    bodySmall: type.bodySmall?.copyWith(fontSize: 15, height: 1.35),
-    labelLarge: type.labelLarge?.copyWith(fontSize: 15),
-    labelMedium: type.labelMedium?.copyWith(fontSize: 15),
+    headlineMedium: mono(type.headlineMedium, 26),
+    headlineSmall: mono(type.headlineSmall, 22),
+    titleLarge: mono(type.titleLarge, 20),
+    titleMedium: mono(type.titleMedium, 17),
+    titleSmall: mono(type.titleSmall, 15),
+    bodyLarge: sans(type.bodyLarge, 16, 1.45),
+    bodyMedium: sans(type.bodyMedium, 16),
+    bodySmall: sans(type.bodySmall, 14, 1.35),
+    labelLarge: mono(type.labelLarge, 14),
+    labelMedium: mono(type.labelMedium, 13),
   );
   return material.copyWith(
     textTheme: textTheme,
     appBarTheme: AppBarThemeData(
       backgroundColor: colors.surface,
+      foregroundColor: colors.onSurface,
       surfaceTintColor: Colors.transparent,
-      titleTextStyle: textTheme.titleLarge?.copyWith(
-        color: colors.onSurface,
-        fontWeight: FontWeight.w700,
-      ),
+      titleTextStyle: textTheme.titleLarge?.copyWith(color: colors.onSurface),
     ),
   );
 }

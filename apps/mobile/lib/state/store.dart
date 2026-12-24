@@ -18,7 +18,12 @@ const _unconfirmed =
 
 enum ChatHistoryState { reconnecting, waiting, loading, loaded, failed, ended }
 
-typedef HostConnection = ({String name, String revision, BrokerStatus status});
+typedef HostConnection = ({
+  String name,
+  String revision,
+  int color,
+  BrokerStatus status,
+});
 
 class _Changes extends ChangeNotifier {
   bool get watched => hasListeners;
@@ -69,6 +74,9 @@ class CellPiStore {
 
   String? hostNameFor(String sessionId) =>
       hosts[splitSessionId(sessionId)?.hostId]?.name;
+
+  int? hostColorFor(String sessionId) =>
+      hosts[splitSessionId(sessionId)?.hostId]?.color;
 
   BrokerStatus connectionFor(String sessionId) {
     final scope = splitSessionId(sessionId);
@@ -242,6 +250,7 @@ class CellPiStore {
     final next = (
       name: data.read<String>('name'),
       revision: revision,
+      color: data.readOptional<int>('color') ?? 0,
       status: status,
     );
     final previous = hosts[hostId];

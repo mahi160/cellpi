@@ -33,6 +33,7 @@ class QuestionPanel extends StatelessWidget {
       minimumSize: _tall,
       backgroundColor: colors.surface,
       foregroundColor: colors.onSurface,
+      side: BorderSide(color: colors.outlineVariant),
       alignment: Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 22),
     );
@@ -105,11 +106,10 @@ class QuestionPanel extends StatelessWidget {
             question.items?.isNotEmpty != true)
           Text(
             question.title,
-            style: theme.textTheme.titleLarge?.copyWith(
+            style: theme.textTheme.bodyLarge?.copyWith(
               color: readableOn(colors.onSurface, paper),
-              fontSize: 22,
-              fontWeight: FontWeight.w500,
-              height: 1.25,
+              fontSize: 17,
+              fontWeight: FontWeight.w600,
             ),
           ),
         if (question.message case final message?) ...[
@@ -153,8 +153,13 @@ class _AnswerInput extends StatefulWidget {
   State<_AnswerInput> createState() => _AnswerInputState();
 }
 
-class _AnswerInputState extends State<_AnswerInput> {
+class _AnswerInputState extends State<_AnswerInput>
+    with AutomaticKeepAliveClientMixin {
   final _text = TextEditingController();
+
+  // A typed answer must survive being scrolled out of the inbox.
+  @override
+  bool get wantKeepAlive => true;
 
   void _send() {
     if (widget.enabled && textLimitError(_text.text) == null) {
@@ -163,32 +168,41 @@ class _AnswerInputState extends State<_AnswerInput> {
   }
 
   @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _text,
-    builder: (context, _) => Row(
-      children: [
-        Expanded(
-          child: TextField(
-            controller: _text,
-            enabled: widget.enabled,
-            onSubmitted: (_) => _send(),
-            decoration: InputDecoration(
-              hintText: widget.placeholder ?? 'Your answer',
-              fillColor: Theme.of(context).colorScheme.surface,
-              errorText: textLimitError(_text.text),
-            ),
+  Widget build(BuildContext context) {
+    super.build(context);
+    return ListenableBuilder(
+      listenable: _text,
+      builder: (context, _) => _row(context),
+    );
+  }
+
+  Widget _row(BuildContext context) => Row(
+    children: [
+      Expanded(
+        child: TextField(
+          controller: _text,
+          enabled: widget.enabled,
+          onSubmitted: (_) => _send(),
+          decoration: InputDecoration(
+            hintText: widget.placeholder ?? 'Your answer',
+            fillColor: Theme.of(context).colorScheme.surface,
+            errorText: textLimitError(_text.text),
           ),
         ),
-        const SizedBox(width: 8),
-        IconButton.filled(
-          tooltip: 'Send answer',
-          onPressed: widget.enabled && textLimitError(_text.text) == null
-              ? _send
-              : null,
-          icon: const Icon(Icons.arrow_upward),
+      ),
+      const SizedBox(width: 8),
+      IconButton.filled(
+        style: IconButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: onAccent,
         ),
-      ],
-    ),
+        tooltip: 'Send answer',
+        onPressed: widget.enabled && textLimitError(_text.text) == null
+            ? _send
+            : null,
+        icon: const Icon(Icons.arrow_upward),
+      ),
+    ],
   );
 
   @override
@@ -233,7 +247,12 @@ class _Questionnaire extends StatelessWidget {
             style: theme.textTheme.bodySmall?.merge(ink),
           ),
           const SizedBox(height: 4),
-          Text(item.prompt, style: theme.textTheme.titleLarge?.merge(ink)),
+          Text(
+            item.prompt,
+            style: theme.textTheme.bodyLarge
+                ?.copyWith(fontSize: 17, fontWeight: FontWeight.w600)
+                .merge(ink),
+          ),
           const SizedBox(height: 8),
           _choices(item.options),
           if (item.allowOther) ...[

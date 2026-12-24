@@ -461,9 +461,11 @@ void main() {
       },
     });
     await tester.pumpAndSettle();
+    // The device segment, plus the Mac's row.
     expect(find.text('Build server'), findsOneWidget);
-    expect(find.text('Mac'), findsOneWidget);
-    expect(find.text('Packaging is ready'), findsOneWidget);
+    expect(find.text('Mac'), findsNWidgets(2));
+    // A session with a question is its card, not also a row.
+    expect(find.text('Packaging is ready'), findsNothing);
     expect(find.text('Publish the build?'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Release pipeline').first).dy,

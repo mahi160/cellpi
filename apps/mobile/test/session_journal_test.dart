@@ -1,5 +1,3 @@
-import 'dart:collection';
-
 import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/sessions_screen.dart';
@@ -26,49 +24,15 @@ SessionSummary session(
   updatedAt: updatedAt,
 );
 
-class _ObservedDirectory extends ListBase<SessionSummary> {
-  _ObservedDirectory(this.source, this.onRead);
-  final List<SessionSummary> source;
-  final void Function() onRead;
-
-  @override
-  int get length => source.length;
-
-  @override
-  set length(int value) => throw UnsupportedError('Read-only directory');
-
-  @override
-  SessionSummary operator [](int index) {
-    onRead();
-    return source[index];
-  }
-
-  @override
-  void operator []=(int index, SessionSummary value) =>
-      throw UnsupportedError('Read-only directory');
-}
-
 class _ObservedStore extends CellPiStore {
-  _ObservedDirectory? _snapshot;
   int lookups = 0;
-  int sessionReads = 0;
 
   @override
   List<SessionSummary> get sessions {
     lookups++;
-    final source = super.sessions;
-    final snapshot = _snapshot;
-    if (snapshot != null && identical(source, snapshot.source)) return snapshot;
-    return _snapshot = _ObservedDirectory(source, () => sessionReads++);
+    return super.sessions;
   }
 }
-
-Question _question(String id) => Question(
-  id: id,
-  kind: QuestionKind.confirm,
-  title: 'Question for $id',
-  answerable: true,
-);
 
 void main() {
   final sessions = [
@@ -121,7 +85,7 @@ void main() {
     }
   });
 
-  testWidgets('journal survives redraws and refreshes with the directory', (
+  testWidgets('workspaces follow the directory and stay collapsed', (
     tester,
   ) async {
     const task = MethodChannel('flutter_foreground_task/methods');
@@ -132,7 +96,7 @@ void main() {
       update,
       (_) async => throw PlatformException(code: 'unavailable'),
     );
-    final store = _ObservedStore();
+    final store = CellPiStore();
     addTearDown(() {
       store.dispose();
       messenger.setMockMethodCallHandler(task, null);
@@ -156,46 +120,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(row(first.id), findsNothing);
 
-    final reads = store.sessionReads;
-    final lookups = store.lookups;
-    store.apply(QuestionMessage(solo.id, _question(solo.id)));
-    store.apply(QuestionMessage(second.id, _question(second.id)));
-    await tester.pumpAndSettle();
-    expect(find.text('Question for solo'), findsOneWidget);
-    expect(find.text('1 of 2'), findsOneWidget);
-    expect(store.lookups, greaterThan(lookups));
-    expect(store.sessionReads, reads);
-
     final newest = session(second.id, 9, label: 'work:3 edit');
     store.apply(SessionsMessage([newest, solo, first]));
     await tester.pumpAndSettle();
-    expect(store.sessionReads, greaterThan(reads));
     expect(
       tester.getTopLeft(workspace).dy,
       lessThan(tester.getTopLeft(row('solo')).dy),
     );
     expect(row(first.id), findsNothing);
-    expect(find.text('Question for solo'), findsOneWidget);
-    expect(find.text('2 of 2'), findsOneWidget);
-    await tester.tap(find.byTooltip('Next question'));
-    await tester.pumpAndSettle();
-    expect(find.text('Question for work-b'), findsOneWidget);
 
     final moved = session(second.id, 9, label: 'other:3 edit');
     store.apply(SessionsMessage([moved, solo, first]));
     await tester.pumpAndSettle();
     expect(workspace, findsNothing);
     expect(row(first.id), findsOneWidget);
-    expect(find.text('Question for work-b'), findsOneWidget);
     store.apply(SessionsMessage([solo, first]));
     await tester.pumpAndSettle();
     expect(row(second.id), findsNothing);
-    expect(find.text('Question for solo'), findsOneWidget);
 
     store.resetPairing();
     await tester.pumpAndSettle();
     expect(row('solo'), findsNothing);
-    expect(find.text('Question for solo'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 

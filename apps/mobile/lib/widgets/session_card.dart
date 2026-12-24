@@ -5,8 +5,8 @@ import '../protocol/models.dart';
 import '../ui/theme.dart';
 
 (String, Color) statusLabel(SessionStatus status, ColorScheme colors) => switch (status) {
-  SessionStatus.idle => ('Idle', colors.onSurface),
-  SessionStatus.working => ('Working', colors.primary),
+  SessionStatus.idle => ('Idle', colors.onSurfaceVariant),
+  SessionStatus.working => ('Working', workingInk(colors)),
   SessionStatus.waiting => ('Needs you', warningInk(colors)),
   SessionStatus.error => ('Error', colors.error),
 };
@@ -30,12 +30,14 @@ class SessionCard extends StatelessWidget {
     required this.onTap,
     required this.ageClock,
     this.hostName,
+    this.hostColor,
     this.online = true,
   });
   final SessionSummary session;
   final VoidCallback onTap;
   final ValueListenable<DateTime> ageClock;
   final String? hostName;
+  final int? hostColor;
   final bool online;
 
   @override
@@ -45,113 +47,123 @@ class SessionCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
+    final meta = muted?.copyWith(fontFamily: monoFamily, fontSize: 12.5);
     final (label, color) = online
         ? statusLabel(session.status, colors)
         : ('Offline', colors.onSurfaceVariant);
-    final identity = hostName ?? session.project;
-    final initial = identity.trim().characters.firstOrNull?.toUpperCase() ?? 'π';
+    final model = modelLabel(session);
     return Semantics(
       button: true,
       child: InkWell(
         onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8),
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              if (MediaQuery.textScalerOf(context).scale(15) < 25) Padding(
-                padding: const EdgeInsets.only(top: 14, right: 12),
-                child: ExcludeSemantics(
-                  child: CircleAvatar(
-                    radius: 19,
-                    backgroundColor: colors.surfaceContainerHighest,
-                    foregroundColor: colors.onSurface,
-                    child: Text(initial, maxLines: 1, overflow: TextOverflow.clip),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(border: Border(bottom: BorderSide(color: colors.outlineVariant.withAlpha(90)))),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 10),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Expanded(
-                    child: Text(
-                      session.project,
-                      style: theme.textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w600,
-                      ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  ValueListenableBuilder(
-                    valueListenable: ageClock,
-                    builder: (_, now, _) =>
-                        Text(_age(session.updatedAt, now), style: muted),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  if (hostName case final host?) ...[
-                    Flexible(child: Text(host, style: muted, maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    ExcludeSemantics(child: Text(' · ', style: muted)),
-                  ],
-                  Expanded(
-                    child: Text(
-                      session.tmux?.label ?? 'No tmux',
-                      style: muted,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                ],
-              ),
-              if (modelLabel(session) case final model?)
-                Text(model, style: muted, maxLines: 1, overflow: TextOverflow.ellipsis),
-              const SizedBox(height: 4),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.baseline,
-                textBaseline: TextBaseline.alphabetic,
-                children: [
-                  Text(
-                    label,
-                    style: muted?.copyWith(
-                      color: color,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  if (session.lastLine.isNotEmpty) ...[
-                    const SizedBox(width: 8),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            border: Border(
+              left: BorderSide(color: color, width: 4),
+              bottom: BorderSide(color: colors.outlineVariant),
+            ),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 11, 16, 11),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
                     Expanded(
                       child: Text(
-                        session.lastLine,
-                        style: muted,
+                        session.project,
+                        style: theme.textTheme.titleMedium,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                  ],
-                ],
-              ),
-                      ],
+                    const SizedBox(width: 8),
+                    ValueListenableBuilder(
+                      valueListenable: ageClock,
+                      builder: (_, now, _) =>
+                          Text(_age(session.updatedAt, now), style: meta),
                     ),
-                  ),
+                  ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 2),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.baseline,
+                  textBaseline: TextBaseline.alphabetic,
+                  children: [
+                    Text(
+                      label,
+                      style: muted?.copyWith(
+                        color: color,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    if (session.lastLine.isNotEmpty) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          session.lastLine,
+                          style: theme.textTheme.bodyMedium,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                _meta(colors, meta, model),
+              ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Host and tmux take only what they need, so the model gets the rest.
+  Widget _meta(ColorScheme colors, TextStyle? style, String? model) {
+    Widget part(String text, [TextStyle? textStyle]) => Text(
+      text,
+      style: textStyle ?? style,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final dot = ExcludeSemantics(child: Text(' · ', style: style));
+    final tmux = part(session.tmux?.label ?? 'No tmux');
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        return Row(
+          children: [
+            if (hostName case final host?) ...[
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width * .25),
+                child: part(
+                  host,
+                  style?.copyWith(
+                    color: deviceInk(hostColor ?? 0, colors),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              dot,
+            ],
+            if (model == null)
+              Expanded(child: tmux)
+            else ...[
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: width * .35),
+                child: tmux,
+              ),
+              dot,
+              Expanded(child: part(model)),
+            ],
+          ],
+        );
+      },
     );
   }
 }

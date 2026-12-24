@@ -9,36 +9,51 @@ class ToolChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final fill = colors.surfaceContainer;
-    final ink = readableOn(colors.onSurfaceVariant, fill);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final ink = colors.onSurfaceVariant;
     final icon = switch (item.tool?.status) {
-      ToolStatus.running => const SizedBox.square(
+      ToolStatus.running => SizedBox.square(
         dimension: 12,
-        child: CircularProgressIndicator(strokeWidth: 2),
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: workingInk(colors),
+          semanticsLabel: 'Running',
+        ),
       ),
-      ToolStatus.ok => Icon(Icons.check, size: 16, color: ink),
+      ToolStatus.ok => Icon(
+        Icons.check,
+        size: 14,
+        color: successInk(colors),
+        semanticLabel: 'Done',
+      ),
       ToolStatus.error => Icon(
         Icons.close,
-        size: 16,
-        color: readableOn(colors.error, fill),
+        size: 14,
+        color: colors.error,
+        semanticLabel: 'Failed',
       ),
-      null => Icon(Icons.build_outlined, size: 16, color: ink),
+      null => Icon(Icons.build_outlined, size: 14, color: ink),
     };
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Chip(
-        backgroundColor: fill,
-        avatar: icon,
-        label: Text(
-          item.text,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: Theme.of(context).textTheme.bodySmall?.copyWith(
-            fontFamily: 'monospace',
-            color: ink,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 2),
+      child: Row(
+        children: [
+          SizedBox(width: 16, child: Center(child: icon)),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              item.text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                fontFamily: monoFamily,
+                fontSize: 12.5,
+                color: ink,
+              ),
+            ),
           ),
-        ),
+        ],
       ),
     );
   }

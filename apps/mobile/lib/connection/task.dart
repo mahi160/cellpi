@@ -176,6 +176,7 @@ class CellPiTask extends TaskHandler {
       'hostId': peer.id,
       'revision': peer.revision,
       'name': peer.host.name,
+      'color': peer.host.color,
       'state': value.state.name,
       'host': value.host,
     });

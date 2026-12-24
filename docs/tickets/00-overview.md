@@ -128,10 +128,11 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [74 — Remove the old name everywhere](74-rename-to-cellpi.md) · M
 - [ ] [75 — Send screenshots from the phone](75-phone-images.md)
 - [ ] [76 — Show and change model and thinking level](76-model-thinking.md)
+- [ ] [77 — Console redesign for v0.3](77-console-ui.md)
 
 ## Deferred audit proposals
 
-Not release gates: typed question variants across languages, structured tmux workspace identity, durable completion replay and stable live/history message IDs. Keep the current Flutter state primitives and Dock design unless evidence warrants a broader replacement.
+Not release gates: typed question variants across languages, structured tmux workspace identity, durable completion replay and stable live/history message IDs. Keep the current Flutter state primitives unless evidence warrants a broader replacement.
 
 ## After v1
 
