@@ -30,35 +30,38 @@ class DeviceSegment extends StatelessWidget {
           color: colors.surfaceContainer,
           borderRadius: BorderRadius.circular(10),
         ),
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: const EdgeInsets.all(3),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: constraints.maxWidth - 6),
-              child: IntrinsicWidth(
-                child: Row(
-                  children: [
-                    Expanded(child: _button(context, null, 'All', needing)),
-                    for (final device in devices)
-                      Expanded(
-                        child: _button(
-                          context,
-                          device.id,
-                          device.name,
-                          device.needing,
-                          color: device.color,
-                        ),
-                      ),
-                  ],
+        child: Padding(
+          padding: const EdgeInsets.all(3),
+          child: devices.length <= 3
+              ? _row(context, fit: true)
+              : SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: _row(context, fit: false),
                 ),
-              ),
-            ),
-          ),
         ),
       ),
     );
   }
+
+  /// [fit] shares the width between the devices instead of sizing to names.
+  Widget _row(BuildContext context, {required bool fit}) => Row(
+    children: [
+      _button(context, null, 'All', needing),
+      for (final device in devices)
+        if (fit)
+          Expanded(child: _device(context, device))
+        else
+          _device(context, device),
+    ],
+  );
+
+  Widget _device(BuildContext context, Device device) => _button(
+    context,
+    device.id,
+    device.name,
+    device.needing,
+    color: device.color,
+  );
 
   Widget _button(
     BuildContext context,
@@ -82,38 +85,63 @@ class DeviceSegment extends StatelessWidget {
             active ? colors.onSurface : colors.onSurfaceVariant,
             fill,
           ),
-          padding: const EdgeInsets.symmetric(horizontal: 12),
+          padding: const EdgeInsets.symmetric(horizontal: 8),
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(7),
           ),
         ),
         onPressed: () => onSelected(id),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (color != null) ...[
-              Container(
-                width: 8,
-                height: 8,
-                color: readableOn(deviceInk(color, colors), fill),
-              ),
-              const SizedBox(width: 6),
-            ],
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 160),
-              child: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ),
-            if (count > 0) ...[
-              const SizedBox(width: 6),
-              Text(
-                '$count',
-                semanticsLabel: count == 1 ? '1 needs you' : '$count need you',
-                style: theme.textTheme.labelLarge?.copyWith(
-                  color: readableOn(warningInk(colors), fill),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            // In a narrow segment the count goes under the name.
+            final stacked =
+                constraints.maxWidth <
+                MediaQuery.textScalerOf(context).scale(72);
+            return Flex(
+              direction: stacked ? Axis.vertical : Axis.horizontal,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (color != null) ...[
+                        Container(
+                          width: 8,
+                          height: 8,
+                          color: readableOn(deviceInk(color, colors), fill),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Flexible(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
-            ],
-          ],
+                if (count > 0)
+                  Padding(
+                    padding: EdgeInsetsDirectional.only(start: stacked ? 0 : 6),
+                    child: Text(
+                      '$count',
+                      semanticsLabel: count == 1
+                          ? '1 needs you'
+                          : '$count need you',
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: readableOn(warningInk(colors), fill),
+                      ),
+                    ),
+                  ),
+              ],
+            );
+          },
         ),
       ),
     );
