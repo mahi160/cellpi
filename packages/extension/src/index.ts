@@ -67,6 +67,7 @@ const cellpi: ExtensionFactory = (pi) => {
         project: basename(cwd),
         tmux,
         model: model ? `${model.provider}/${model.id}` : null,
+        images: true,
       },
     });
     sendStatus();
@@ -113,7 +114,7 @@ const cellpi: ExtensionFactory = (pi) => {
         });
         break;
       case "prompt": {
-        const { text, deliverAs, requestId } = message;
+        const { text, deliverAs, requestId, images } = message;
         const result = (error?: string) => {
           if (requestId) link.send({ t: "prompt_result", requestId, error });
           else if (error) notice(error);
@@ -125,18 +126,28 @@ const cellpi: ExtensionFactory = (pi) => {
           result("Run /cellpi pair in the terminal.");
           break;
         }
+        if (command && images) {
+          result("A command can't take images.");
+          break;
+        }
         const idle = current.isIdle();
         if (command && (!idle || status === "working" || waiting || questions.hasPending)) {
           result("Pi is busy; the command was not run.");
           break;
         }
+        const content = images
+          ? [
+              ...(text ? [{ type: "text" as const, text }] : []),
+              ...images.map((image) => ({ type: "image" as const, ...image })),
+            ]
+          : text;
         try {
           if (command && match) {
             const normalized =
               text.length === match.length ? text : `${match} ${text.slice(match.length + 1)}`;
             pi.sendUserMessage(normalized, { expandPromptTemplates: true });
-          } else if (idle) pi.sendUserMessage(text);
-          else pi.sendUserMessage(text, { deliverAs });
+          } else if (idle) pi.sendUserMessage(content);
+          else pi.sendUserMessage(content, { deliverAs });
           result();
         } catch {
           result("Could not deliver the phone prompt");

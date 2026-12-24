@@ -165,6 +165,7 @@ export async function startAppServer({
             requestId === undefined
               ? undefined
               : (result) => send({ t: "prompt_result", sessionId, requestId, ...result }),
+            message.images,
           );
           if (delivered) break;
           if (requestId === undefined) error("Unknown session");

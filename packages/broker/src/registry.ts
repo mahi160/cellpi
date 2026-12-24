@@ -5,6 +5,7 @@ import type {
   BrokerToExt,
   ChatItem,
   ExtToBroker,
+  PromptImage,
   PromptOutcome,
   Question,
   SessionSummary,
@@ -196,8 +197,10 @@ export class Registry extends EventEmitter<RegistryEvents> {
     text: string,
     deliverAs: "steer" | "followUp",
     onResult?: (result: PromptResult) => void,
+    images?: PromptImage[],
   ): boolean {
-    if (!onResult) return this.#route(sessionId, { t: "prompt", text, deliverAs });
+    const prompt = { t: "prompt" as const, text, deliverAs, ...(images ? { images } : {}) };
+    if (!onResult) return this.#route(sessionId, prompt);
     const match = this.#find(sessionId);
     if (!match) return false;
     const [connection, { prompts }] = match;
@@ -207,7 +210,7 @@ export class Registry extends EventEmitter<RegistryEvents> {
       onResult({ outcome: "unknown" });
     }, 5_000);
     prompts.set(requestId, { resolve: onResult, timer });
-    connection({ t: "prompt", text, deliverAs, requestId });
+    connection({ ...prompt, requestId });
     return true;
   }
 

@@ -1,8 +1,10 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../protocol/input_limits.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
+import '../state/prompt_images.dart';
 import '../ui/theme.dart';
 
 class Composer extends StatefulWidget {
@@ -18,6 +20,7 @@ class Composer extends StatefulWidget {
     this.header,
     this.sending = false,
     this.error,
+    this.images,
   });
   final TextEditingController controller;
   final bool connected;
@@ -30,6 +33,9 @@ class Composer extends StatefulWidget {
   final bool sending;
   final String? error;
 
+  /// The draft's images; null when the session can't take any.
+  final ValueNotifier<List<Uint8List>>? images;
+
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -39,6 +45,8 @@ class _ComposerState extends State<Composer> {
   static final _commandPrefix = RegExp(r'^/[^\s]*$');
   TextEditingController get _text => widget.controller;
   DeliverAs _mode = DeliverAs.followUp;
+  String? _attachError;
+  List<Uint8List> get _images => widget.images?.value ?? const [];
 
   @override
   void didUpdateWidget(Composer oldWidget) {
@@ -57,7 +65,7 @@ class _ComposerState extends State<Composer> {
   bool get _canSend =>
       widget.connected &&
       !widget.sending &&
-      _text.text.trim().isNotEmpty &&
+      (_text.text.trim().isNotEmpty || _images.isNotEmpty) &&
       textLimitError(_text.text.trim()) == null &&
       !_blockedCommand;
 
@@ -113,8 +121,66 @@ class _ComposerState extends State<Composer> {
     },
   );
 
+  Future<void> _attach(
+    Future<List<Uint8List>> Function() load, {
+    String? empty,
+  }) async {
+    final images = widget.images;
+    if (images == null) return;
+    String? error;
+    try {
+      final added = await load();
+      final all = [...images.value, ...added];
+      images.value = all.take(maxPromptImages).toList();
+      if (added.isEmpty) error = empty;
+      if (all.length > maxPromptImages) {
+        error = 'Up to $maxPromptImages images per prompt.';
+      }
+    } on PlatformException {
+      error = "Couldn't read that image.";
+    }
+    if (mounted) setState(() => _attachError = error);
+  }
+
+  Widget _thumbnails() => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final (index, image) in _images.indexed)
+          Stack(
+            alignment: AlignmentDirectional.topEnd,
+            children: [
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 12, bottom: 4),
+                child: Image.memory(
+                  image,
+                  width: 72,
+                  height: 72,
+                  cacheWidth: 216,
+                  fit: BoxFit.cover,
+                  semanticLabel: 'Attached image ${index + 1}',
+                  errorBuilder: (_, _, _) => const SizedBox.square(
+                    dimension: 72,
+                    child: Icon(Icons.broken_image_outlined),
+                  ),
+                ),
+              ),
+              IconButton.filledTonal(
+                tooltip: 'Remove image ${index + 1}',
+                visualDensity: VisualDensity.compact,
+                iconSize: 16,
+                icon: const Icon(Icons.close),
+                onPressed: () => widget.images!.value = [..._images]..removeAt(index),
+              ),
+            ],
+          ),
+      ],
+    ),
+  );
+
   void _send() {
     if (!_canSend) return;
+    setState(() => _attachError = null);
     widget.send(_text.text.trim(), widget.working ? _mode : null);
   }
 
@@ -137,7 +203,7 @@ class _ComposerState extends State<Composer> {
             return Padding(
               padding: padding,
               child: ListenableBuilder(
-                listenable: _text,
+                listenable: Listenable.merge([_text, widget.images]),
                 builder: (context, _) {
                   final matches = _matches;
                   return Column(
@@ -148,6 +214,8 @@ class _ComposerState extends State<Composer> {
                         Flexible(child: SingleChildScrollView(child: header)),
                       if (matches.isNotEmpty)
                         Flexible(child: _commandSuggestions(matches)),
+                      if (_images.isNotEmpty)
+                        Flexible(child: SingleChildScrollView(child: _thumbnails())),
                       ConstrainedBox(
                         constraints: BoxConstraints(
                           maxHeight: constraints.deflate(padding).maxHeight,
@@ -195,9 +263,43 @@ class _ComposerState extends State<Composer> {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
+              if (widget.images != null)
+                PopupMenuButton<void>(
+                  tooltip: 'Attach image',
+                  icon: const Icon(Icons.add_photo_alternate_outlined),
+                  enabled: widget.connected,
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      onTap: () => _attach(
+                        pasteImages,
+                        empty: 'No image on the clipboard.',
+                      ),
+                      child: const Text('Paste image'),
+                    ),
+                    PopupMenuItem(
+                      onTap: () => _attach(pickImages),
+                      child: const Text('Choose image'),
+                    ),
+                  ],
+                ),
               Expanded(
                 child: TextField(
                   controller: _text,
+                  contentInsertionConfiguration: widget.images == null
+                      ? null
+                      : ContentInsertionConfiguration(
+                          allowedMimeTypes: const [
+                            'image/png',
+                            'image/jpeg',
+                            'image/gif',
+                            'image/webp',
+                          ],
+                          onContentInserted: (content) {
+                            if (content.data case final data?) {
+                              _attach(() => encodeImage(data));
+                            }
+                          },
+                        ),
                   style: TextStyle(
                     color: readableOn(
                       colors.onSurface,
@@ -213,7 +315,10 @@ class _ComposerState extends State<Composer> {
                     helperText: widget.sending ? 'Sending…' : null,
                     errorText:
                         textLimitError(_text.text.trim()) ??
-                        (_text.text.trim().isEmpty ? null : widget.error),
+                        _attachError ??
+                        (_text.text.trim().isEmpty && _images.isEmpty
+                            ? null
+                            : widget.error),
                     errorMaxLines: 3,
                   ),
                 ),

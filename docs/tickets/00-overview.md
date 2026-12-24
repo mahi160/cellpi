@@ -126,6 +126,7 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [x] [72 — Rebrand the app and pairing command to CellPi](72-cellpi-brand.md) · M · blocked by 71
 - [ ] [73 — Verify CellPi with macOS and Linux over Tailscale](73-multi-host-acceptance.md) · M · blocked by 66, 72 · human runs it on real devices
 - [x] [74 — Remove the old name everywhere](74-rename-to-cellpi.md) · M
+- [ ] [75 — Send screenshots from the phone](75-phone-images.md)
 
 ## Deferred audit proposals
 

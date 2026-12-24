@@ -13,7 +13,11 @@ function textParts(content: Content): string[] {
 
 export function messageToItem(id: string, message: Message): ChatItem | null {
   if (message.role !== "assistant" && message.role !== "user") return null;
-  const text = textParts(message.content).join("\n").slice(0, 4_000);
+  const parts = textParts(message.content);
+  if (message.role === "user" && typeof message.content !== "string") {
+    for (const part of message.content) if (part.type === "image") parts.push("[Image]");
+  }
+  const text = parts.join("\n").slice(0, 4_000);
   return text ? { id, role: message.role, text, ts: message.timestamp } : null;
 }
 

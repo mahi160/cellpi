@@ -7,7 +7,10 @@ export type SessionInfo = {
   project: string;
   tmux: { pane: string; label: string } | null;
   model: string | null;
+  images?: true;
 };
+
+export type PromptImage = { mimeType: "image/jpeg"; data: string };
 
 export type SessionSummary = SessionInfo & {
   status: Status;
@@ -67,7 +70,13 @@ export type ExtToBroker =
 
 export type BrokerToExt =
   | { t: "open"; requestId: string }
-  | { t: "prompt"; text: string; deliverAs: "steer" | "followUp"; requestId?: string }
+  | {
+      t: "prompt";
+      text: string;
+      deliverAs: "steer" | "followUp";
+      requestId?: string;
+      images?: PromptImage[];
+    }
   | { t: "abort" }
   | { t: "answer"; questionId: string; value: AnswerValue }
   | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload };
@@ -82,6 +91,7 @@ export type AppToBroker =
       text: string;
       deliverAs?: "steer" | "followUp";
       requestId?: string;
+      images?: PromptImage[];
     }
   | { t: "abort"; sessionId: string }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };

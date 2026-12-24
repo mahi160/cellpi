@@ -190,3 +190,12 @@ test("keeps exact recent history with late results on both sides of the cutoff",
     { id: "partial:error", role: "notice", text: "Failed", ts: 6_050 },
   ]);
 });
+
+test("marks each image of a phone or terminal prompt", () => {
+  const image = { type: "image" as const, data: "aGk=", mimeType: "image/jpeg" };
+  const content = [{ type: "text" as const, text: "Look" }, image, image];
+  const text = (parts: (typeof content)[number][]) =>
+    messageToItem("1", { role: "user", content: parts, timestamp: 1 })?.text;
+  expect(text(content)).toBe("Look\n[Image]\n[Image]");
+  expect(text([image])).toBe("[Image]");
+});

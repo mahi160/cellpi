@@ -48,8 +48,9 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
             handler: async (args, ctx) => ctx.ui.notify(args),
           });
           pi.registerCommand("cellpi", { handler: async () => {} });
-          pi.on("input", async ({ text }, ctx) => {
-            ctx.ui.notify(`Input: ${text}`);
+          pi.on("input", async ({ text, images }, ctx) => {
+            const attached = images?.map((image) => `${image.mimeType} ${image.data}`) ?? [];
+            ctx.ui.notify([`Input: ${text}`, ...attached].join(" · "));
             return { action: "handled" };
           });
         },
@@ -141,6 +142,21 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
         expect(await receive()).toMatchObject({
           t: "item",
           item: { role: "notice", text: "Input: /cellpi:42" },
+        });
+        const images = [{ mimeType: "image/jpeg" as const, data: "aGk=" }];
+        send({ t: "prompt", text: "look", deliverAs: "steer", requestId: "image", images });
+        const pictured = [await receive(), await receive()];
+        expect(pictured).toContainEqual({ t: "prompt_result", requestId: "image" });
+        expect(pictured).toContainEqual(
+          expect.objectContaining({
+            item: expect.objectContaining({ text: "Input: look · image/jpeg aGk=" }),
+          }),
+        );
+        send({ t: "prompt", text: "/echo hi", deliverAs: "steer", requestId: "both", images });
+        expect(await receive()).toEqual({
+          t: "prompt_result",
+          requestId: "both",
+          error: "A command can't take images.",
         });
       } finally {
         lines.close();
