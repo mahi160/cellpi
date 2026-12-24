@@ -3,6 +3,16 @@ import type { AppToBroker, PairingPayload } from "./types.ts";
 
 const id = v.pipe(v.string(), v.maxLength(128));
 const text = v.pipe(v.string(), v.maxLength(20_000));
+const images = v.pipe(
+  v.array(
+    v.object({
+      mimeType: v.literal("image/jpeg"),
+      data: v.pipe(v.string(), v.maxLength(1_500_000), v.base64()),
+    }),
+  ),
+  v.minLength(1),
+  v.maxLength(4),
+);
 const answerValue = v.union([
   text,
   v.boolean(),
@@ -25,6 +35,7 @@ const appMessage = v.variant("t", [
     text,
     deliverAs: v.optional(v.picklist(["steer", "followUp"])),
     requestId: v.optional(id),
+    images: v.optional(images),
   }),
   v.object({ t: v.literal("abort"), sessionId: id }),
   v.object({ t: v.literal("answer"), sessionId: id, questionId: id, value: answerValue }),

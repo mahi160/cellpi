@@ -8,6 +8,7 @@ import { createInterface } from "node:readline";
 import {
   type AppToBroker,
   type ExtToBroker,
+  type PromptImage,
   deriveHelloKey,
   deriveTrafficKeys,
   open,
@@ -480,8 +481,9 @@ test("reports each prompt's outcome only to the phone that sent it", async () =>
         await client.receive();
       }
 
-      async function prompt(requestId: string) {
-        app.send({ t: "prompt", sessionId: "one", text: "Go", requestId });
+      async function prompt(requestId: string, images?: PromptImage[]) {
+        const extra = images ? { images } : {};
+        app.send({ t: "prompt", sessionId: "one", text: "Go", requestId, ...extra });
         const message = await ext.receive();
         if (
           typeof message !== "object" ||
@@ -491,7 +493,7 @@ test("reports each prompt's outcome only to the phone that sent it", async () =>
         ) {
           throw new Error("Expected an extension prompt request");
         }
-        expect(message).toMatchObject({ t: "prompt", text: "Go" });
+        expect(message).toMatchObject({ t: "prompt", text: "Go", ...extra });
         expect(message.requestId).not.toBe(requestId);
         return message.requestId;
       }
@@ -514,6 +516,10 @@ test("reports each prompt's outcome only to the phone that sent it", async () =>
       ext.send({ t: "prompt_result", requestId: late });
       ext.send({ t: "prompt_result", requestId: await prompt("next") });
       expect(await app.receive()).toEqual(result("next", "accepted"));
+
+      const image = await prompt("image", [{ mimeType: "image/jpeg", data: "aGk=" }]);
+      ext.send({ t: "prompt_result", requestId: image });
+      expect(await app.receive()).toEqual(result("image", "accepted"));
 
       app.send({ t: "prompt", sessionId: "missing", text: "Go", requestId: "gone" });
       expect(await app.receive()).toEqual({

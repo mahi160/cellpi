@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
@@ -556,16 +557,26 @@ class CellPiStore {
     final draft = promptDraftFor(sessionId);
     if (draft.sending) return;
     final id = '${DateTime.now().microsecondsSinceEpoch}-${++_nextPromptId}';
+    final images = _sessionsById[sessionId]?.images == true
+        ? draft.images.value
+        : const <Uint8List>[];
     final sent = _send(
-      PromptMessage(sessionId, text, deliverAs: deliverAs, requestId: id),
+      PromptMessage(
+        sessionId,
+        text,
+        deliverAs: deliverAs,
+        requestId: id,
+        images: [for (final image in images) base64Encode(image)],
+      ),
     );
     draft.error = sent ? null : 'Not connected. Not sent.';
     if (sent) {
       draft.pending = (
         id: id,
         text: text,
+        images: images,
         timeout: Timer(
-          const Duration(seconds: 10),
+          Duration(seconds: images.isEmpty ? 10 : 30),
           () => _settlePrompt(sessionId, id, PromptOutcome.unknown),
         ),
       );
@@ -587,6 +598,10 @@ class CellPiStore {
     switch (outcome) {
       case PromptOutcome.accepted:
         if (draft.text.text.trim() == pending.text) draft.text.clear();
+        draft.images.value = [
+          for (final image in draft.images.value)
+            if (!pending.images.contains(image)) image,
+        ];
       case PromptOutcome.rejected:
         draft.error = error ?? 'Pi rejected this prompt.';
       case PromptOutcome.unknown:

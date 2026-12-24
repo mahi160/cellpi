@@ -8,6 +8,7 @@ const sessionInfo = v.object({
   project: v.string(),
   tmux: v.nullable(v.object({ pane: v.string(), label: v.string() })),
   model: v.nullable(v.string()),
+  images: v.optional(v.literal(true)),
 });
 const status = v.picklist(["idle", "working", "waiting", "error"]);
 const item = v.object({

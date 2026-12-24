@@ -2,7 +2,13 @@ import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import type { AnswerValue, BrokerToExt, ExtToBroker, PairingPayload } from "@cellpi/protocol";
+import type {
+  AnswerValue,
+  BrokerToExt,
+  ExtToBroker,
+  PairingPayload,
+  PromptImage,
+} from "@cellpi/protocol";
 
 type Action = Extract<BrokerToExt, { t: "open" | "prompt" | "abort" | "answer" | "pair_result" }>;
 
@@ -43,6 +49,17 @@ function isAnswer(value: unknown): value is AnswerValue {
   );
 }
 
+function isImage(value: unknown): value is PromptImage {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "mimeType" in value &&
+    value.mimeType === "image/jpeg" &&
+    "data" in value &&
+    typeof value.data === "string"
+  );
+}
+
 function parseAction(line: string): Action | null {
   let value: unknown;
   try {
@@ -70,6 +87,9 @@ function parseAction(line: string): Action | null {
           deliverAs: value.deliverAs,
           ...("requestId" in value && typeof value.requestId === "string"
             ? { requestId: value.requestId }
+            : {}),
+          ...("images" in value && Array.isArray(value.images) && value.images.every(isImage)
+            ? { images: value.images }
             : {}),
         };
       }

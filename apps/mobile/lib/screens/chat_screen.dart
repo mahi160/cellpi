@@ -414,6 +414,9 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Composer(
                   controller: store.promptDraftFor(id).text,
                   sending: store.promptDraftFor(id).sending,
+                  images: session?.images == true
+                      ? store.promptDraftFor(id).images
+                      : null,
                   error: store.promptDraftFor(id).error,
                   connected: connected && session != null,
                   working: session?.status == SessionStatus.working,

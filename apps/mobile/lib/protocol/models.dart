@@ -51,6 +51,7 @@ final class SessionSummary {
     required this.status,
     required this.lastLine,
     required this.updatedAt,
+    this.images = false,
   });
 
   final String id;
@@ -62,6 +63,9 @@ final class SessionSummary {
   final SessionStatus status;
   final String lastLine;
   final int updatedAt;
+
+  /// Whether this session's extension accepts prompt images.
+  final bool images;
 
   factory SessionSummary.fromJson(JsonMap json) {
     final tmux = json.read<JsonMap?>('tmux');
@@ -75,6 +79,7 @@ final class SessionSummary {
       status: json.readEnum('status', SessionStatus.values),
       lastLine: json.read<String>('lastLine'),
       updatedAt: json.read<int>('updatedAt'),
+      images: json.readOptional<bool>('images') == true,
     );
   }
 
@@ -85,6 +90,7 @@ final class SessionSummary {
     'project': project,
     'tmux': tmux?.toJson(),
     'model': model,
+    if (images) 'images': true,
     'status': status.name,
     'lastLine': lastLine,
     'updatedAt': updatedAt,

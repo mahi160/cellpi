@@ -63,6 +63,50 @@ class _MessageBubbleState extends State<MessageBubble> {
     );
   }
 
+  // Every part is set: the renderer's defaults come from another library's light theme.
+  MarkdownStyleSheet _markdownStyle(ThemeData theme, Color fill) {
+    final colors = theme.colorScheme;
+    final body = theme.textTheme.bodyLarge!.copyWith(color: colors.onSurface, height: 1.5);
+    final small = theme.textTheme.bodyMedium!.copyWith(color: colors.onSurface);
+    TextStyle heading(TextStyle? style) => style!.copyWith(color: colors.onSurface);
+    final block = BoxDecoration(
+      color: colors.surfaceContainer,
+      borderRadius: BorderRadius.circular(10),
+    );
+    final line = BorderSide(color: colors.outlineVariant);
+    return MarkdownStyleSheet(
+      p: body,
+      h1: heading(theme.textTheme.headlineSmall),
+      h2: heading(theme.textTheme.titleLarge),
+      h3: heading(theme.textTheme.titleMedium),
+      h4: heading(theme.textTheme.titleSmall),
+      h5: heading(theme.textTheme.titleSmall),
+      h6: heading(theme.textTheme.titleSmall),
+      img: body,
+      listBullet: body,
+      checkbox: body.copyWith(color: readableOn(colors.primary, fill)),
+      blockquote: body,
+      blockquoteDecoration: block,
+      blockquotePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      a: TextStyle(color: readableOn(colors.primary, fill)),
+      code: TextStyle(
+        fontFamily: 'monospace',
+        fontSize: small.fontSize,
+        color: readableOn(colors.onSurface, colors.surfaceContainer),
+      ),
+      codeblockPadding: const EdgeInsets.all(10),
+      codeblockDecoration: block,
+      tableHead: small.copyWith(fontWeight: FontWeight.w600),
+      tableBody: small,
+      tableBorder: TableBorder.all(color: colors.outlineVariant),
+      // Wide tables scroll sideways rather than squashing their columns.
+      tableColumnWidth: const IntrinsicColumnWidth(),
+      tableCellsPadding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      tableScrollbarThumbVisibility: true,
+      horizontalRuleDecoration: BoxDecoration(border: Border(top: line)),
+    );
+  }
+
   Widget _bubble(BuildContext context, ChatItem item) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
@@ -139,26 +183,7 @@ class _MessageBubbleState extends State<MessageBubble> {
             onTapLink: (_, href, _) {
               if (href != null) _showLink(context, href);
             },
-            styleSheet: MarkdownStyleSheet(
-              p: theme.textTheme.bodyLarge?.copyWith(
-                color: colors.onSurface,
-                height: 1.5,
-              ),
-              h1: theme.textTheme.headlineSmall?.copyWith(color: colors.onSurface),
-              h2: theme.textTheme.titleLarge?.copyWith(color: colors.onSurface),
-              h3: theme.textTheme.titleMedium?.copyWith(color: colors.onSurface),
-              listBullet: TextStyle(color: colors.onSurface),
-              blockquote: TextStyle(color: colors.onSurface),
-              a: TextStyle(color: readableOn(colors.primary, fill)),
-              code: TextStyle(
-                fontFamily: 'monospace',
-                color: readableOn(colors.onSurface, colors.surfaceContainer),
-              ),
-              codeblockDecoration: BoxDecoration(
-                color: colors.surfaceContainer,
-                borderRadius: BorderRadius.circular(10),
-              ),
-            ),
+            styleSheet: _markdownStyle(theme, fill),
             imageBuilder: (_, title, alt) => Text(alt ?? title ?? 'Image'),
           ),
         ),

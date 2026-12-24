@@ -59,7 +59,8 @@ Each session ID has one owner. When another socket registers that ID, it takes o
   cwd: string;           // ctx.cwd
   project: string;       // basename(cwd)
   tmux: { pane: string; label: string } | null;  // $TMUX_PANE, `#S:#I #W`
-  model: string | null } // `${ctx.model.provider}/${ctx.model.id}`
+  model: string | null;  // `${ctx.model.provider}/${ctx.model.id}`
+  images?: true }        // this extension accepts prompt images
 ```
 
 `SessionSummary` (broker → app) = `SessionInfo` + `{ status: "idle" | "working" | "waiting" | "error"; lastLine: string; updatedAt: number }`.
@@ -140,6 +141,14 @@ The phone learns whether a prompt reached the extension, not whether Pi ran it: 
 - The app also treats 10 s without a result, or losing that host's connection, as unknown, and ignores results that arrive afterwards. An older broker or extension never replies, so the phone reports unknown even though the prompt may have arrived.
 - The composer keeps the text until the result. `accepted` clears it unless the user has edited it since sending; otherwise it stays with the reason, or with a warning to check the chat before sending again. Send is disabled while that session has a prompt in flight. Drafts and delivery state are kept in memory per session, so leaving the chat does not lose them; removing or replacing a pairing discards them.
 
+### Prompt images
+
+- A `prompt` may carry `images`: 1–4 of `{ mimeType: "image/jpeg", data: <base64> }`, each `data` at most 1,500,000 characters. `text` may then be empty.
+- The app offers attaching only for a session with `images: true`, so an older broker or extension, which would drop the images, is never sent any.
+- Sources are Android's system image picker, **Paste image** from the clipboard and images inserted by the keyboard. Android scales each to at most 1568 px on the long side and encodes JPEG, lowering quality until it fits. No new dependency.
+- The extension passes the text and image blocks to `pi.sendUserMessage()`. A slash command with images is rejected. In chat history each image of a user message reads `[Image]`.
+- The app waits 30 s instead of 10 s for the result of a prompt with images. Images stay in the draft like the text; `accepted` removes the ones that were sent.
+
 ## Extension ↔ broker protocol
 
 Newline-delimited JSON over the Unix socket. Every message has a `t` field. The socket is local and `0700`, so there is no encryption on this hop.
@@ -163,7 +172,7 @@ Broker → extension:
 | `t` | Fields |
 |---|---|
 | `open` | `requestId` (reply with `history`) |
-| `prompt` | `text`, `deliverAs: "steer" \| "followUp"`, `requestId?` |
+| `prompt` | `text`, `deliverAs: "steer" \| "followUp"`, `requestId?`, `images?` |
 | `abort` | — |
 | `answer` | `questionId`, `value: AnswerValue` |
 | `pair_result` | `requestId`, `qr: string` (terminal-rendered QR), `payload: PairingPayload` |
@@ -200,7 +209,7 @@ App → broker:
 | `hello` | `c`, `client`, `visibleChat?: true` |
 | `open` | `sessionId`, `requestId` (optional for legacy clients) |
 | `close` | — (only after `sessions.visibleChat` is true) |
-| `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle), `requestId?` |
+| `prompt` | `sessionId`, `text`, `deliverAs?: "steer" \| "followUp"` (the broker defaults to `followUp`; the extension ignores it when pi is idle), `requestId?`, `images?` |
 | `abort` | `sessionId` |
 | `answer` | `sessionId`, `questionId`, `value: AnswerValue` |
 

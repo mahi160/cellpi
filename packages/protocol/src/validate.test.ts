@@ -62,3 +62,19 @@ test("validates pairing payloads", () => {
   expect(parsePairingPayload({ ...payload, k: "AAAA" })).toBeNull();
   expect(parsePairingPayload({ ...payload, p: 47822 })).toBeNull();
 });
+
+test("bounds the images of a prompt", () => {
+  const image = { mimeType: "image/jpeg", data: "aGk=" };
+  const parse = (images: unknown[]) =>
+    parseAppMessage({ t: "prompt", sessionId: "one", text: "", images });
+  expect(parse([image, image, image, image])).not.toBeNull();
+  for (const images of [
+    [],
+    [image, image, image, image, image],
+    [{ ...image, mimeType: "image/svg+xml" }],
+    [{ ...image, data: "not base64!" }],
+    [{ ...image, data: "A".repeat(1_500_004) }],
+  ]) {
+    expect(parse(images)).toBeNull();
+  }
+});

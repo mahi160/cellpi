@@ -203,6 +203,9 @@ sealed class AppMessage {
               ? json.readEnum('deliverAs', DeliverAs.values)
               : null,
           requestId: json.readOptional<String>('requestId'),
+          images: json.containsKey('images')
+              ? json.readList('images', (image) => jsonObject(image).read<String>('data'))
+              : const [],
         ),
         'abort' => AbortMessage(json.read<String>('sessionId')),
         'answer' => AnswerMessage(
@@ -261,11 +264,15 @@ final class PromptMessage extends AppMessage {
     this.text, {
     this.deliverAs,
     this.requestId,
+    this.images = const [],
   });
   final String sessionId;
   final String text;
   final DeliverAs? deliverAs;
   final String? requestId;
+
+  /// Base64 JPEGs.
+  final List<String> images;
 
   @override
   JsonMap toJson() => {
@@ -274,6 +281,10 @@ final class PromptMessage extends AppMessage {
     'text': text,
     if (deliverAs case final mode?) 'deliverAs': mode.name,
     'requestId': ?requestId,
+    if (images.isNotEmpty)
+      'images': [
+        for (final data in images) {'mimeType': 'image/jpeg', 'data': data},
+      ],
   };
 }
 
