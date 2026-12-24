@@ -111,7 +111,6 @@ class _HostsScreenState extends State<HostsScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     return Scaffold(
       appBar: AppBar(title: const Text('Hosts')),
       body: SafeArea(
@@ -148,7 +147,6 @@ class _HostsScreenState extends State<HostsScreen> {
                       Align(
                         alignment: Alignment.centerLeft,
                         child: FilledButton.icon(
-                          style: FilledButton.styleFrom(backgroundColor: colors.onSurface, foregroundColor: colors.surface),
                           onPressed: _scan,
                           icon: const Icon(Icons.add),
                           label: const Text('Add host'),
@@ -190,7 +188,17 @@ class _HostsScreenState extends State<HostsScreen> {
     };
     return ListTile(
       contentPadding: const EdgeInsets.symmetric(horizontal: 0, vertical: 4),
-      title: Text(host.name),
+      title: Row(
+        children: [
+          Container(
+            width: 10,
+            height: 10,
+            color: deviceInk(host.color, colors),
+          ),
+          const SizedBox(width: 10),
+          Expanded(child: Text(host.name)),
+        ],
+      ),
       subtitle: Text(text, style: TextStyle(color: color)),
       trailing: PopupMenuButton<_HostAction>(
         tooltip: 'Manage ${host.name}',

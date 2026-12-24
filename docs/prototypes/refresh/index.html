@@ -1,0 +1,202 @@
+<!doctype html>
+<!-- PROTOTYPE, throwaway: three looks for CellPi. ?v=console|messenger|editorial&mode=dark|light -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CellPi look prototypes</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,800&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&family=Instrument+Sans:wght@400;500;600&family=Nunito:wght@500;700;900&display=swap">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#8b8e96;font-family:system-ui;padding:16px 16px 90px}
+main{display:flex;gap:28px;justify-content:center;flex-wrap:wrap}
+.phone{width:390px;height:800px;border-radius:40px;border:9px solid #000;overflow:hidden;background:var(--bg);color:var(--ink);font-family:var(--body);display:flex;flex-direction:column;font-size:15px;line-height:1.4}
+.status{display:flex;justify-content:space-between;padding:10px 24px 4px;font-size:12px;font-weight:600;background:var(--head,var(--bg));color:var(--headink,var(--ink))}
+header{display:flex;align-items:center;gap:12px;padding:10px 18px 14px;background:var(--head,var(--bg));color:var(--headink,var(--ink))}
+header .grow{flex:1;min-width:0}
+header h1{font:var(--title)}
+header small{display:block;font-size:12px;opacity:.75}
+.scroll{flex:1;overflow:auto;scrollbar-width:none}
+button{font:inherit;border:0;cursor:pointer;color:inherit;background:none}
+.cut{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mono{font-family:'IBM Plex Mono',monospace}
+nav{position:fixed;bottom:16px;left:50%;translate:-50%;background:#000;color:#fff;border-radius:40px;padding:8px;display:flex;gap:4px;font-size:14px;white-space:nowrap}
+nav button{padding:8px 14px;border-radius:30px}
+nav button[aria-pressed=true]{background:#fff;color:#000}
+
+/* console: a control panel, status is a coloured rail */
+.console{--bg:#10131f;--panel:#1a1f31;--ink:#e8ebf5;--mute:#98a0bb;--line:#2a3048;--need:#ffb547;--run:#5bd0e8;--ok:#8ddf9f;--accent:#ffb547;--onaccent:#1c1300;--mbp:#b9a2ff;--devbox:#ff93c9;--body:'IBM Plex Sans';--title:600 19px 'IBM Plex Mono'}
+.light .console{--bg:#eef0f6;--panel:#fff;--ink:#141829;--mute:#545b76;--line:#d5d9e6;--need:#8a5300;--run:#00687e;--ok:#1c6b35;--accent:#ffb547;--mbp:#6236c9;--devbox:#a81f68}
+.console .group{padding:14px 18px 6px;font:600 13px 'IBM Plex Mono';color:var(--mute)}
+.console .row{display:flex;gap:12px;padding:11px 18px 11px 0;border-bottom:1px solid var(--line)}
+.console .rail{width:4px;border-radius:0 4px 4px 0;background:var(--c,var(--line))}
+.console .row>div:last-child{flex:1;min-width:0}
+.console .top{display:flex;justify-content:space-between;font:600 15px 'IBM Plex Mono'}
+.console .top time,.console .meta{font:400 12px 'IBM Plex Mono';color:var(--mute)}
+.console .dev{font-weight:600}
+.console .seg{display:flex;margin:0 14px 4px;padding:3px;gap:3px;background:var(--panel);border-radius:9px}
+.console .seg button{flex:1;padding:7px;border-radius:7px;font:600 13px 'IBM Plex Mono';color:var(--mute)}
+.console .seg button[aria-pressed=true]{background:var(--line);color:var(--ink)}
+.console .seg i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px}
+.console .seg b{color:var(--need);margin-left:6px}
+.console .state{color:var(--c,var(--mute));font-weight:600}
+.console .ask{margin:10px 14px;background:var(--panel);border:1px solid var(--need);border-radius:10px;padding:14px}
+.console .ask .who{font:600 13px 'IBM Plex Mono';color:var(--need)}
+.console .acts{display:flex;gap:8px;margin-top:12px}
+.console .acts button{flex:1;padding:10px;border-radius:7px;border:1px solid var(--line);font:600 14px 'IBM Plex Mono'}
+.console .acts button:first-child{background:var(--accent);color:var(--onaccent);border-color:var(--accent)}
+.console .user{margin:14px 18px;padding:10px 12px;background:var(--panel);border-radius:8px;border-left:3px solid var(--run)}
+.console .bot{margin:14px 18px}
+.console .tools{margin:8px 18px;font:400 12px/1.9 'IBM Plex Mono';color:var(--mute)}
+.console .tools b{color:var(--ok);font-weight:400}
+.console pre{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px;font:12px/1.6 'IBM Plex Mono';margin-top:8px;overflow:auto}
+
+/* messenger: colour carries identity, one face per project */
+.messenger{--bg:#fff;--panel:#f0eefc;--ink:#1b1740;--mute:#625e80;--line:#e8e5f6;--head:#4b3fe4;--headink:#fff;--need:#c22f24;--run:#3b30c4;--accent:#4b3fe4;--onaccent:#fff;--body:'Nunito';--title:900 24px 'Nunito'}
+.dark .messenger{--bg:#14112a;--panel:#241f47;--ink:#f1efff;--mute:#b0abd4;--line:#2b2652;--need:#ff8a7f;--run:#b3abff;--head:#2d2580;--accent:#6a5cff}
+.messenger .phone,.messenger{font-weight:500}
+.messenger .group{padding:16px 18px 6px;font-weight:900;font-size:17px}
+.messenger .row{display:flex;gap:13px;padding:10px 18px;align-items:center}
+.messenger .row>div:last-child{flex:1;min-width:0}
+.messenger .face{width:50px;height:50px;border-radius:18px;background:var(--face);color:#fff;display:grid;place-items:center;font-weight:900;font-size:18px;position:relative;flex:none}
+.messenger .face i{position:absolute;right:-3px;bottom:-3px;width:16px;height:16px;border-radius:50%;background:var(--c);border:3px solid var(--bg)}
+.messenger .top{display:flex;justify-content:space-between;font-weight:900;font-size:17px}
+.messenger time,.messenger .meta{font-size:12px;color:var(--mute);font-weight:500}
+.messenger .state{color:var(--c,var(--mute));font-weight:900}
+.messenger .ask{margin:8px 12px;background:var(--panel);border-radius:24px;padding:16px}
+.messenger .ask .who{display:flex;gap:10px;align-items:center;font-weight:900;margin-bottom:8px}
+.messenger .ask .face{width:34px;height:34px;border-radius:12px;font-size:13px}
+.messenger .acts{display:flex;gap:8px;margin-top:12px}
+.messenger .acts button{flex:1;padding:11px;border-radius:30px;background:var(--bg);font-weight:900}
+.messenger .acts button:first-child{background:var(--accent);color:var(--onaccent)}
+.messenger .user{margin:10px 14px 10px 60px;padding:11px 16px;background:var(--accent);color:var(--onaccent);border-radius:22px 22px 6px 22px}
+.messenger .bot{margin:10px 50px 10px 14px;padding:11px 16px;background:var(--panel);border-radius:22px 22px 22px 6px}
+.messenger .tools{margin:4px 14px;font-size:13px;color:var(--mute)}
+.messenger pre{background:var(--bg);border-radius:12px;padding:10px;font:12px/1.6 'IBM Plex Mono';margin-top:8px;overflow:auto}
+
+/* editorial: the headline says what matters, no boxes */
+.editorial{--bg:#fff;--ink:#000;--mute:#5c5c63;--line:#e4e4e8;--need:#1f3bff;--run:#000;--accent:#1f3bff;--onaccent:#fff;--body:'Instrument Sans';--title:800 20px 'Bricolage Grotesque'}
+.dark .editorial{--bg:#000;--ink:#fff;--mute:#a5a5ad;--line:#242428;--need:#8fa0ff;--run:#fff;--accent:#8fa0ff;--onaccent:#000}
+.editorial .headline{font:800 46px/1 'Bricolage Grotesque';letter-spacing:-.025em;padding:14px 24px 26px}
+.editorial .group{padding:28px 24px 4px;font:500 15px 'Bricolage Grotesque';color:var(--mute)}
+.editorial .row{padding:14px 24px}
+.editorial .top{display:flex;justify-content:space-between;align-items:baseline;font:800 24px 'Bricolage Grotesque'}
+.editorial time,.editorial .meta{font:400 13px 'Instrument Sans';color:var(--mute)}
+.editorial .state{color:var(--c,var(--mute));font-weight:600}
+.editorial .ask{padding:4px 24px 8px}
+.editorial .ask .who{font:800 24px 'Bricolage Grotesque';margin-bottom:6px}
+.editorial .acts{display:flex;gap:10px;margin-top:16px}
+.editorial .acts button{padding:12px 26px;border-radius:40px;border:2px solid var(--ink);font-weight:600}
+.editorial .acts button:first-child{background:var(--accent);border-color:var(--accent);color:var(--onaccent)}
+.editorial .user{margin:14px 24px 22px;font:800 22px/1.2 'Bricolage Grotesque'}
+.editorial .bot{margin:14px 24px;font-size:16px;line-height:1.55}
+.editorial .tools{margin:10px 24px;font-size:13px;color:var(--mute)}
+.editorial pre{border-left:3px solid var(--accent);padding:2px 12px;font:12px/1.7 'IBM Plex Mono';margin-top:12px;overflow:auto}
+
+.sheet{border-top:1px solid var(--line);padding-bottom:8px}
+.composer{display:flex;gap:10px;padding:10px 14px 18px;border-top:1px solid var(--line)}
+.composer span{flex:1;padding:11px 16px;border-radius:30px;border:1px solid var(--line);color:var(--mute)}
+.composer button{width:46px;border-radius:50%;background:var(--accent);color:var(--onaccent);font-weight:700}
+.plain .console .dev{color:inherit!important}
+.plain .console .seg i{display:none}
+@media (max-width:600px){
+  body{padding:0;overflow:hidden}
+  main{flex-wrap:nowrap;justify-content:flex-start;gap:0;overflow-x:auto;scroll-snap-type:x mandatory}
+  .phone{flex:none;width:100vw;height:calc(100dvh - 96px);border:0;border-radius:0;scroll-snap-align:start}
+  .status{display:none}
+  nav{bottom:0;left:0;right:0;translate:none;border-radius:0;height:96px;flex-wrap:wrap;justify-content:center;align-content:center}
+}
+</style>
+</head>
+<body>
+<main id="app"></main>
+<nav>
+  <button data-v="console">A Console</button>
+  <button data-v="messenger">B Messenger</button>
+  <button data-v="editorial">C Editorial</button>
+  <button data-mode></button>
+  <button data-tint>Device colour</button>
+</nav>
+<script>
+const q = new URLSearchParams(location.search)
+let v = q.get('v') || 'console', mode = q.get('mode') || 'dark', dev = q.get('dev') || 'all', tint = true
+const host = name => v === 'console' ? `<span class="dev" style="color:var(--${name})">${name}</span>` : name
+const onDev = r => v !== 'console' || dev === 'all' || r[1].startsWith(dev)
+const segment = () => v !== 'console' ? '' : '<div class="seg" role="group" aria-label="Device">' + ['all', 'mbp', 'devbox'].map(d =>
+  `<button data-dev="${d}" aria-pressed="${d === dev}">${d === 'all' ? '' : `<i style="background:var(--${d})"></i>`}${d === 'all' ? 'All' : d}${d === 'devbox' ? '' : '<b aria-label="1 needs you">1</b>'}</button>`).join('') + '</div>'
+
+const running = [
+  ['fluorine', 'mbp · main:2', 'sonnet-5-6 · high', 'Running flutter test', '1m', '#0a8f7a'],
+  ['office-hub', 'devbox · work:1', 'opus-5 · medium', 'Editing src/pages/events.astro', '3m', '#d9468f'],
+]
+const done = [
+  ['setthemacup', 'mbp · dot:1', 'sonnet-5-6', 'Updated the Ghostty config', '2h', '#c56a00'],
+  ['rex', 'mbp · rex:4', 'haiku-4-5', 'All 43 tests pass', '1d', '#2a6fdb'],
+]
+const face = (name, color, dot) => `<span class="face" style="--face:${color}">${name.slice(0, 2)}${dot ? '<i></i>' : ''}</span>`
+
+function row([name, where, model, last, age, color], state) {
+  const c = state === 'Working' ? 'var(--run)' : 'var(--mute)'
+  return `<div class="row" style="--c:${c}">
+    ${v === 'console' ? '<div class="rail"></div>' : ''}${v === 'messenger' ? face(name, color, true) : ''}
+    <div><div class="top"><span class="cut">${name}</span><time>${age}</time></div>
+    <div class="cut">${state === 'Working' ? '<span class="state">Working</span> ' : ''}${last}</div>
+    <div class="meta cut">${host(where.split(' · ')[0])} · ${where.split(' · ')[1]}, ${model}</div></div></div>`
+}
+const answers = '<div class="acts"><button>Release</button><button>Wait</button></div>'
+const question = 'Tag v0.3.0 and publish the release now?'
+function ask() {
+  const who = v === 'messenger' ? face('ce', '#6b4bd6') + 'cellpi asks' : v === 'console' ? `cellpi needs you, ${host('mbp')} · main:1` : 'cellpi'
+  return `<div class="ask"><div class="who">${who}</div><p>${question}</p>${answers}</div>`
+}
+const bar = '<div class="status"><span>9:41</span><span>5G ▮</span></div>'
+
+function inbox() {
+  const title = v === 'console' ? 'π cellpi' : v === 'messenger' ? 'CellPi' : 'CellPi'
+  return `<section class="phone ${v}">${bar}
+    <header><h1 class="grow">${title}</h1><small>2 of 2 hosts</small><button aria-label="More">⋮</button></header>
+    ${segment()}
+    <div class="scroll">
+      ${v === 'editorial' ? '<div class="headline">One session needs you.</div>' : ''}
+      ${onDev([, 'mbp']) ? (v === 'editorial' ? '' : '<div class="group">Needs you</div>') + ask() : ''}
+      <div class="group">Working</div>${running.filter(onDev).map(r => row(r, 'Working')).join('')}
+      ${done.some(onDev) ? '<div class="group">Earlier</div>' + done.filter(onDev).map(r => row(r, 'Idle')).join('') : ''}
+    </div></section>`
+}
+function chat() {
+  return `<section class="phone ${v}">${bar}
+    <header><button aria-label="Back">←</button>${v === 'messenger' ? face('ce', '#6b4bd6') : ''}
+      <div class="grow"><h1>cellpi</h1><small>${host('mbp')} · sonnet-5-6 · high</small></div></header>
+    <div class="scroll">
+      <div class="user">Cut a new release once checks pass.</div>
+      <div class="tools">${v === 'console' ? '<b>✓</b> read scripts/release.sh<br><b>✓</b> bash scripts/verify.sh<br><b>✓</b> git log v0.2.0..HEAD' : '✓ Ran 3 tools: read, bash, git log'}</div>
+      <div class="bot">Everything passes. Since <b>v0.2.0</b> there are two changes:<br>• images from the phone<br>• model and thinking picker
+        <pre>scripts/release.sh 0.3.0</pre></div>
+    </div>
+    <div class="sheet">${ask()}</div>
+    <div class="composer"><span>Write to pi instead</span><button aria-label="Send">↑</button></div>
+  </section>`
+}
+function render() {
+  document.body.className = mode + (tint ? '' : ' plain')
+  document.querySelector('[data-tint]').setAttribute('aria-pressed', tint)
+  app.innerHTML = inbox() + chat()
+  for (const b of document.querySelectorAll('[data-v]')) b.setAttribute('aria-pressed', b.dataset.v === v)
+  document.querySelector('[data-mode]').textContent = mode === 'dark' ? '☀ Light' : '☾ Dark'
+  history.replaceState(null, '', `?v=${v}&mode=${mode}`)
+}
+app.onclick = e => {
+  const b = e.target.closest('[data-dev]')
+  if (b) { dev = b.dataset.dev; render() }
+}
+document.querySelector('nav').onclick = e => {
+  const d = e.target.dataset
+  if (d.v) v = d.v
+  else if ('tint' in d) tint = !tint
+  else if ('mode' in d) mode = mode === 'dark' ? 'light' : 'dark'
+  render()
+}
+render()
+</script>
+</body>
+</html>

@@ -1,3 +1,4 @@
+import 'package:cellpi/connection/saved_hosts.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/ui/theme.dart';
 import 'package:cellpi/widgets/session_card.dart';
@@ -20,10 +21,19 @@ void main() {
         colors.primary,
         colors.error,
         warningInk(colors),
+        workingInk(colors),
         successInk(colors),
+        for (var slot = 0; slot < SavedHost.deviceColors; slot++)
+          deviceInk(slot, colors),
       ]) {
         expect(_contrast(ink, colors.surface), greaterThanOrEqualTo(4.5));
+        // Cards and panels sit on the container colour.
+        expect(
+          _contrast(readableOn(ink, colors.surfaceContainer), colors.surfaceContainer),
+          greaterThanOrEqualTo(4.5),
+        );
       }
+      expect(_contrast(onAccent, accent), greaterThanOrEqualTo(4.5));
       expect(
         _contrast(theme.inputDecorationTheme.hintStyle!.color!, colors.surfaceContainer),
         greaterThanOrEqualTo(4.5),

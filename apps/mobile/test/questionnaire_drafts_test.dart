@@ -71,7 +71,7 @@ void main() {
     }
   });
 
-  testWidgets('questionnaire progress is shared by dock and chat until closure', (
+  testWidgets('questionnaire progress is shared by inbox and chat until closure', (
     tester,
   ) async {
     for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
@@ -99,9 +99,6 @@ void main() {
       ),
     );
     await tester.tap(find.text('Small steps'));
-    await tester.tap(find.byTooltip('Next question'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Previous question'));
     await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip)).selected, isTrue);
     await tester.tap(find.text('Next'));
@@ -110,21 +107,13 @@ void main() {
     await tester.tap(find.text('Nothing else'));
     await tester.tap(find.byType(TextField));
     await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Next question'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Previous question'));
-    await tester.pumpAndSettle();
     expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip)).selected, isTrue);
     await tester.enterText(find.byType(TextField), 'Keep my custom details');
     await tester.pump();
     expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip)).selected, isFalse);
-    await tester.tap(find.byTooltip('Next question'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Previous question'));
-    await tester.pumpAndSettle();
     expect(find.text('Keep my custom details'), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'project'));
+    await tester.tap(find.widgetWithText(TextButton, 'project').first);
     await tester.pumpAndSettle();
     expect(find.text('2 of 2: Details'), findsOneWidget);
     expect(find.text('Keep my custom details'), findsOneWidget);
@@ -172,7 +161,7 @@ void main() {
       ],
     );
     expect(find.text('Updated from chat'), findsOneWidget);
-    final source = find.widgetWithText(TextButton, 'project');
+    final source = find.widgetWithText(TextButton, 'project').first;
     await tester.ensureVisible(source);
     await tester.tap(source);
     await tester.pumpAndSettle();

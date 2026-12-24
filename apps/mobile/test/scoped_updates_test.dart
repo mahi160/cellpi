@@ -74,65 +74,6 @@ void main() {
     });
   });
 
-  testWidgets('collapsed inbox dock keeps its question and draft while browsing', (
-    tester,
-  ) async {
-    _connection('connected');
-    final sessions = [_session('first'), _session('second'),
-      for (var i = 0; i < 18; i++) _session('build-$i'),
-    ];
-    store.apply(SessionsMessage(sessions));
-    store.apply(QuestionMessage('first', Question(id: 'a', kind: QuestionKind.confirm,
-      title: 'Continue the first build?', answerable: true)));
-    store.apply(QuestionMessage('second', Question(id: 'b', kind: QuestionKind.input,
-      title: 'Name the second build', answerable: true)));
-    await tester.pumpWidget(MaterialApp(home: SessionsScreen(store: store)));
-    await tester.pumpAndSettle();
-    final list = find.byType(ListView);
-    final expandedHeight = tester.getSize(list).height;
-    await tester.tap(find.byTooltip('Next question'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'Preview build');
-    tester.view.viewInsets = const FakeViewPadding(bottom: 200);
-    addTearDown(tester.view.resetViewInsets);
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Collapse questions'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 pending questions'), findsOneWidget);
-    expect(find.text('Name the second build'), findsNothing);
-    final field = find.byType(EditableText, skipOffstage: false);
-    expect(tester.widget<EditableText>(field).focusNode.hasFocus, isFalse);
-    tester.view.resetViewInsets();
-    await tester.pumpAndSettle();
-    expect(tester.getSize(list).height, greaterThan(expandedHeight));
-    await tester.drag(list, const Offset(0, -400));
-    await tester.pumpAndSettle();
-    final scroller = find.descendant(of: list, matching: find.byType(Scrollable));
-    expect(tester.state<ScrollableState>(scroller).position.pixels, greaterThan(0));
-
-    store.apply(SessionsMessage([sessions[1], sessions[0], ...sessions.skip(2)]));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Expand questions'));
-    await tester.pumpAndSettle();
-    expect(find.text('Name the second build'), findsOneWidget);
-    expect(find.text('1 of 2'), findsOneWidget);
-    expect(find.text('Preview build'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('Collapse questions'));
-    await tester.pumpAndSettle();
-    store.apply(const QuestionClosedMessage('second', 'b'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 pending question'), findsOneWidget);
-    await tester.tap(find.byTooltip('Expand questions'));
-    await tester.pumpAndSettle();
-    expect(find.text('Continue the first build?'), findsOneWidget);
-    await tester.tap(find.byTooltip('Collapse questions'));
-    store.apply(const QuestionClosedMessage('first', 'a'));
-    await tester.pumpAndSettle();
-    expect(find.byTooltip('Expand questions'), findsNothing);
-    expect(find.textContaining('pending question'), findsNothing);
-  });
-
   testWidgets('jump follows late layout without pulling a reader away', (tester) async {
     _connection('connected');
     store.apply(SessionsMessage([_session('one'), _session('two')]));

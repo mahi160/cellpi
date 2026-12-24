@@ -48,7 +48,7 @@ void main() {
           ),
         ),
       );
-      final fills = [theme.colorScheme.surfaceContainerLow, theme.colorScheme.surfaceContainer];
+      final fills = [theme.colorScheme.surface, theme.colorScheme.surfaceContainer];
       final unreadable = <String>[];
       var spans = 0;
       void check(InlineSpan span, TextStyle inherited) {

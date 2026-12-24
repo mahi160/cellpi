@@ -342,6 +342,10 @@ class _ComposerState extends State<Composer> {
                   ],
                 ),
               IconButton.filled(
+                style: IconButton.styleFrom(
+                  backgroundColor: accent,
+                  foregroundColor: onAccent,
+                ),
                 tooltip: 'Send prompt',
                 icon: const Icon(Icons.send),
                 onPressed: _canSend ? _send : null,

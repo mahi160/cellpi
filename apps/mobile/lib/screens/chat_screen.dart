@@ -5,10 +5,11 @@ import '../connection/connector.dart';
 import '../notifications/alerts.dart';
 import '../protocol/models.dart';
 import '../state/store.dart';
+import '../ui/theme.dart';
+import '../widgets/answer_sheet.dart';
 import '../widgets/composer.dart';
 import '../widgets/message_bubble.dart';
 import '../widgets/model_sheet.dart';
-import '../widgets/question_dock.dart';
 import '../widgets/question_panel.dart';
 import '../widgets/session_card.dart';
 import '../widgets/tool_chip.dart';
@@ -351,7 +352,12 @@ class _ChatScreenState extends State<ChatScreen> {
                 Expanded(
                   child: Text(
                     host ?? session?.tmux?.label ?? 'No tmux',
-                    style: theme.textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontFamily: monoFamily,
+                      color: host == null
+                          ? colors.onSurfaceVariant
+                          : deviceInk(store.hostColorFor(id) ?? 0, colors),
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -511,9 +517,13 @@ class _ChatScreenState extends State<ChatScreen> {
           itemCount: _items.length,
           itemBuilder: (context, index) {
             final item = _items[index];
+            // A run of tool calls reads as one block.
+            final run = item.role == ChatRole.tool &&
+                index + 1 < _items.length &&
+                _items[index + 1].role == ChatRole.tool;
             return Padding(
               key: ValueKey(item.id),
-              padding: const EdgeInsets.only(bottom: 14),
+              padding: EdgeInsets.only(bottom: run ? 2 : 14),
               child: item.role == ChatRole.tool
                   ? ToolChip(item: item)
                   : MessageBubble(item: item),
