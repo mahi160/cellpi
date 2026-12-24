@@ -18,6 +18,16 @@ sealed class BrokerMessage {
             (value) => SessionSummary.fromJson(jsonObject(value)),
           ),
           visibleChat: json.readOptional<bool>('visibleChat') == true,
+          canStart: json.readOptional<bool>('canStart') == true,
+        ),
+        'folders_result' => FoldersResultMessage(
+          json.read<String>('requestId'),
+          json.readList('folders', (folder) => folder! as String),
+        ),
+        'start_result' => StartResultMessage(
+          json.read<String>('requestId'),
+          sessionId: json.readOptional<String>('sessionId'),
+          error: json.readOptional<String>('error'),
         ),
         'history' => HistoryMessage(
           json.read<String>('sessionId'),
@@ -88,10 +98,27 @@ final class ChallengeMessage extends BrokerMessage {
 }
 
 final class SessionsMessage extends BrokerMessage {
-  SessionsMessage(List<SessionSummary> sessions, {this.visibleChat = false})
-    : sessions = List.unmodifiable(sessions);
+  SessionsMessage(
+    List<SessionSummary> sessions, {
+    this.visibleChat = false,
+    this.canStart = false,
+  }) : sessions = List.unmodifiable(sessions);
   final List<SessionSummary> sessions;
   final bool visibleChat;
+  final bool canStart;
+}
+
+final class FoldersResultMessage extends BrokerMessage {
+  const FoldersResultMessage(this.requestId, this.folders);
+  final String requestId;
+  final List<String> folders;
+}
+
+final class StartResultMessage extends BrokerMessage {
+  const StartResultMessage(this.requestId, {this.sessionId, this.error});
+  final String requestId;
+  final String? sessionId;
+  final String? error;
 }
 
 enum PromptOutcome { accepted, rejected, unknown }
@@ -221,6 +248,14 @@ sealed class AppMessage {
           model: json.readOptional<String>('model'),
           thinking: json.readOptional<String>('thinking'),
         ),
+        'folders' => FoldersMessage(
+          json.read<String>('requestId'),
+          json.read<String>('query'),
+        ),
+        'start' => StartMessage(
+          json.read<String>('requestId'),
+          json.read<String>('path'),
+        ),
         'answer' => AnswerMessage(
           json.read<String>('sessionId'),
           json.read<String>('questionId'),
@@ -322,6 +357,24 @@ final class ConfigureMessage extends AppMessage {
     'model': ?model,
     'thinking': ?thinking,
   };
+}
+
+final class FoldersMessage extends AppMessage {
+  const FoldersMessage(this.requestId, this.query);
+  final String requestId;
+  final String query;
+
+  @override
+  JsonMap toJson() => {'t': 'folders', 'requestId': requestId, 'query': query};
+}
+
+final class StartMessage extends AppMessage {
+  const StartMessage(this.requestId, this.path);
+  final String requestId;
+  final String path;
+
+  @override
+  JsonMap toJson() => {'t': 'start', 'requestId': requestId, 'path': path};
 }
 
 final class AnswerMessage extends AppMessage {

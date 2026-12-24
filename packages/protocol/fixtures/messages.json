@@ -1,5 +1,7 @@
 {
   "valid": [
+    { "t": "folders", "requestId": "1", "query": "cell" },
+    { "t": "start", "requestId": "2", "path": "~/cellpi" },
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",

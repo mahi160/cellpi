@@ -110,11 +110,15 @@ export type AppToBroker =
     }
   | { t: "abort"; sessionId: string }
   | { t: "configure"; sessionId: string; model?: string; thinking?: ThinkingLevel }
-  | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue };
+  | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue }
+  | { t: "folders"; requestId: string; query: string }
+  | { t: "start"; requestId: string; path: string };
 
 export type BrokerToApp =
   | { t: "challenge"; v: 1; c: string }
-  | { t: "sessions"; sessions: SessionSummary[]; visibleChat?: true }
+  | { t: "sessions"; sessions: SessionSummary[]; visibleChat?: true; canStart?: true }
+  | { t: "folders_result"; requestId: string; folders: string[] }
+  | { t: "start_result"; requestId: string; sessionId?: string; error?: string }
   | {
       t: "history";
       sessionId: string;

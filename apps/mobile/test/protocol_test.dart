@@ -115,7 +115,16 @@ void main() {
         'notify': NotifyMessage,
         'error': ErrorMessage,
       };
-      const appTypes = {'hello', 'open', 'close', 'prompt', 'abort', 'answer'};
+      const appTypes = {
+        'hello',
+        'open',
+        'close',
+        'prompt',
+        'abort',
+        'answer',
+        'folders',
+        'start',
+      };
       final seen = <String>{};
       for (final json in fixture('messages').readList('valid', jsonObject)) {
         final tag = json.read<String>('t');

@@ -17,6 +17,7 @@ import '../widgets/device_segment.dart';
 import '../widgets/question_card.dart';
 import '../widgets/session_card.dart';
 import '../widgets/signal_mark.dart';
+import '../widgets/start_sheet.dart';
 import 'chat_screen.dart';
 import 'hosts_screen.dart';
 import 'pair_screen.dart';
@@ -483,6 +484,13 @@ class _SessionsScreenState extends State<SessionsScreen> {
             ),
           ],
         ),
+        floatingActionButton: store.startHosts.isEmpty
+            ? null
+            : FloatingActionButton(
+                tooltip: 'Start pi',
+                onPressed: () => unawaited(_startPi(context, device)),
+                child: const Icon(Icons.add),
+              ),
         body: SafeArea(
           top: false,
           child: Column(
@@ -509,7 +517,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 ),
               Expanded(
                 child: ListView.builder(
-                  padding: const EdgeInsets.only(top: 8, bottom: 32),
+                  // Room for the button, so it never covers the last row.
+                  padding: EdgeInsets.only(
+                    top: 8,
+                    bottom: store.startHosts.isEmpty ? 32 : 96,
+                  ),
                   itemCount: items.length,
                   itemBuilder: (_, index) => items[index],
                 ),
@@ -622,6 +634,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
       ),
       children: [for (final session in sessions) _sessionRow(context, session)],
     );
+  }
+
+  Future<void> _startPi(BuildContext context, String? device) async {
+    final id = await showStartSheet(context, store, hostId: device);
+    if (id != null && context.mounted) _openChat(context, id);
   }
 
   void _openHosts(BuildContext context) => unawaited(

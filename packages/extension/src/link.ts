@@ -1,6 +1,6 @@
 import { connect, type Socket } from "node:net";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import type {
   AnswerValue,
@@ -10,6 +10,7 @@ import type {
   PromptImage,
   ThinkingLevel,
 } from "@cellpi/protocol";
+import { startBroker } from "./start-broker.ts";
 
 type Action = Extract<
   BrokerToExt,
@@ -149,7 +150,11 @@ function parseAction(line: string): Action | null {
   return null;
 }
 
-export function createLink(path = join(homedir(), ".local", "state", "cellpi", "broker.sock")) {
+export function createLink(
+  path = join(homedir(), ".local", "state", "cellpi", "broker.sock"),
+  start: (stateDir: string) => void = startBroker,
+) {
+  let started = false;
   let socket: Socket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let register: (() => void) | undefined;
@@ -160,11 +165,19 @@ export function createLink(path = join(homedir(), ".local", "state", "cellpi", "
     const conn = connect(path);
     socket = conn;
     const lines = createInterface({ input: conn, crlfDelay: Infinity });
-    conn.on("error", () => conn.destroy());
+    conn.on("error", (error: NodeJS.ErrnoException) => {
+      // Nobody is listening: no socket file, or a stale one.
+      if (socket === conn && !started && /^(ENOENT|ECONNREFUSED)$/.test(error.code ?? "")) {
+        started = true;
+        start(dirname(path));
+      }
+      conn.destroy();
+    });
     lines.on("error", () => conn.destroy());
     conn.on("connect", () => {
       if (socket !== conn) return;
       connected = true;
+      started = false;
       register?.();
     });
     lines.on("line", (line) => {

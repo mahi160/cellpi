@@ -309,6 +309,10 @@ class CellPiTask extends TaskHandler {
           peer.connector.send(message);
         case final AnswerMessage message:
           peer.connector.send(message);
+        case final FoldersMessage message:
+          peer.connector.send(message);
+        case final StartMessage message:
+          peer.connector.send(message);
         default:
           break;
       }

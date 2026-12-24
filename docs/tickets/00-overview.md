@@ -129,6 +129,8 @@ Work one ticket at a time. For 26–65, choose any unchecked ticket whose blocke
 - [ ] [75 — Send screenshots from the phone](75-phone-images.md)
 - [ ] [76 — Show and change model and thinking level](76-model-thinking.md)
 - [ ] [77 — Console redesign for v0.3](77-console-ui.md)
+- [x] [78 — Start the broker from the extension](78-broker-autostart.md) · S
+- [x] [79 — Start pi from the phone](79-start-from-phone.md) · L
 
 ## Deferred audit proposals
 

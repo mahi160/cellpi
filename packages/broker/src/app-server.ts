@@ -15,6 +15,11 @@ import {
 import WebSocket, { WebSocketServer } from "ws";
 import type { Registry } from "./registry.ts";
 
+export type Launcher = {
+  folders: (query: string) => Promise<string[]>;
+  start: (path: string) => Promise<{ sessionId: string } | { error: string }>;
+};
+
 type Peer = {
   incomingKey: Uint8Array;
   visibleChat: boolean;
@@ -28,18 +33,25 @@ export async function startAppServer({
   host,
   getKey,
   registry,
+  launcher,
   onReady,
 }: {
   port: number;
   host: string;
   getKey: () => Uint8Array | null;
   registry: Registry;
+  launcher?: Launcher;
   onReady?: (port: number) => void;
 }) {
   const peers = new Set<Peer>();
   const awaitingPong = new Set<WebSocket>();
   function sendSessions(peer: Peer, sessions: SessionSummary[]) {
-    peer.send({ t: "sessions", sessions, ...(peer.visibleChat ? { visibleChat: true } : {}) });
+    peer.send({
+      t: "sessions",
+      sessions,
+      ...(peer.visibleChat ? { visibleChat: true } : {}),
+      ...(launcher ? { canStart: true } : {}),
+    });
   }
   const server = new WebSocketServer({ port, host, path: "/" });
   server.on("connection", (socket) => {
@@ -178,6 +190,22 @@ export async function startAppServer({
               error: "This session has ended.",
             });
           }
+          break;
+        }
+        case "folders": {
+          const { requestId } = message;
+          void launcher
+            ?.folders(message.query)
+            .catch(() => [])
+            .then((folders) => send({ t: "folders_result", requestId, folders }));
+          break;
+        }
+        case "start": {
+          const { requestId } = message;
+          void launcher
+            ?.start(message.path)
+            .catch(() => ({ error: "Could not start pi." }))
+            .then((result) => send({ t: "start_result", requestId, ...result }));
           break;
         }
         case "abort":
