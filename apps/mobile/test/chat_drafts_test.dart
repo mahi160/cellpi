@@ -80,7 +80,7 @@ void main() {
         tester.widget<EditableText>(find.byType(EditableText)).controller.value;
 
     for (var toggle = 0; toggle < 2; toggle++) {
-      await tester.tap(find.text('Write to pi instead'));
+      await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
       expect(editingValue(), draft);
       await tester.tap(find.text('Back to the question'));

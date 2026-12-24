@@ -2,6 +2,7 @@ import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
+import 'package:cellpi/widgets/answer_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -35,7 +36,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
       );
-      await tester.tap(find.text('Write to pi instead'));
+      await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
 
       store.apply(
@@ -48,8 +49,21 @@ void main() {
       await tester.tap(find.text('Back to the question'));
       await tester.pumpAndSettle();
       expect(find.text('Updated A'), findsOneWidget);
-      await tester.tap(find.text('Write to pi instead'));
+      await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Back to the question'));
+      await tester.pumpAndSettle();
+      await tester.drag(find.byType(AnswerSheet), const Offset(0, 80),
+          warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.text('Updated A'), findsOneWidget);
+      // Only the handle drags the sheet away.
+      final handle = tester.getTopLeft(find.byType(AnswerSheet)) +
+          const Offset(400, 14);
+      await tester.dragFrom(handle, const Offset(0, 80));
+      await tester.pumpAndSettle();
+      expect(find.text('Back to the question'), findsOneWidget);
 
       store.apply(const QuestionClosedMessage('session', 'A'));
       if (!batched) {
@@ -62,7 +76,7 @@ void main() {
       expect(find.text('Question B'), findsOneWidget);
       expect(find.text('Back to the question'), findsNothing);
 
-      await tester.tap(find.text('Write to pi instead'));
+      await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
       store.apply(
         HistoryMessage('session', [], [question('A'), question('B')], []),

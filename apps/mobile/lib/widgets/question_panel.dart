@@ -5,7 +5,29 @@ import '../protocol/models.dart';
 import '../state/questionnaire_draft.dart';
 import '../ui/theme.dart';
 
-const _tall = Size.fromHeight(54);
+const _tall = Size(64, 52);
+const _corner = BorderRadius.all(Radius.circular(14));
+const _shape = RoundedRectangleBorder(borderRadius: _corner);
+
+/// Fields inside a question card: soft blocks rather than the composer's pill.
+InputDecoration _field(ColorScheme colors, String hint, String? error) {
+  OutlineInputBorder border([BorderSide side = BorderSide.none]) =>
+      OutlineInputBorder(borderRadius: _corner, borderSide: side);
+  return InputDecoration(
+    hintText: hint,
+    errorText: error,
+    errorMaxLines: 3,
+    fillColor: colors.surfaceContainerHigh,
+    hintStyle: TextStyle(
+      color: readableOn(colors.onSurfaceVariant, colors.surfaceContainerHigh),
+    ),
+    contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+    border: border(),
+    enabledBorder: border(),
+    disabledBorder: border(),
+    focusedBorder: border(BorderSide(color: colors.primary, width: 2)),
+  );
+}
 
 class QuestionPanel extends StatelessWidget {
   const QuestionPanel({
@@ -31,12 +53,24 @@ class QuestionPanel extends StatelessWidget {
         question.answerable && question.kind != QuestionKind.view;
     final quiet = FilledButton.styleFrom(
       minimumSize: _tall,
-      backgroundColor: colors.surface,
-      foregroundColor: colors.onSurface,
-      side: BorderSide(color: colors.outlineVariant),
+      backgroundColor: colors.surfaceContainerHigh,
+      foregroundColor: readableOn(colors.onSurface, colors.surfaceContainerHigh),
+      shape: _shape,
+      textStyle: theme.textTheme.bodyLarge,
       alignment: Alignment.centerLeft,
-      padding: const EdgeInsets.symmetric(horizontal: 22),
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 16),
     );
+    final cancel = TextButton(
+      style: TextButton.styleFrom(
+        minimumSize: _tall,
+        foregroundColor: readableOn(colors.onSurfaceVariant, paper),
+      ),
+      onPressed: enabled ? () => answer(const AnswerCancel()) : null,
+      child: const Text('Cancel'),
+    );
+    final questionnaire = answerable &&
+        question.kind == QuestionKind.questionnaire &&
+        question.items?.isNotEmpty == true;
     final Widget fields = !answerable
         ? Text(
             'Answer in the terminal',
@@ -48,7 +82,7 @@ class QuestionPanel extends StatelessWidget {
             QuestionKind.confirm => Row(
               children: [
                 for (final (label, value) in [('Yes', true), ('No', false)]) ...[
-                  if (!value) const SizedBox(width: 8),
+                  if (!value) const SizedBox(width: 10),
                   Expanded(
                     child: FilledButton(
                       style: quiet.copyWith(alignment: Alignment.center),
@@ -64,7 +98,7 @@ class QuestionPanel extends StatelessWidget {
               children: [
                 for (final option in question.options ?? const <String>[])
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: FilledButton(
                       style: quiet,
                       onPressed: enabled && textLimitError(option) == null
@@ -92,6 +126,7 @@ class QuestionPanel extends StatelessWidget {
               draft: questionnaireDraft(question),
               enabled: enabled,
               onAnswer: answer,
+              cancel: cancel,
             ),
             QuestionKind.view => const SizedBox.shrink(),
           };
@@ -100,40 +135,35 @@ class QuestionPanel extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       mainAxisSize: MainAxisSize.min,
       children: [
-        ?source,
-        if (!answerable ||
-            question.kind != QuestionKind.questionnaire ||
-            question.items?.isNotEmpty != true)
+        if (source case final source?) ...[source, const SizedBox(height: 8)],
+        if (!questionnaire)
           Text(
             question.title,
             style: theme.textTheme.bodyLarge?.copyWith(
               color: readableOn(colors.onSurface, paper),
               fontSize: 17,
+              height: 1.4,
               fontWeight: FontWeight.w600,
             ),
           ),
         if (question.message case final message?) ...[
-          const SizedBox(height: 6),
+          const SizedBox(height: 8),
           Text(
             message,
-            style: theme.textTheme.bodySmall?.copyWith(
+            style: theme.textTheme.bodyMedium?.copyWith(
               color: readableOn(colors.onSurfaceVariant, paper),
             ),
           ),
         ],
-        const SizedBox(height: 16),
+        if (!questionnaire) const SizedBox(height: 20),
         fields,
-        if (answerable && question.kind != QuestionKind.confirm)
-          Align(
-            alignment: Alignment.centerRight,
-            child: TextButton(
-              style: TextButton.styleFrom(
-                foregroundColor: readableOn(colors.primary, paper),
-              ),
-              onPressed: enabled ? () => answer(const AnswerCancel()) : null,
-              child: const Text('Cancel'),
-            ),
-          ),
+        // The questionnaire puts Cancel beside its own Back and Next.
+        if (answerable &&
+            question.kind != QuestionKind.confirm &&
+            !questionnaire) ...[
+          const SizedBox(height: 4),
+          Align(alignment: AlignmentDirectional.centerStart, child: cancel),
+        ],
       ],
     );
   }
@@ -183,14 +213,14 @@ class _AnswerInputState extends State<_AnswerInput>
           controller: _text,
           enabled: widget.enabled,
           onSubmitted: (_) => _send(),
-          decoration: InputDecoration(
-            hintText: widget.placeholder ?? 'Your answer',
-            fillColor: Theme.of(context).colorScheme.surface,
-            errorText: textLimitError(_text.text),
+          decoration: _field(
+            Theme.of(context).colorScheme,
+            widget.placeholder ?? 'Your answer',
+            textLimitError(_text.text),
           ),
         ),
       ),
-      const SizedBox(width: 8),
+      const SizedBox(width: 10),
       IconButton.filled(
         style: IconButton.styleFrom(
           backgroundColor: accent,
@@ -217,7 +247,9 @@ class _Questionnaire extends StatelessWidget {
     required this.draft,
     required this.enabled,
     required this.onAnswer,
+    required this.cancel,
   });
+  final Widget cancel;
   final QuestionnaireDraft draft;
   final bool enabled;
   final ValueChanged<AnswerValue> onAnswer;
@@ -244,28 +276,26 @@ class _Questionnaire extends StatelessWidget {
         children: [
           Text(
             '${draft.step + 1} of ${draft.items.length}: ${item.label}',
-            style: theme.textTheme.bodySmall?.merge(ink),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: readableOn(colors.onSurfaceVariant, paper),
+            ),
           ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           Text(
             item.prompt,
             style: theme.textTheme.bodyLarge
-                ?.copyWith(fontSize: 17, fontWeight: FontWeight.w600)
+                ?.copyWith(fontSize: 17, height: 1.4, fontWeight: FontWeight.w600)
                 .merge(ink),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 16),
           _choices(item.options),
           if (item.allowOther) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             TextField(
               controller: draft.other,
               enabled: enabled,
               onSubmitted: (_) => advance(),
-              decoration: InputDecoration(
-                hintText: 'Other…',
-                fillColor: colors.surface,
-                hintStyle: TextStyle(color: colors.onSurfaceVariant),
-              ),
+              decoration: _field(colors, 'Other…', null),
             ),
           ],
           if (draft.limitError case final error?)
@@ -275,28 +305,34 @@ class _Questionnaire extends StatelessWidget {
                 color: readableOn(colors.error, paper),
               ),
             ),
-          const SizedBox(height: 12),
-          Row(
+          const SizedBox(height: 16),
+          OverflowBar(
+            alignment: MainAxisAlignment.spaceBetween,
+            overflowAlignment: OverflowBarAlignment.end,
+            overflowSpacing: 8,
             children: [
-              if (draft.step > 0) ...[
-                Expanded(
-                  child: TextButton(
-                    style: TextButton.styleFrom(
-                      minimumSize: _tall,
-                      foregroundColor: readableOn(colors.primary, paper),
+              cancel,
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (draft.step > 0)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: _tall,
+                        foregroundColor: readableOn(colors.primary, paper),
+                      ),
+                      onPressed: enabled ? draft.back : null,
+                      child: const Text('Back'),
                     ),
-                    onPressed: enabled ? draft.back : null,
-                    child: const Text('Back'),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(112, 52),
+                    ),
+                    onPressed: enabled && draft.canAdvance ? advance : null,
+                    child: Text(last ? 'Submit' : 'Next'),
                   ),
-                ),
-                const SizedBox(width: 8),
-              ],
-              Expanded(
-                child: FilledButton(
-                  style: FilledButton.styleFrom(minimumSize: _tall),
-                  onPressed: enabled && draft.canAdvance ? advance : null,
-                  child: Text(last ? 'Submit' : 'Next'),
-                ),
+                ],
               ),
             ],
           ),
@@ -323,13 +359,18 @@ class _Questionnaire extends StatelessWidget {
       );
       if (!useRows) {
         return Wrap(
-          spacing: 8,
-          runSpacing: 4,
+          spacing: 10,
+          runSpacing: 6,
           children: [
             for (final option in options)
               ChoiceChip(
                 label: Text(option.label),
                 labelStyle: labelStyle,
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                shape: _shape,
+                side: BorderSide.none,
+                backgroundColor: colors.surfaceContainerHigh,
+                selectedColor: colors.primaryContainer,
                 selected: option == draft.selection,
                 onSelected: enabled
                     ? (selected) => draft.select(selected ? option : null)
@@ -352,17 +393,19 @@ class _Questionnaire extends StatelessWidget {
 
   Widget _choiceRow(ColorScheme colors, QuestionOption option) {
     final selected = option == draft.selection;
-    final fill = selected ? colors.primaryContainer : colors.surface;
+    final fill = selected ? colors.primaryContainer : colors.surfaceContainerHigh;
     final description = option.description?.trim();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
+      padding: const EdgeInsets.only(bottom: 10),
       child: RadioListTile<QuestionOption>(
         value: option,
         selected: selected,
         toggleable: true,
         enabled: enabled,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        tileColor: colors.surface,
+        shape: _shape,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        horizontalTitleGap: 4,
+        tileColor: colors.surfaceContainerHigh,
         selectedTileColor: colors.primaryContainer,
         title: Text(
           option.label,

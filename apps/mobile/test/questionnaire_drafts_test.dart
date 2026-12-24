@@ -127,8 +127,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Keep my custom details'), findsOneWidget);
-    await tester.ensureVisible(find.text('Write to pi instead'));
-    await tester.tap(find.text('Write to pi instead'));
+    await tester.ensureVisible(find.byTooltip('Write to pi instead'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Write to pi instead'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Back to the question'));
     await tester.pumpAndSettle();
@@ -163,6 +164,7 @@ void main() {
     expect(find.text('Updated from chat'), findsOneWidget);
     final source = find.widgetWithText(TextButton, 'project').first;
     await tester.ensureVisible(source);
+    await tester.pumpAndSettle();
     await tester.tap(source);
     await tester.pumpAndSettle();
     store.apply(HistoryMessage('project', [], [questionnaire(), other], []));
