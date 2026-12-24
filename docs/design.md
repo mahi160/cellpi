@@ -6,14 +6,14 @@ The single source of truth for how cellpi works. Tickets point here; when a tick
 
 CellPi is a small Android app plus a Pi extension and a broker for macOS and headless Linux. One app connects to all saved hosts, shows their running Pi sessions together, notifies when a session finishes or needs you, and lets you answer Pi's questions, send a prompt, or stop a turn. It is a status-and-quick-action app with a chat view, not a terminal. Tickets 66–73 deliver this target; the existing single-host app is the migration baseline.
 
-Out of scope for v1: starting new sessions from the phone, model/thinking switching, Pi's built-in interactive commands, reach from outside the home network without Tailscale, iOS, Play Store.
+Out of scope for v1: model/thinking switching, Pi's built-in interactive commands, reach from outside the home network without Tailscale, iOS, Play Store.
 
 ## Pieces
 
 ```
 pi + extension ─┐  NDJSON over Unix socket        WebSocket, NaCl-sealed frames
 pi + extension ─┼──────────────────────────► broker ◄──────────────────────────── Android app (Flutter)
-pi + extension ─┘  ~/.local/state/cellpi/     (launchd/systemd)   ws://<host>:47821/   foreground service
+pi + extension ─┘  ~/.local/state/cellpi/     (started by pi)     ws://<host>:47821/   foreground service
                    broker.sock
 ```
 
@@ -21,7 +21,7 @@ pi + extension ─┘  ~/.local/state/cellpi/     (launchd/systemd)   ws://<host
 |---|---|---|
 | `packages/protocol` | TypeScript | Message types, validators for app→broker messages, NaCl seal/open, shared JSON fixtures |
 | `packages/extension` | TypeScript | pi extension. One per pi process. Reports its session to the broker, carries phone actions back into pi. No runtime dependencies (type-only imports from protocol) |
-| `packages/broker` | TypeScript (Node 24) | Always-on per-user process under launchd on macOS or systemd on Linux. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
+| `packages/broker` | TypeScript (Node 24) | Per-user process, started by the extension when none is running; optionally a launchd or systemd service. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
 | `apps/mobile` | Dart (Flutter) | Android app. A foreground-service isolate owns the host connections and notifications; the UI isolate renders the inbox, chat, host management and pairing screens |
 
 The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter project in the same repo, with its own `flutter` commands.
@@ -158,6 +158,17 @@ The phone learns whether a prompt reached the extension, not whether Pi ran it: 
 - `configure` changes one session through `pi.setModel()` and `pi.setThinkingLevel()`; neither becomes Pi's saved default. There is no reply: the extension re-registers on `model_select` and `thinking_level_select`. If the session ends up on another model than the one picked, it sends a notice saying so.
 - Before `setModel()` the extension emits `cellpi:model` `{ ref }` on `pi.events`, so an extension that holds a session to a model can accept the user's pick.
 
+## Starting pi from the phone
+
+The phone can start pi in any folder on a host. The broker does it, so it needs no running pi.
+
+- A broker that finds `tmux` at startup (`PATH`, `/opt/homebrew/bin`, `/usr/local/bin`) adds `canStart: true` to `sessions`. The app offers **+** only for connected hosts that sent it, so an older broker is never sent `folders` or `start`.
+- `folders` searches directories under the broker user's home, at most 4 levels deep and 20,000 directories, shallow first. It skips symlinks, hidden directories, `node_modules`, `build`, `dist`, `target`, `vendor` and macOS's `Library`, `Movies`, `Music` and `Pictures`. A scan is reused for 30 s. Every space-separated term of the query must match the path, at least as a case-insensitive subsequence; matches in the folder's own name rank above matches elsewhere. Results are at most 50 paths, shown as `~/…`, recent ones first among equals. An empty query lists recent folders, then shallow ones. A query that is itself an existing directory (`/…` or `~/…`) comes first.
+- Recent folders are the last 20 `cwd`s of registered sessions, kept in `~/.local/state/cellpi/recent-folders.json` (mode `0600`).
+- `start` needs an existing directory. The tmux session is named after the folder, with `.`, `:`, `#`, `;` and whitespace replaced by `_`; if it exists, the broker adds a window to it. The broker types `pi --approve` into the new pane's shell, so the user's own shell setup finds pi and the pane stays open if it fails. On Linux it launches tmux through `systemd-run --user --scope` when it can, so a tmux server started by a broker service outlives that service.
+- **`--approve` trusts the folder's project settings and extensions without asking.** Nobody is at the terminal to answer the trust question.
+- The broker waits up to 20 s for a session registered from that pane and answers `start_result` with its `sessionId`, or an `error`. The CellPi extension must be installed for pi (`pi install`), not only passed with `-e`.
+
 ## Extension ↔ broker protocol
 
 Newline-delimited JSON over the Unix socket. Every message has a `t` field. The socket is local and `0700`, so there is no encryption on this hop.
@@ -223,13 +234,15 @@ App → broker:
 | `abort` | `sessionId` |
 | `configure` | `sessionId`, `model?: "provider/id"`, `thinking?: ThinkingLevel` |
 | `answer` | `sessionId`, `questionId`, `value: AnswerValue` |
+| `folders` | `requestId`, `query` (at most 512 characters; only after `sessions.canStart`) |
+| `start` | `requestId`, `path` (at most 4096 characters; only after `sessions.canStart`) |
 
 Broker → app:
 
 | `t` | Fields |
 |---|---|
 | `challenge` | plaintext, see above |
-| `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated); full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
+| `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated), `canStart?: true`; full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
 | `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list), `models?` |
 | `history_error` | `sessionId`, `requestId` |
 | `prompt_result` | `sessionId`, `requestId`, `outcome: "accepted" \| "rejected" \| "unknown"`, `error?` (only to the connection that sent the prompt) |
@@ -237,6 +250,8 @@ Broker → app:
 | `question` | `sessionId`, `question: Question` (to every connection) |
 | `question_closed` | `sessionId`, `questionId` |
 | `synced` | — (once per connection, after the replayed questions) |
+| `folders_result` | `requestId`, `folders: string[]` (only to the asking connection) |
+| `start_result` | `requestId`, `sessionId?`, `error?` (only to the asking connection) |
 | `notify` | `sessionId`, `kind: "done" \| "error" \| "aborted" \| "waiting"`, `title`, `body`, `question?: Question` |
 | `theme` (legacy) | Ignored by CellPi; current brokers no longer send it |
 | `error` | `message` |
@@ -254,17 +269,23 @@ The app shows a notification for each `notify`, labeled with the source host. No
 
 ## Host setup and pairing
 
-On macOS, keep the LaunchAgent and Bonjour behavior. On Linux, use the [headless install](../packages/broker/README.md#headless-linux-systemd): run the broker under Node 24 as a systemd user service with lingering enabled for boot persistence. The service and Pi must use the same non-root account, home and extension socket. Do not run macOS helpers on Linux. No distro package, Linux LAN discovery service, or Tailscale install automation is required.
+No setup step is needed: when the extension finds nothing listening on the broker socket (missing, or refusing connections), it starts `packages/broker/dist/broker.mjs run` with pi's own Node, detached in its own session so it outlives the terminal or SSH login that ran pi, appending to `~/.local/state/cellpi/broker.log`. It tries once per outage and keeps reconnecting; a second broker exits because the port is taken. It does nothing when the bundle is not built. A running broker survives a rebuild, so stop it to pick up new code.
+
+A service is optional, for a host that must be reachable after a reboot before any pi runs: the LaunchAgent on macOS, a [systemd user service](../packages/broker/README.md#optional-start-at-boot) with lingering on Linux. A service and Pi must use the same non-root account and home.
+
+The broker keeps a session only while its pi process lives. CellPi does not keep pi alive: to outlast an SSH disconnect, run pi inside tmux or similar.
+
+On macOS the broker uses Bonjour. Do not run macOS helpers on Linux. No distro package, Linux LAN discovery service, or Tailscale install automation is required.
 
 CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach TCP `47821` under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
 
-`/cellpi pair` in Pi, including over SSH, asks the broker (`pair`). It is not listed or executed remotely. The broker:
+`/cellpi pair` in Pi asks the broker (`pair`). It is not listed or executed remotely. The broker:
 
 1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
 2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
 3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR and instructions together only when both fit the terminal; otherwise it shows resize guidance. Resizing restores the full display, and any key dismisses it.
 
-While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. LaunchAgent still owns the broker, not the advertiser separately.
+While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. A LaunchAgent, when installed, owns the broker, not the advertiser separately.
 
 Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, credentials, and broker UUID when known. Migrate the old single record idempotently; do not delete it until the new collection is stored. **Add Host** never replaces credentials: a known UUID or matching saved key is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID and user-edited name, and rejects a conflicting UUID or credentials already assigned elsewhere. When a legacy entry has no known UUID, require explicit confirmation to adopt the scanned identity. Do not replace a known UUID with a legacy code that cannot establish identity. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke the broker key.
 
@@ -284,7 +305,7 @@ Each saved host has a device colour, one of four (violet, pink, lime, blue). Ass
 
 ## App screens
 
-1. **Sessions** — a conversation inbox, grouped into the sections below and newest first (`updatedAt` desc) across hosts within each, with no status filter. The header shows CellPi branding and access to host management. Each row leads with the project and a trailing relative time, then the state and latest preview, then the host (only with more than one saved host) and tmux context when there is one; a row with neither has two lines. Rows carry no model and no coloured edge. Long project, tmux and preview text truncate independently; time and state stay visible. The full row is one button that opens the chat. One 15-second clock refreshes displayed ages while Sessions is visible; returning to Sessions or resuming the app refreshes immediately. Future timestamps show "now".
+1. **Sessions** — a **+** button, shown when a connected host can start pi, opens a sheet: a host choice when more than one can, a search field, and matching folders. Tapping a folder, or pressing Enter for the first one, starts pi there and opens its chat; a failure stays in the sheet. The screen is also a conversation inbox, grouped into the sections below and newest first (`updatedAt` desc) across hosts within each, with no status filter. The header shows CellPi branding and access to host management. Each row leads with the project and a trailing relative time, then the state and latest preview, then the host (only with more than one saved host) and tmux context when there is one; a row with neither has two lines. Rows carry no model and no coloured edge. Long project, tmux and preview text truncate independently; time and state stay visible. The full row is one button that opens the chat. One 15-second clock refreshes displayed ages while Sessions is visible; returning to Sessions or resuming the app refreshes immediately. Future timestamps show "now".
    The inbox has up to three sections, in this order: **Needs you**, **Working** and **Earlier**; an empty section has no heading. Needs you starts with one card per pending question, in the order the questions reached this screen: new cards join below existing ones, so an arrival never moves an answer control already on screen. A card shows the project, host and tmux label (tapping them opens the chat, the only way to reach view-only questions), the question and its answer controls; answering sends the same `answer` as the chat. A session with a card has no row. A connected session that is `waiting` without a known question gets a row under Needs you. Connected `working` sessions go under Working. All others, including every session on a disconnected host, go under Earlier. A typed answer survives scrolling and device filtering until its question closes.
    A row of state filters, **Needs you**, **Working** and **Earlier**, shows that section alone; tapping the chosen one again shows all three. **Needs you** carries the number of sessions needing you on the selected host, so another filter never hides that one is waiting. Hidden question cards keep what was typed. The filter is not persisted and combines with the host segment.
    With more than one saved host, a segment under the header filters the inbox: **All**, then one per host in colour-slot order. Each segment shows how many of that host's sessions need you, so a filtered view never hides that another device is waiting. With up to three hosts the segment fits the screen width, long names truncating and, in a narrow tab, the count moving under the name; only with more does it scroll sideways. The filter is not persisted and returns to All if its host is removed.
@@ -313,6 +334,7 @@ On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/cell
 
 ## Security notes
 
+- A paired phone can list folder names under your home and start pi in any folder with project trust granted.
 - Prompts and extension commands from the phone run with your user's permissions. The pairing key is the only gate, so treat it like an SSH key. Re-pair to revoke.
 - Nothing listens publicly unless your router forwards `47821`; don't forward it.
 - The broker logs message types, never message bodies or the key.

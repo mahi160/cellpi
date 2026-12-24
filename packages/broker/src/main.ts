@@ -3,11 +3,14 @@ import { fileURLToPath } from "node:url";
 import { startAppServer } from "./app-server.ts";
 import { startBonjour } from "./bonjour.ts";
 import { startExtServer } from "./ext-server.ts";
+import { createFolders } from "./folders.ts";
 import { macIdleMs } from "./idle.ts";
 import { installBroker, printBrokerStatus, uninstallBroker } from "./launch-agent.ts";
 import { startNotifier } from "./notifier.ts";
 import { createPairing } from "./pairing.ts";
+import { resolvePaths } from "./paths.ts";
 import { Registry } from "./registry.ts";
+import { findTmux, startPi } from "./start.ts";
 
 const port = 47821;
 const isMac = process.platform === "darwin";
@@ -15,11 +18,23 @@ const isMac = process.platform === "darwin";
 async function runBroker() {
   const registry = new Registry();
   const pairing = createPairing();
+  const folders = createFolders({ stateDir: resolvePaths().stateDir });
+  registry.on("sessions", (sessionId) => {
+    const session = registry.list().find(({ id }) => id === sessionId);
+    if (session) folders.remember(session.cwd);
+  });
+  const tmux = await findTmux();
   const app = await startAppServer({
     port,
     host: "0.0.0.0",
     getKey: pairing.loadKey,
     registry,
+    launcher: tmux
+      ? {
+          folders: (query) => folders.search(query),
+          start: (path) => startPi({ tmux, dir: folders.expand(path), registry }),
+        }
+      : undefined,
   });
   startNotifier({ registry, readIdle: isMac ? macIdleMs : async () => null, send: app.broadcast });
   if (isMac) process.once("exit", startBonjour(port));

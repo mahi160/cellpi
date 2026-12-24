@@ -1,0 +1,117 @@
+import { readFileSync, statSync, writeFileSync } from "node:fs";
+import { readdir } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const skipped = new Set([
+  "node_modules",
+  "build",
+  "dist",
+  "target",
+  "vendor",
+  "Library",
+  "Movies",
+  "Music",
+  "Pictures",
+]);
+const maxDepth = 4;
+const maxFolders = 20_000;
+const maxResults = 50;
+const maxRecent = 20;
+const scanTtl = 30_000;
+
+async function scan(root: string): Promise<string[]> {
+  const found: string[] = [];
+  let level = [root];
+  for (let depth = 0; depth < maxDepth && level.length > 0; depth++) {
+    const next: string[] = [];
+    for (const dir of level) {
+      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      for (const entry of entries) {
+        if (!entry.isDirectory() || entry.name.startsWith(".") || skipped.has(entry.name)) continue;
+        const path = join(dir, entry.name);
+        next.push(path);
+        if (found.push(path) >= maxFolders) return found;
+      }
+    }
+    level = next;
+  }
+  return found;
+}
+
+function isSubsequence(term: string, text: string) {
+  let at = 0;
+  for (const char of text) if (char === term[at]) at++;
+  return at === term.length;
+}
+
+function score(path: string, terms: string[]): number | null {
+  const full = path.toLowerCase();
+  const name = full.slice(full.lastIndexOf("/") + 1);
+  let total = 0;
+  for (const term of terms) {
+    if (name.startsWith(term)) total += 5;
+    else if (name.includes(term)) total += 4;
+    else if (full.includes(term)) total += 3;
+    else if (isSubsequence(term, name)) total += 2;
+    else if (isSubsequence(term, full)) total += 1;
+    else return null;
+  }
+  return total;
+}
+
+function isDirectory(path: string) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+export function createFolders({ stateDir, home = homedir() }: { stateDir: string; home?: string }) {
+  const recentFile = join(stateDir, "recent-folders.json");
+  let recent: string[] = [];
+  try {
+    const stored: unknown = JSON.parse(readFileSync(recentFile, "utf8"));
+    if (Array.isArray(stored)) recent = stored.filter((path) => typeof path === "string");
+  } catch {
+    // No history yet.
+  }
+  let cached: { at: number; folders: Promise<string[]> } | undefined;
+
+  const expand = (path: string) =>
+    path === "~" ? home : path.startsWith("~/") ? join(home, path.slice(2)) : path;
+  const shorten = (path: string) =>
+    path === home || path.startsWith(`${home}/`) ? `~${path.slice(home.length)}` : path;
+
+  return {
+    expand,
+    remember(cwd: string) {
+      if (recent[0] === cwd) return;
+      recent = [cwd, ...recent.filter((path) => path !== cwd)].slice(0, maxRecent);
+      try {
+        writeFileSync(recentFile, JSON.stringify(recent), { mode: 0o600 });
+      } catch {
+        console.error("could not save recent folders");
+      }
+    },
+    async search(query: string): Promise<string[]> {
+      if (!cached || Date.now() - cached.at > scanTtl) {
+        cached = { at: Date.now(), folders: scan(home) };
+      }
+      const all = new Set([...recent.filter(isDirectory), ...(await cached.folders)]);
+      const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
+      const matches = [...all]
+        .map((path) => ({ path: shorten(path), score: score(shorten(path), terms) }))
+        .filter((match) => match.score !== null);
+      // The sort is stable, so recent folders and then shallow ones lead among equal scores.
+      matches.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+      const paths = matches.map((match) => match.path);
+      const typed = query.trim().replace(/(?<=.)\/+$/, "");
+      if (/^[~/]/.test(typed) && isDirectory(expand(typed))) {
+        return [...new Set([shorten(expand(typed)), ...paths])].slice(0, maxResults);
+      }
+      return paths.slice(0, maxResults);
+    },
+  };
+}

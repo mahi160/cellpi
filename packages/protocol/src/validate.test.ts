@@ -2,7 +2,16 @@ import { parseAppMessage, parsePairingPayload } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import messages from "../fixtures/messages.json" with { type: "json" };
 
-const appMessageTypes = new Set<string>(["hello", "open", "close", "prompt", "abort", "answer"]);
+const appMessageTypes = new Set<string>([
+  "hello",
+  "open",
+  "close",
+  "prompt",
+  "abort",
+  "answer",
+  "folders",
+  "start",
+]);
 
 test("accepts every valid app message fixture unchanged", () => {
   const appMessages = messages.valid.filter(({ t }) => appMessageTypes.has(t));

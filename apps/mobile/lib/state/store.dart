@@ -45,6 +45,10 @@ class CellPiStore {
   final _hostSessions = <String, List<SessionSummary>>{};
   final _authoritativeHosts = <String>{};
   final _hostSupportsClose = <String, bool>{};
+  final _startHosts = <String>{};
+  final _requests =
+      <String, ({String hostId, Completer<BrokerMessage?> done})>{};
+  var _nextRequestId = 0;
   final _questionReplay = <String, Set<(String, String)>>{};
   final _chatChanges = <String, _Changes>{};
   bool _isPaired = false;
@@ -84,6 +88,68 @@ class CellPiStore {
     return hosts[scope.hostId]?.status ??
         (state: BrokerState.disconnected, host: null);
   }
+
+  /// Connected hosts that can start pi.
+  List<String> get startHosts => [
+    for (final MapEntry(:key, :value) in hosts.entries)
+      if (value.status.state == BrokerState.connected &&
+          _startHosts.contains(key))
+        key,
+  ];
+
+  /// Null when the host did not answer.
+  Future<List<String>?> folders(String hostId, String query) async {
+    final reply = await _request(
+      hostId,
+      const Duration(seconds: 10),
+      (id) => FoldersMessage(id, query),
+    );
+    return reply is FoldersResultMessage ? reply.folders : null;
+  }
+
+  Future<({String? sessionId, String? error})> startPi(
+    String hostId,
+    String path,
+  ) async {
+    final reply = await _request(
+      hostId,
+      const Duration(seconds: 30),
+      (id) => StartMessage(id, path),
+    );
+    if (reply is! StartResultMessage) {
+      return (
+        sessionId: null,
+        error: "Couldn't confirm that pi started. Check the session list.",
+      );
+    }
+    return (sessionId: reply.sessionId, error: reply.error);
+  }
+
+  Future<BrokerMessage?> _request(
+    String hostId,
+    Duration timeout,
+    AppMessage Function(String id) message,
+  ) async {
+    final host = hosts[hostId];
+    if (host == null || host.status.state != BrokerState.connected) return null;
+    final id = '${++_nextRequestId}';
+    final done = Completer<BrokerMessage?>();
+    _requests[id] = (hostId: hostId, done: done);
+    FlutterForegroundTask.sendDataToTask({
+      'hostId': hostId,
+      'revision': host.revision,
+      'message': message(id).toJson(),
+    });
+    final timer = Timer(timeout, () => _finishRequest(id, null));
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  void _finishRequest(String id, BrokerMessage? reply) =>
+      _requests.remove(id)?.done.complete(reply);
 
   VoidCallback listenToChat(String sessionId, VoidCallback listener) {
     final changes = _chatChanges.putIfAbsent(sessionId, _Changes.new);
@@ -282,6 +348,10 @@ class CellPiStore {
     _abandonPrompts((id) => splitSessionId(id)?.hostId == hostId);
     _authoritativeHosts.remove(hostId);
     _hostSupportsClose.remove(hostId);
+    _startHosts.remove(hostId);
+    for (final MapEntry(:key, :value) in _requests.entries.toList()) {
+      if (value.hostId == hostId) _finishRequest(key, null);
+    }
     _questionReplay.remove(hostId);
     _pendingHistory.removeWhere((id, request) {
       if (splitSessionId(id)?.hostId != hostId) return false;
@@ -330,12 +400,27 @@ class CellPiStore {
 
   bool _applyHostMessage(String hostId, BrokerMessage message) {
     switch (message) {
-      case SessionsMessage(:final sessions, :final visibleChat):
+      case SessionsMessage(
+          :final sessions,
+          :final visibleChat,
+          :final canStart,
+        ):
+        if (canStart) {
+          _startHosts.add(hostId);
+        } else {
+          _startHosts.remove(hostId);
+        }
         final first = _authoritativeHosts.add(hostId);
         _hostSupportsClose[hostId] = visibleChat;
         _hostSessions[hostId] = sessions;
         _applyMergedDirectory();
         if (first) _notifyHostChats(hostId);
+        return true;
+      case FoldersResultMessage(:final requestId) ||
+          StartResultMessage(:final requestId):
+        if (_requests[requestId]?.hostId == hostId) {
+          _finishRequest(requestId, message);
+        }
         return true;
       case QuestionMessage(:final sessionId, :final question):
         _questionReplay[hostId]?.add((sessionId, question.id));
@@ -423,6 +508,8 @@ class CellPiStore {
       ):
         _settlePrompt(sessionId, requestId, outcome, error);
       case ChallengeMessage() ||
+          FoldersResultMessage() ||
+          StartResultMessage() ||
           ErrorMessage() ||
           NotifyMessage() ||
           SyncedMessage():
@@ -684,6 +771,9 @@ class CellPiStore {
 
   void dispose() {
     FlutterForegroundTask.removeTaskDataCallback(_receive);
+    for (final id in _requests.keys.toList()) {
+      _finishRequest(id, null);
+    }
     _clearHistoryRequests();
     _discardPromptsWhere((_) => true);
     _connection.dispose();

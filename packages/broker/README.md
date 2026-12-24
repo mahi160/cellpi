@@ -1,29 +1,37 @@
 # CellPi broker
 
-From the workspace root, build the standalone broker with `vp run @cellpi/broker#build`.
-From `packages/broker`, use:
+From the workspace root, run `vp install`, then `vp run @cellpi/broker#build`. That is the whole setup: the pi extension starts the broker when none is running, and it stays up after the terminal or SSH login closes. The broker writes its logs to `~/.local/state/cellpi/broker.log`.
+
+Launch pi with `pi -e "$PWD/packages/extension/src/index.ts"`, run `/cellpi pair` and scan the QR in Android. If only resize guidance is shown, enlarge the terminal. Treat the pairing QR like a password; running the command again rotates this broker's key.
+
+To start pi from the app, the host needs `tmux`, and the extension must be installed for pi so a plain `pi` loads it: `pi install "$PWD/packages/extension"` (then drop `-e`). The app's **+** searches folders under your home and starts `pi --approve` in a tmux session named after the folder, which trusts that folder's project settings and extensions without asking.
+
+A pi session lives only as long as its pi process. On a remote machine, run pi inside `tmux` so it survives an SSH disconnect.
+
+The phone needs to reach the host on TCP `47821`, over the LAN or Tailscale. The QR carries the host's IPv4 addresses, and its MagicDNS name when the `tailscale` CLI is on the broker's `PATH`. Linux does not advertise over Bonjour. Do not forward the port publicly.
+
+A rebuilt broker takes over once the old one stops: `pkill -f 'broker.mjs run'`, and any open pi starts the new one.
+
+From `packages/broker`, you can also use:
 
 - `node dist/broker.mjs run` to start it in the foreground.
 - `node dist/broker.mjs install` to start it as a macOS LaunchAgent.
 - `node dist/broker.mjs status` to check the socket, port, and pairing file.
 - `node dist/broker.mjs uninstall` to stop and remove the LaunchAgent.
 
+## Optional: start at boot
+
+Only needed if the host must be reachable after a reboot before any pi has run. On macOS, use `install` above.
 The LaunchAgent uses the Node executable that ran `install` (`process.execPath`).
 If you upgrade the active Node version with fnm or move the bundle, run `install` again.
-The broker writes its logs to `~/.local/state/cellpi/broker.log`.
-
-## Headless Linux (systemd)
-
-Use the non-root account that runs Pi for every step below, including when connecting over SSH. Install Node 24 and Pi, clone this repo, then run these commands from the workspace root:
+On Linux, use a systemd user service under the account that runs pi. After building, run from the workspace root:
 
 ```sh
-vp install
-vp run @cellpi/broker#build
 install -Dm644 packages/broker/dist/broker.mjs "$HOME/.local/lib/cellpi/broker.mjs"
 node -p 'process.execPath'
 ```
 
-Create `~/.config/systemd/user/cellpi-broker.service` below. Replace `/usr/bin/node` with the absolute Node 24 path printed above. Use a stable path rather than one that disappears when you exit your SSH shell.
+Create `~/.config/systemd/user/cellpi-broker.service` below. Replace `/usr/bin/node` with the absolute Node 24 path printed above. Use a stable path rather than one that only exists inside your shell.
 
 ```ini
 [Unit]
@@ -48,7 +56,3 @@ node "$HOME/.local/lib/cellpi/broker.mjs" status
 ```
 
 If enabling linger is denied, ask the host administrator to enable it for your account. Linger lets the user service start at boot and stay up after logout. After copying a newer bundle, use `systemctl --user restart cellpi-broker.service`.
-
-From the workspace root, launch Pi with `pi -e "$PWD/packages/extension/src/index.ts"`. Use the same account and home as the service so Pi connects to `~/.local/state/cellpi/broker.sock`. Once Pi is open, run `/cellpi status` to confirm it is connected, then run `/cellpi pair` and scan the QR in Android. If only resize guidance is shown, enlarge the terminal. Treat the pairing QR like a password; running the command again rotates this broker's key.
-
-For Tailscale, the Linux host and phone need network access to one another on TCP `47821`. If the `tailscale` CLI is on the service's `PATH`, the broker includes the MagicDNS name when available. The broker also includes the host's non-loopback IPv4 addresses, including its Tailscale IPv4 address when exposed as an interface. Linux does not advertise over Bonjour. Keep network policy or firewall rules scoped to networks you trust; do not forward the port publicly.
