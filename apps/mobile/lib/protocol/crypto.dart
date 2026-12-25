@@ -10,20 +10,44 @@ const _nonceLength = nacl.EncryptedMessage.nonceLength;
 const _minimumFrame = _nonceLength + nacl.SecretBox.macBytes;
 const _maxSequence = 9007199254740991;
 
-Uint8List deriveHelloKey(Uint8List pairingKey, String challenge) =>
-    _hmac(pairingKey, utf8.encode('cellpi-v1/hello\x00$challenge'));
+/// [key] is a device key or a pairing code; the others are as sent in the challenge.
+Uint8List deriveHelloKey(Uint8List key, String challenge, String brokerKey) =>
+    _hmac(key, utf8.encode('cellpi-v2/hello\x00$challenge$brokerKey'));
+
+/// A key pair for one connection, so that a key leaked later opens no recorded traffic.
+class Ephemeral {
+  Ephemeral([Uint8List? secretKey])
+    : _key = secretKey == null
+          ? nacl.PrivateKey.generate()
+          : nacl.PrivateKey(secretKey);
+
+  final nacl.PrivateKey _key;
+
+  String get publicKey => base64Encode(_key.publicKey.asTypedList);
+
+  Uint8List shared(String theirs) => Uint8List.fromList(
+    nacl.Box(
+      myPrivateKey: _key,
+      theirPublicKey: nacl.PublicKey(decodeBase64(theirs)),
+    ).sharedKey.asTypedList,
+  );
+}
 
 ({Uint8List appToBroker, Uint8List brokerToApp}) deriveTrafficKeys(
   Uint8List helloKey,
   String helloFrame,
+  Uint8List shared,
 ) {
   final bytes = decodeBase64(helloFrame);
   if (bytes.length < _minimumFrame) {
     throw const FormatException('Invalid hello frame');
   }
   final nonce = Uint8List.sublistView(bytes, 0, _nonceLength);
-  Uint8List derive(String label) =>
-      _hmac(helloKey, [...utf8.encode('cellpi-v1/$label\x00'), ...nonce]);
+  Uint8List derive(String label) => _hmac(helloKey, [
+    ...utf8.encode('cellpi-v2/$label\x00'),
+    ...nonce,
+    ...shared,
+  ]);
   return (
     appToBroker: derive('app-to-broker'),
     brokerToApp: derive('broker-to-app'),

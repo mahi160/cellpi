@@ -2,9 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
-import 'package:flutter_secure_storage/test/test_flutter_secure_storage_platform.dart';
-// ignore: depend_on_referenced_packages
-import 'package:flutter_secure_storage_platform_interface/flutter_secure_storage_platform_interface.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:cellpi/connection/saved_hosts.dart';
@@ -13,47 +10,93 @@ import 'package:cellpi/protocol/models.dart';
 const _mac = 'b6f535e4-ce71-40b3-ae66-06b102aeeb28';
 const _linux = '34061388-de7b-46f3-b1ae-5015088a2852';
 
+String _id(int seed) => '00000000-0000-4000-8000-${'$seed'.padLeft(12, '0')}';
+
 PairingPayload _payload(int seed, {String? id, String? name}) =>
     PairingPayload.fromJson({
-      'v': 1,
+      'v': 2,
       'k': base64Encode(List.filled(32, seed)),
       'p': 47821,
       'h': ['broker-$seed.local'],
-      'id': ?id,
-      'name': ?name,
+      'id': id ?? _id(seed),
+      'name': name ?? 'broker-$seed',
     });
 
-class _FailingStorage extends TestFlutterSecureStoragePlatform {
-  _FailingStorage(super.data);
+/// What an older version stored.
+Map<String, Object> _old(int seed, {String? id, String? name}) => {
+  'v': 1,
+  'k': base64Encode(List.filled(32, seed)),
+  'p': 47821,
+  'h': ['broker-$seed.local'],
+  'id': ?id,
+  'name': ?name,
+};
 
-  @override
-  Future<void> write({
-    required String key,
-    required String value,
-    required Map<String, String> options,
-  }) async => throw PlatformException(code: 'full');
-}
+void _stored(List<Map<String, Object?>> hosts) =>
+    FlutterSecureStorage.setMockInitialValues({
+      'savedHosts': jsonEncode({'version': 1, 'hosts': hosts}),
+    });
 
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  test(
-    'imports an old pairing once without changing its local identity',
-    () async {
-      final old = _payload(1);
-      FlutterSecureStorage.setMockInitialValues({
-        'pairing': jsonEncode(old.toJson()),
-      });
-      final store = SavedHostStore();
-      final imported = (await store.migrate()).single;
-      final reloaded = (await SavedHostStore().migrate()).single;
-      expect(reloaded.id, imported.id);
-      expect(reloaded.pairingRevision, imported.pairingRevision);
-      expect(reloaded.payload.key, old.key);
-      expect(reloaded.name, old.hosts.first);
+  test('adding and re-pairing each make a new stored device key', () async {
+    final store = SavedHostStore();
+    final added = (await store.add(_payload(1))).pairing!;
+    expect(base64Decode(added.deviceKey), hasLength(32));
+    expect(added.model, 'Android phone');
+    expect((await SavedHostStore().load()).single.pairing?.deviceKey, added.deviceKey);
+    final host = (await store.load()).single;
+    final repaired = await store.repair(host.id, _payload(2, id: _id(1)));
+    expect(repaired.pairing?.deviceKey, isNot(added.deviceKey));
+    final other = await store.add(_payload(3));
+    expect(other.pairing?.deviceKey, isNot(repaired.pairing?.deviceKey));
+  });
 
-      await store.remove(imported.id);
-      expect(await SavedHostStore().migrate(), isEmpty);
+  test(
+    'an entry from before device keys needs pairing and keeps its identity',
+    () async {
+      _stored([
+        {
+          'id': 'named',
+          'revision': 'r1',
+          'payload': _old(1, id: _mac, name: 'Mac'),
+          'name': 'Studio',
+          'color': 2,
+        },
+        {'id': 'bare', 'revision': 'r2', 'payload': _old(2), 'color': 3},
+        {
+          'id': 'keyless',
+          'revision': 'r3',
+          'payload': _payload(3).toJson(),
+          'color': 1,
+        },
+      ]);
+      final store = SavedHostStore();
+      final hosts = await store.load();
+      expect(hosts.map((host) => host.needsPairing), [true, true, true]);
+      expect(hosts.map((host) => host.name), ['Studio', 'broker-2.local', 'broker-3']);
+      expect(hosts.map((host) => host.color), [2, 3, 1]);
+
+      // Rewriting the collection keeps the other old entries as they were.
+      await expectLater(
+        store.add(_payload(4, id: _mac)),
+        throwsA(SavedHostIssue.duplicate),
+      );
+      await expectLater(
+        store.repair('named', _payload(4, id: _linux)),
+        throwsA(SavedHostIssue.wrongHost),
+      );
+      final named = await store.repair('named', _payload(4, id: _mac));
+      expect(named.needsPairing, isFalse);
+      expect((named.name, named.color, named.id), ('Studio', 2, 'named'));
+      expect(named.pairingRevision, isNot('r1'));
+      // Without a recorded identity, any computer's code will do.
+      await store.repair('bare', _payload(5, id: _linux));
+      final reloaded = await SavedHostStore().load();
+      expect(reloaded.map((host) => host.needsPairing), [false, false, true]);
+      expect(reloaded.map((host) => host.color), [2, 3, 1]);
+      expect(reloaded[1].hostId, _linux);
     },
   );
 
@@ -69,31 +112,16 @@ void main() {
     expect((await SavedHostStore().load()).single.color, 1);
     expect((await store.add(_payload(4, id: _mac))).color, 0);
 
-    FlutterSecureStorage.setMockInitialValues({
-      'savedHosts': jsonEncode({
-        'version': 1,
-        'hosts': [
-          for (final (i, color) in [null, 0, null, 99].indexed)
-            {
-              'id': '$i',
-              'revision': '$i',
-              'payload': _payload(i + 1).toJson(),
-              'color': ?color,
-            },
-        ],
-      }),
-    });
+    _stored([
+      for (final (i, color) in [null, 0, null, 99].indexed)
+        {
+          'id': '$i',
+          'revision': '$i',
+          'payload': _payload(i + 1).toJson(),
+          'color': ?color,
+        },
+    ]);
     expect((await SavedHostStore().load()).map((host) => host.color), [1, 0, 2, 3]);
-  });
-
-  test('a failed migration leaves the original pairing readable', () async {
-    final raw = jsonEncode(_payload(1).toJson());
-    FlutterSecureStoragePlatform.instance = _FailingStorage({'pairing': raw});
-    final store = SavedHostStore();
-    await expectLater(store.migrate(), throwsA(isA<PlatformException>()));
-    expect(await const FlutterSecureStorage().read(key: 'pairing'), raw);
-    expect(await const FlutterSecureStorage().read(key: 'savedHosts'), isNull);
-    expect(await store.load(), hasLength(1));
   });
 
   test(
@@ -148,25 +176,18 @@ void main() {
     },
   );
 
-  test(
-    'adopting a known identity for a legacy host requires confirmation',
-    () async {
-      final store = SavedHostStore();
-      final host = await store.add(_payload(1));
-      final upgraded = _payload(2, id: _linux, name: 'Ubuntu');
-      await expectLater(
-        store.repair(host.id, upgraded),
-        throwsA(SavedHostIssue.confirmLegacyIdentity),
-      );
-      expect((await store.load()).single.payload.hostId, isNull);
-      final saved = await store.repair(
-        host.id,
-        upgraded,
-        confirmLegacyIdentity: true,
-      );
-      expect(saved.id, host.id);
-      expect(saved.payload.hostId, _linux);
-      expect(saved.name, 'Ubuntu');
-    },
-  );
+  test('uses the model Android reports, or a generic name', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    const channel = MethodChannel('dev.cellpi/update');
+    final messenger =
+        TestWidgetsFlutterBinding.instance.defaultBinaryMessenger;
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    messenger.setMockMethodCallHandler(channel, (call) async => 'Pixel 8');
+    expect(await phoneModel(), 'Pixel 8');
+    messenger.setMockMethodCallHandler(
+      channel,
+      (_) async => throw PlatformException(code: 'unavailable'),
+    );
+    expect(await phoneModel(), 'Android phone');
+  });
 }

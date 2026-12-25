@@ -208,9 +208,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Pair again?'),
         content: const Text(
-          'Running /cellpi pair on the host makes a new key, and the current '
-          'pairing stops working. This phone keeps it until you scan the new '
-          'code.',
+          'Run /cellpi pair on the host and scan the new code. This phone '
+          'keeps the current pairing until then.',
         ),
         actions: [
           TextButton(
@@ -264,14 +263,39 @@ class _SessionsScreenState extends State<SessionsScreen> {
         BrokerState.retryingHandshake => (
           'Retrying connection…',
           warning,
-          'A host responded, but pairing could not be confirmed. Check the '
-              'broker on the host. If you made a new pairing code, scan it again.',
+          'A host responded, but pairing could not be confirmed. Run '
+              '/cellpi pair again on the host and scan the new code.',
+        ),
+        BrokerState.outdated => (
+          'Update needed',
+          warning,
+          'Update pi-cellpi on that computer.',
+        ),
+        BrokerState.needsPairing => (
+          'Pair again',
+          warning,
+          'Run /cellpi pair on the host, then re-pair it here.',
         ),
         BrokerState.disconnected => ('Connection stopped', colors.error, null),
         BrokerState.notPaired => ('Not connected', colors.error, null),
       };
       final online = status.state == BrokerState.connected;
       final hostCount = store.hosts.length;
+      // With several hosts, the one header line cannot say which is stuck.
+      final stuck = [
+        if (hostCount > 1)
+          for (final host in store.hosts.values)
+            if (switch (host.status.state) {
+                  BrokerState.needsPairing => 'pair again to connect',
+                  BrokerState.outdated => 'update pi-cellpi on that computer',
+                  _ => null,
+                }
+                case final reason?)
+              '${host.name}: $reason',
+      ];
+      final needsPairing = store.hosts.values.any(
+        (host) => host.status.state == BrokerState.needsPairing,
+      );
       final connectedCount = store.hosts.values.where((host) => host.status.state == BrokerState.connected).length;
       final stopped =
           status.state == BrokerState.disconnected ||
@@ -401,7 +425,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     onPressed: () => unawaited(_connect(context)),
                     child: const Text('Connect'),
                   )
-                else if (status.state == BrokerState.retryingHandshake)
+                else if (status.state == BrokerState.retryingHandshake ||
+                    needsPairing)
                   TextButton(
                     onPressed: () => unawaited(_repair(context)),
                     child: const Text('Re-pair'),
@@ -409,13 +434,20 @@ class _SessionsScreenState extends State<SessionsScreen> {
               ],
             ),
           ),
-          if (guidance != null)
+          for (final line in [
+            if (guidance != null &&
+                (hostCount <= 1 ||
+                    (status.state != BrokerState.needsPairing &&
+                        status.state != BrokerState.outdated)))
+              guidance,
+            ...stuck,
+          ])
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 8, 8),
               child: Align(
                 alignment: AlignmentDirectional.centerStart,
                 child: Text(
-                  guidance,
+                  line,
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
@@ -476,6 +508,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 ? 'Start Pi on a connected host.'
                 : stopped
                 ? 'Tap Connect to resume.'
+                : status.state == BrokerState.needsPairing
+                ? 'Pair again to see sessions.'
                 : 'Sessions appear when the connection is restored.',
           )
         else ...[

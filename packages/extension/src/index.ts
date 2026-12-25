@@ -6,7 +6,14 @@ import type {
   MessageStartEvent,
   UIPromptStartEvent,
 } from "@earendil-works/pi-coding-agent";
-import type { BrokerToExt, ChatItem, SessionInfo, Status, ThinkingLevel } from "@cellpi/protocol";
+import type {
+  BrokerToExt,
+  ChatItem,
+  ExtToBroker,
+  SessionInfo,
+  Status,
+  ThinkingLevel,
+} from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
 import { createLink } from "./link.ts";
 import {
@@ -21,11 +28,13 @@ import { pairingOverlay, pairingTextOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
 import { bundle, nodePath, packageVersion } from "./start-broker.ts";
 
-type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
+type Reply = Extract<BrokerToExt, { t: "pair_result" | "devices_result" | "revoke_result" }>;
+type PairingRequest = Extract<ExtToBroker, { t: "pair" | "devices" | "revoke" }>;
 
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
-const usage = "Usage: /cellpi [pair [text]|status|service install|service uninstall]";
+const usage =
+  "Usage: /cellpi [pair [text]|devices|revoke <name>|all|status|service install|service uninstall]";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 const allThinkingLevels = [
   "off",
@@ -63,7 +72,7 @@ const cellpi: ExtensionFactory = (pi) => {
   let prompting: UIPromptStartEvent["kind"] | undefined;
   let startedAt: number | undefined;
   let outcome = outcomeOf([]);
-  let pendingPair: { id: string; finish: (result?: PairResult) => void } | undefined;
+  let pending: { id: string; finish: (reply?: Reply) => void } | undefined;
 
   function updateContext(ctx: ExtensionContext): boolean {
     if (!current) return false;
@@ -96,6 +105,7 @@ const cellpi: ExtensionFactory = (pi) => {
         model: model ? modelRef(model) : null,
         thinking: pi.getThinkingLevel(),
         images: true,
+        control: true,
       },
     });
     sendStatus();
@@ -185,7 +195,7 @@ const cellpi: ExtensionFactory = (pi) => {
         const name = match?.slice(1);
         const command = name ? catalog().get(name) : undefined;
         if (name && isLocalCommand(name, command)) {
-          result("Run /cellpi pair in the terminal.");
+          result("Run /cellpi in the terminal.");
           break;
         }
         if (command && images) {
@@ -219,6 +229,24 @@ const cellpi: ExtensionFactory = (pi) => {
       case "abort":
         current.abort();
         break;
+      case "new_session": {
+        // A dialog blocks pi from replacing the session.
+        if (prompting || questions.hasPending) {
+          notice("Answer the question first.");
+          break;
+        }
+        // newSession() exists only in a command; ours may be registered as cellpi:N.
+        const own = pi
+          .getCommands()
+          .find((c) => c.source === "extension" && c.description === pairingDescription);
+        if (own) pi.sendUserMessage(`/${own.name} new`, { expandPromptTemplates: true });
+        break;
+      }
+      case "end_session":
+        for (const question of questions.list()) questions.answer(question.id, null);
+        current.abort();
+        current.shutdown();
+        break;
       case "configure":
         // /new or a reload can replace the session while the model switches.
         configure(message.model, message.thinking).catch(() => {});
@@ -227,7 +255,12 @@ const cellpi: ExtensionFactory = (pi) => {
         questions.answer(message.questionId, message.value);
         break;
       case "pair_result":
-        if (pendingPair?.id === message.requestId) pendingPair.finish(message);
+      case "devices_result":
+      case "revoke_result":
+        if (pending?.id === message.requestId) pending.finish(message);
+        break;
+      case "paired":
+        current.ui.notify(`CellPi: paired ${message.name}.`);
         break;
     }
   });
@@ -237,6 +270,10 @@ const cellpi: ExtensionFactory = (pi) => {
     handler: async (args, ctx) => {
       if (!updateContext(ctx)) return;
       const command = args.trim() || "status";
+      if (command === "new") {
+        await ctx.newSession();
+        return;
+      }
       if (command === "status") {
         const state = link.connected ? "connected" : "disconnected";
         ctx.ui.notify(
@@ -259,7 +296,8 @@ const cellpi: ExtensionFactory = (pi) => {
         return;
       }
       const asText = /^pair\s+text$/.test(command);
-      if (command !== "pair" && !asText) {
+      const revoke = /^revoke\s+(\S+)$/.exec(command)?.[1];
+      if (command !== "pair" && !asText && command !== "devices" && !revoke) {
         ctx.ui.notify(usage, "warning");
         return;
       }
@@ -268,27 +306,50 @@ const cellpi: ExtensionFactory = (pi) => {
         ctx.ui.notify(`CellPi: not connected: ${reason}.`, "error");
         return;
       }
-      if (pendingPair) {
+      if (pending) {
         ctx.ui.notify("CellPi: pairing request already pending.", "warning");
         return;
       }
 
       const id = randomUUID();
-      const result = await new Promise<PairResult | undefined>((resolve) => {
-        const timer = setTimeout(() => pendingPair?.finish(), 5_000);
-        pendingPair = {
+      const request: PairingRequest = revoke
+        ? { t: "revoke", requestId: id, name: revoke }
+        : { t: command === "devices" ? "devices" : "pair", requestId: id };
+      const result = await new Promise<Reply | undefined>((resolve) => {
+        const timer = setTimeout(() => pending?.finish(), 5_000);
+        pending = {
           id,
           finish(value) {
             clearTimeout(timer);
-            pendingPair = undefined;
+            pending = undefined;
             resolve(value);
           },
         };
-        link.send({ t: "pair", requestId: id });
+        link.send(request);
       });
       if (!current) return;
       if (!result) {
-        ctx.ui.notify("CellPi: no pairing response from the broker.", "error");
+        // A broker from before this version ignores what it does not know.
+        ctx.ui.notify("CellPi: no response from the broker. Is it up to date?", "error");
+        return;
+      }
+      if (result.t === "devices_result") {
+        const when = (iso: string) => new Date(iso).toLocaleString();
+        ctx.ui.notify(
+          result.devices.length
+            ? result.devices
+                .map((d) => `${d.name}: added ${when(d.addedAt)}, last seen ${when(d.lastSeen)}`)
+                .join("\n")
+            : "CellPi: no paired phones.",
+        );
+        return;
+      }
+      if (result.t === "revoke_result") {
+        ctx.ui.notify(
+          result.removed.length
+            ? `CellPi: removed ${result.removed.join(", ")}.`
+            : `CellPi: no paired phone called ${revoke}.`,
+        );
         return;
       }
 
@@ -342,7 +403,7 @@ const cellpi: ExtensionFactory = (pi) => {
     current = undefined;
     restoreNotify?.();
     link.close();
-    pendingPair?.finish();
+    pending?.finish();
     disconnectAskBridge?.();
     questions.clear();
   });

@@ -33,10 +33,12 @@ async function runBroker() {
     if (session) folders.remember(session.cwd);
   });
   const tmux = await findTmux();
+  let extensions: Awaited<ReturnType<typeof startExtServer>> | undefined;
   const app = await startAppServer({
     port,
     host: "0.0.0.0",
-    getKey: pairing.loadKey,
+    pairing,
+    onEnrolled: (name) => extensions?.paired(name),
     registry,
     launcher: tmux
       ? {
@@ -50,9 +52,9 @@ async function runBroker() {
   if (isMac) process.once("exit", startBonjour(port));
   process.once("SIGINT", () => process.exit(130));
   process.once("SIGTERM", () => process.exit(143));
-  await startExtServer({
+  extensions = await startExtServer({
     registry,
-    onPair: (id) => pairing.handlePair(id, () => app.closeAll(4001)),
+    onPairing: (message) => pairing.handle(message, app.disconnect),
     onExit: (code) => process.exit(code),
   });
 }

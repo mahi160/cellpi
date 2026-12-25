@@ -18,6 +18,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import {
   type BrokerToExt,
+  type ExtToBroker,
+  type PairedDevice,
   type PairingPayload,
   newKey,
   pairingHostIdPattern,
@@ -28,6 +30,10 @@ import { defaultPort, resolvePaths } from "./paths.ts";
 
 type RunCommand = (command: string, args: string[]) => Promise<string>;
 type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
+export type PairingRequest = Extract<ExtToBroker, { t: "pair" | "devices" | "revoke" }>;
+export type Candidate = { key: Uint8Array } & ({ deviceId: string } | { deviceId?: never });
+
+const codeLifetime = 10 * 60_000;
 
 const execute = promisify(execFile);
 const runCommand: RunCommand = async (command, args) => {
@@ -35,7 +41,22 @@ const runCommand: RunCommand = async (command, args) => {
   return stdout;
 };
 
-const pairingFile = v.object({ v: v.literal(1), key: v.string(), createdAt: v.string() });
+const storedKey = v.pipe(v.string(), v.regex(/^[A-Za-z0-9+/]{43}=$/));
+const pairingFile = v.object({
+  v: v.literal(2),
+  devices: v.array(
+    v.object({
+      id: v.string(),
+      name: v.string(),
+      key: storedKey,
+      addedAt: v.string(),
+      lastSeen: v.string(),
+    }),
+  ),
+  code: v.nullable(v.object({ key: storedKey, expiresAt: v.string() })),
+});
+type Store = v.InferOutput<typeof pairingFile>;
+const bytes = (key: string) => Buffer.from(key, "base64");
 const tailscaleStatus = v.object({ Self: v.object({ DNSName: v.string() }) });
 
 async function magicDns(run: RunCommand, platform: NodeJS.Platform): Promise<string | undefined> {
@@ -66,12 +87,14 @@ export function createPairing({
   platform = process.platform,
   interfaces = networkInterfaces,
   port = defaultPort,
+  now = Date.now,
 }: {
   paths?: ReturnType<typeof resolvePaths>;
   run?: RunCommand;
   platform?: NodeJS.Platform;
   interfaces?: typeof networkInterfaces;
   port?: number;
+  now?: () => number;
 } = {}) {
   const keyPath = join(paths.configDir, "pairing.json");
   const hostIdPath = join(paths.configDir, "host-id");
@@ -90,15 +113,86 @@ export function createPairing({
     }
   }
 
-  function loadKey(): Uint8Array | null {
+  // A file that cannot be read throws, so that a write never drops paired phones.
+  function load(): Store {
+    const empty: Store = { v: 2, devices: [], code: null };
+    let text: string;
     try {
-      const result = v.safeParse(pairingFile, JSON.parse(readPrivateFile(keyPath)));
-      if (!result.success) return null;
-      const key = Buffer.from(result.output.key, "base64");
-      return key.length === 32 && key.toString("base64") === result.output.key ? key : null;
-    } catch {
-      return null;
+      text = readPrivateFile(keyPath);
+    } catch (error) {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT") return empty;
+      throw error;
     }
+    try {
+      const result = v.safeParse(pairingFile, JSON.parse(text));
+      // Including a v1 file: those phones pair again.
+      return result.success ? result.output : empty;
+    } catch {
+      return empty;
+    }
+  }
+
+  const save = (store: Store) => writePrivateFile(keyPath, JSON.stringify(store));
+  const unexpired = (code: Store["code"]) =>
+    code && Date.parse(code.expiresAt) > now() ? code : null;
+
+  /** The keys a hello may be sealed with. */
+  function candidates(): Candidate[] {
+    try {
+      const store = load();
+      const code = unexpired(store.code);
+      return [
+        ...store.devices.map(({ id, key }) => ({ deviceId: id, key: bytes(key) })),
+        ...(code ? [{ key: bytes(code.key) }] : []),
+      ];
+    } catch {
+      return [];
+    }
+  }
+
+  function newCode(): Uint8Array {
+    const key = newKey();
+    const expiresAt = new Date(now() + codeLifetime).toISOString();
+    save({ ...load(), code: { key: Buffer.from(key).toString("base64"), expiresAt } });
+    return key;
+  }
+
+  /** Spends the code on one phone; null when it was already spent or has expired. */
+  function enrol(code: Uint8Array, deviceKey: string, phone: string) {
+    const store = load();
+    const current = unexpired(store.code);
+    if (!current || current.key !== Buffer.from(code).toString("base64")) return null;
+    const base = phone.replace(/[^a-zA-Z0-9_.-]/g, "-").slice(0, 60) || "phone";
+    const taken = new Set(["all", ...store.devices.map(({ name }) => name)]);
+    let name = base;
+    for (let n = 2; taken.has(name); n++) name = `${base}-${n}`;
+    const at = new Date(now()).toISOString();
+    const device = { id: randomUUID(), name, key: deviceKey, addedAt: at, lastSeen: at };
+    save({ v: 2, devices: [...store.devices, device], code: null });
+    return { deviceId: device.id, name };
+  }
+
+  function seen(deviceId: string) {
+    const store = load();
+    const device = store.devices.find(({ id }) => id === deviceId);
+    if (!device) return;
+    device.lastSeen = new Date(now()).toISOString();
+    save(store);
+  }
+
+  function devices(): PairedDevice[] {
+    return load().devices.map(({ name, addedAt, lastSeen }) => ({ name, addedAt, lastSeen }));
+  }
+
+  function revoke(name: string) {
+    const store = load();
+    const gone = store.devices.filter((device) => name === "all" || device.name === name);
+    save({
+      v: 2,
+      devices: store.devices.filter((device) => !gone.includes(device)),
+      code: name === "all" ? null : store.code,
+    });
+    return { ids: new Set(gone.map(({ id }) => id)), names: gone.map(({ name }) => name) };
   }
 
   function writePrivateFile(path: string, value: string) {
@@ -135,19 +229,6 @@ export function createPairing({
     }
   }
 
-  function rotateKey(): Uint8Array {
-    const key = newKey();
-    writePrivateFile(
-      keyPath,
-      JSON.stringify({
-        v: 1,
-        key: Buffer.from(key).toString("base64"),
-        createdAt: new Date().toISOString(),
-      }),
-    );
-    return key;
-  }
-
   async function discoverHosts(): Promise<string[]> {
     const hosts = new Set<string>();
     const dns = await magicDns(run, platform);
@@ -168,14 +249,13 @@ export function createPairing({
     return [...hosts];
   }
 
-  function handlePair(requestId: string, revokeApps: () => void): Promise<PairResult> {
-    // Serialize rotations so a slow host lookup cannot return a superseded key.
+  function handlePair(requestId: string): Promise<PairResult> {
+    // Serialize so a slow host lookup cannot return a superseded code.
     const result = pending.then(async (): Promise<PairResult> => {
       const id = readOrCreateHostId();
-      const key = rotateKey();
-      revokeApps();
+      const key = newCode();
       const payload: PairingPayload = {
-        v: 1,
+        v: 2,
         k: Buffer.from(key).toString("base64"),
         p: port,
         h: await discoverHosts(),
@@ -195,5 +275,23 @@ export function createPairing({
     return result;
   }
 
-  return { loadKey, rotateKey, discoverHosts, handlePair };
+  async function handle(
+    message: PairingRequest,
+    disconnect: (deviceIds: Set<string>) => void,
+  ): Promise<BrokerToExt> {
+    const { requestId } = message;
+    switch (message.t) {
+      case "pair":
+        return handlePair(requestId);
+      case "devices":
+        return { t: "devices_result", requestId, devices: devices() };
+      case "revoke": {
+        const { ids, names } = revoke(message.name);
+        disconnect(ids);
+        return { t: "revoke_result", requestId, removed: names };
+      }
+    }
+  }
+
+  return { candidates, newCode, enrol, seen, devices, revoke, discoverHosts, handlePair, handle };
 }

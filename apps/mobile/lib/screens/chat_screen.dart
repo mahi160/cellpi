@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -46,6 +48,8 @@ class _ChatScreenState extends State<ChatScreen> {
   int _questionIndex = 0;
   late String? _targetQuestionId = widget.questionId;
   bool _targetClosed = false;
+  /// Set while waiting for the pi process to show its new session.
+  ({int pid, Timer timeout})? _replacing;
   late VoidCallback _stopChatUpdates;
   late final AppLifecycleListener _lifecycle;
   bool _top = false;
@@ -74,6 +78,7 @@ class _ChatScreenState extends State<ChatScreen> {
     _stopChatUpdates = store.listenToChat(widget.sessionId, _updated);
     store.connectionChanges.addListener(_updated);
     store.hostChanges.addListener(_updated);
+    store.directoryChanges.addListener(_followReplacement);
     _syncQuestions();
   }
 
@@ -82,6 +87,85 @@ class _ChatScreenState extends State<ChatScreen> {
     _stopChatUpdates();
     store.connectionChanges.removeListener(_updated);
     store.hostChanges.removeListener(_updated);
+    store.directoryChanges.removeListener(_followReplacement);
+    _replacing?.timeout.cancel();
+    _replacing = null;
+  }
+
+  void _followReplacement() {
+    final replacing = _replacing;
+    if (replacing == null || ModalRoute.of(context)?.isCurrent != true) return;
+    final next = widget.store.successorOf(widget.sessionId, replacing.pid);
+    if (next == null) return;
+    replacing.timeout.cancel();
+    _replacing = null;
+    Navigator.of(context).pushReplacementNamed(ChatScreen.route, arguments: next);
+  }
+
+  Future<bool> _confirm(String title, String message, String action) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text(title),
+          content: Text(message),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: Text(action),
+            ),
+          ],
+        ),
+      ) ??
+      false;
+
+  void _say(String message) => ScaffoldMessenger.of(context).showSnackBar(
+    SnackBar(content: Text(message)),
+  );
+
+  Future<void> _newSession(SessionSummary session) async {
+    final store = widget.store;
+    final id = widget.sessionId;
+    if (session.status == SessionStatus.working &&
+        !await _confirm(
+          'Start a new session?',
+          'The current run stops. The conversation stays saved on the computer.',
+          'New session',
+        )) {
+      return;
+    }
+    if (!mounted || widget.sessionId != id) return;
+    if (!store.newSession(id)) return _say('Not connected. Not sent.');
+    _replacing?.timeout.cancel();
+    setState(() {
+      _replacing = (
+        pid: session.pid,
+        timeout: Timer(const Duration(seconds: 10), () {
+          setState(() => _replacing = null);
+          _say("Couldn't start a new session.");
+        }),
+      );
+    });
+  }
+
+  Future<void> _endSession() async {
+    final store = widget.store;
+    final id = widget.sessionId;
+    final navigator = Navigator.of(context);
+    if (!await _confirm(
+          'Close this session?',
+          'pi quits on the computer. The conversation stays saved there.',
+          'Close session',
+        ) ||
+        !mounted ||
+        widget.sessionId != id) {
+      return;
+    }
+    if (!store.endSession(id)) return _say('Not connected. Not sent.');
+    await navigator.maybePop();
   }
 
   bool _onScreen(AppLifecycleState? state) => switch (state) {
@@ -333,7 +417,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final questions = store.questionsFor(id);
     final connected = store.connectionFor(widget.sessionId).state == BrokerState.connected;
     final history = store.historyState(id);
-    final historyNotice = switch (history) {
+    final historyNotice = _replacing != null ? 'Starting a new session…' : switch (history) {
       ChatHistoryState.reconnecting => 'Reconnect to load this conversation.',
       ChatHistoryState.waiting => 'Waiting for the session list…',
       ChatHistoryState.loading => 'Loading conversation…',
@@ -366,6 +450,25 @@ class _ChatScreenState extends State<ChatScreen> {
         toolbarHeight: session?.model == null ? 64 : 92,
         scrolledUnderElevation: 0,
         title: _title(context, session, connected),
+        actions: [
+          if (session != null && session.control && connected)
+            PopupMenuButton<VoidCallback>(
+              tooltip: 'Session options',
+              onSelected: (run) => run(),
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  // pi cannot replace a session while a dialog is open.
+                  enabled: session.status != SessionStatus.waiting,
+                  value: () => unawaited(_newSession(session)),
+                  child: const Text('New session'),
+                ),
+                PopupMenuItem(
+                  value: () => unawaited(_endSession()),
+                  child: const Text('Close session'),
+                ),
+              ],
+            ),
+        ],
         bottom: host == null && session == null ? null : PreferredSize(
           preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(18) + 16),
           child: Padding(

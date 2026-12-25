@@ -4,10 +4,13 @@ import messages from "../fixtures/messages.json" with { type: "json" };
 
 const appMessageTypes = new Set<string>([
   "hello",
+  "enrol",
   "open",
   "close",
   "prompt",
   "abort",
+  "new_session",
+  "end_session",
   "answer",
   "folders",
   "start",
@@ -29,7 +32,8 @@ test("rejects malformed app message fixtures", () => {
 
 test("accepts input at the ID and client limits", () => {
   const prompt = { t: "prompt", sessionId: "a".repeat(128), text: "hello" };
-  const hello = { t: "hello", c: "AAECAwQFBgcICQoLDA0ODw==", client: "c".repeat(64) };
+  const e = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+  const hello = { t: "hello", c: "AAECAwQFBgcICQoLDA0ODw==", e, client: "c".repeat(64) };
   expect(parseAppMessage(prompt)).toEqual(prompt);
   expect(parseAppMessage(hello)).toEqual(hello);
 });
@@ -58,16 +62,18 @@ test("bounds every text field by UTF-16 units without trimming", () => {
 
 test("validates pairing payloads", () => {
   const payload = {
-    v: 1,
+    v: 2,
     k: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
     p: 47821,
     h: ["cellpi.local"],
+    id: "b6f535e4-ce71-40b3-ae66-06b102aeeb28",
+    name: "server",
   };
   expect(parsePairingPayload(payload)).toEqual(payload);
-  const identified = { ...payload, id: "b6f535e4-ce71-40b3-ae66-06b102aeeb28", name: "server" };
-  expect(parsePairingPayload(identified)).toEqual(identified);
-  expect(parsePairingPayload({ ...identified, id: "not-a-uuid" })).toBeNull();
-  expect(parsePairingPayload({ ...identified, name: "" })).toBeNull();
+  expect(parsePairingPayload({ ...payload, v: 1 })).toBeNull();
+  expect(parsePairingPayload({ ...payload, id: undefined })).toBeNull();
+  expect(parsePairingPayload({ ...payload, id: "not-a-uuid" })).toBeNull();
+  expect(parsePairingPayload({ ...payload, name: "" })).toBeNull();
   expect(parsePairingPayload({ ...payload, k: "AAAA" })).toBeNull();
   expect(parsePairingPayload({ ...payload, p: 47822 })).not.toBeNull();
   expect(parsePairingPayload({ ...payload, p: 80 })).toBeNull();

@@ -7,10 +7,11 @@
         "msg": {
           "t": "hello",
           "c": "AAECAwQFBgcICQoLDA0ODw==",
+          "e": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=",
           "client": "cellpi-android/0.1.0"
         }
       },
-      "frame": "QTfGknW6NDZwOH2qSBDpjs9+taqHl7FLwDzC0lUsUIiqJ6nfgrSa2hbhBu0tmBqyJZwsOcmEdoRLwDo7fgdEhC7F4OCn6mLi/HDUxwO/YLSj1jmLLWTt/cN31Bd95LIk8QiegjNkJIZauw+5Gk+lO69k6vHeeoBrIx6sBN+RckRrnUDn"
+      "frame": "H19cvhFypCPyXDoT4N0rNZZezgmzEuzrKBEdrz9FEu4JflmgR6iZBZte1UM9zfje9D7EgwWcJ20W1oAZwuSyS3OtPt6xXxkoyIAnXnBCxTO7qt23wYEynF0m8B88thElUh6uTGOErr61a4c0Jbnh4EikHnp1b3TgYWrm031HKsLqK2q+qsEy2aHbP9pv+BnD5NntwYuv5q0s2ckYKdaKhGZblaCDAEXqpKBL/Ii3lWN3rC7pDlbP"
     },
     {
       "envelope": {
@@ -21,7 +22,7 @@
           "text": "Review the notes — धन्यवाद"
         }
       },
-      "frame": "zg+wB9sG7CPFc6os1qY4gahDX0lOV6pRguhGZ5//j6Ys1xuO2Efv3PHSaoww+Xw7TCcLspMYpO9+TDPyr20KfDbGi2/Ntxq5NUCYaQgr4F4gfqUoro68U4Bz0HC1gCrxNPoAt/rKQRitbrG/k09YGJdUCrGHi751srRrriudNub4LJ3Oilema8eyNpxn/b/5e5M="
+      "frame": "blIuxrJFDOtVRiglxI5TDERtnMuG5X661nl/6xn1uaQ2brX2omarGYKxv9D+LbULnoyVBcvprbHlgAx+5MoC1Ig/Vkm5sOceVkvneFxNOQcWM9G8gbMd46yMz82HgrToFkxjh1i9mSOfSoX7DfXtrTVkxg/6eXupnBYmjFsNSORE27SQWJ7gTz2/sUWC8kzRDaA="
     },
     {
       "envelope": {
@@ -34,7 +35,7 @@
           "body": "example · Done"
         }
       },
-      "frame": "08p+osLZihazdxgVUMzZXoI1ivRXlax44IYaeBByUGAqFWjJU+5B0dN3Y2JbFkUFIIC4P+ClVYR1ypnwSWRDcRArebiVkowFdRgKtzgR1JCBKx/BSax1uCn112VRRV45140CzmKrE/zmRu4jDcq2Nvuf+t8Izswoo6J52sxAVet2Di4royL00hX/rp/0zvqb+sKCARhQ"
+      "frame": "wmchcAaUpqfXkIICu/sDzzOze1EML5ZmfNunzHuQgNPyhIYLvLP8zSk6HmrKfNkQ1usjcHPkaFUaIOBNIUcoiw4jKf/QQ/62m2zmfOIGjceMnhx85VIK8JT6e2cBvEr2vStTQid35o0V1kjl38YEGxWTCketmgikgUq5dbaNnu2GJvJWagb/GeihbB0o2IXyF0YEO5sx"
     }
   ]
 }

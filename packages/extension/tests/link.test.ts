@@ -27,7 +27,7 @@ test("starts a broker once when nothing is listening, and reports why it failed"
 
 test("passes the whole pairing payload on, as the QR carries it", async () => {
   const dir = mkdtempSync(join(tmpdir(), "cellpi-link-"));
-  const payload = { v: 1, k: "key", p: 47821, h: ["cellpi.local"], id: "host", name: "mac" };
+  const payload = { v: 2, k: "key", p: 47821, h: ["cellpi.local"], id: "host", name: "mac" };
   const broker = createServer((socket) => {
     socket.write(JSON.stringify({ t: "pair_result", requestId: "one", qr: "█", payload }) + "\n");
   });

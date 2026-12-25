@@ -24,10 +24,12 @@ void _deliver(Map<String, Object?> data) {
 }
 
 final _code = jsonEncode({
-  'v': 1,
+  'v': 2,
   'k': base64Encode(List.filled(32, 7)),
   'p': 47821,
   'h': ['mac.local'],
+  'id': 'b6f535e4-ce71-40b3-ae66-06b102aeeb28',
+  'name': 'mac.local',
 });
 
 /// A 360x640 phone with text at twice the size.
@@ -49,7 +51,11 @@ void main() {
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   }
 
-  setUp(() => FlutterSecureStorage.setMockInitialValues({}));
+  setUp(() {
+    FlutterSecureStorage.setMockInitialValues({});
+    // Saving a host asks Android for the model.
+    mock(const MethodChannel('dev.cellpi/update'), (_) async => 'Phone');
+  });
 
   testWidgets('a newcomer sees the setup steps and can copy them', (
     tester,
@@ -163,7 +169,7 @@ void main() {
     final wrapped = '  ${_code.substring(0, 25)}\n  ${_code.substring(25)}\n';
     await paste(wrapped);
     expect(paired, 1);
-    expect((await savedHosts.load()).single.payload.hosts, ['mac.local']);
+    expect((await savedHosts.load()).single.pairing?.payload.hosts, ['mac.local']);
 
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();

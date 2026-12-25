@@ -4,7 +4,7 @@ Watch and nudge your [pi](https://github.com/earendil-works/pi) sessions from an
 
 - See every running session on all your computers, and which ones need you.
 - Get a notification when a run finishes, or when pi asks a question, and answer from it.
-- Read a session, send a prompt or a photo, stop a run, switch model or thinking level.
+- Read a session, type or dictate a prompt, attach a photo, stop a run, switch model or thinking level, start a new session or close one.
 - Start pi in any folder on your computer, without touching the computer.
 
 <p>
@@ -43,7 +43,7 @@ Restart any pi that is already running.
 
 Scan the code with the app. If the phone cannot scan the screen (you are using pi over SSH from that phone), run `/cellpi pair text` and use **Paste pairing code**.
 
-The code is a password: anyone who has it can run things on your computer. Running `pair` again makes a new one and cuts off every paired phone.
+The code works once, for 10 minutes, so the phone must be able to reach the computer then. Anyone who uses it first can run things on your computer. Each phone gets its own key: `/cellpi devices` lists them and `/cellpi revoke <name>` removes one.
 
 Allow notifications and the battery exemption when Android asks, or alerts arrive late or not at all.
 
@@ -99,10 +99,12 @@ Start with `/cellpi status` in pi. It says whether pi reaches the broker, and wh
 | No **+** button                          | `tmux` installed on the computer? Restart the broker after installing it                             |
 | "pi did not connect" after **+**         | Open the named `tmux` session to see what pi printed                                                 |
 | Paired again but one computer is missing | Each computer is paired on its own: **Hosts → Add Host**                                             |
+| "Run /cellpi pair again"                 | The code expired or was used, or the phone was revoked. Make a new one and use **Re-pair**           |
+| "Update pi-cellpi"                       | `pi update npm:pi-cellpi` on that computer, then restart pi                                          |
 
 ## Privacy
 
-CellPi has no server and collects nothing. Your sessions travel only between your phone and your computer. The app asks GitHub whether there is a new release, and downloads it from there when you choose to. QR scanning uses Google's ML Kit, which, according to Google, may send Google diagnostic and usage metrics; pasting the code avoids the scanner.
+CellPi has no server and collects nothing. Dictation uses your phone's speech service, which may send the audio to its maker; CellPi gets only the text. Your sessions travel only between your phone and your computer. The app asks GitHub whether there is a new release, and downloads it from there when you choose to. QR scanning uses Google's ML Kit, which, according to Google, may send Google diagnostic and usage metrics; pasting the code avoids the scanner.
 
 ## More
 

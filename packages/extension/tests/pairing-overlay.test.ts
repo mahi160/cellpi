@@ -4,10 +4,10 @@ import { pairingOverlay, pairingTextOverlay } from "../src/pairing-overlay.ts";
 
 const width = 40;
 const qr = ["█".repeat(width), "▄▀".repeat(width / 2)];
-const full = [...qr, "Hosts: example.local", "Scan with CellPi · any key to close"];
+const full = [...qr, "Hosts: example.local", "Scan within 10 minutes · any key closes"];
 
 test("shows a code whose wrapped lines join back into the payload", () => {
-  const payload = { v: 1, k: "A".repeat(43) + "=", p: 47821, h: ["cellpi.local", "10.0.0.2"] };
+  const payload = { v: 2, k: "A".repeat(43) + "=", p: 47821, h: ["cellpi.local", "10.0.0.2"] };
   const lines = pairingTextOverlay(payload, () => {}).render(30);
   const shown = lines.map(stripTerminalSequences).join("").replace(/\s/g, "");
   expect(shown.startsWith(JSON.stringify(payload))).toBe(true);

@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart';
@@ -132,11 +131,7 @@ class _MainAppState extends State<MainApp> {
 
   Future<bool> _bootstrap() async {
     await _appearance.load();
-    try {
-      if ((await savedHosts.migrate()).isEmpty) return false;
-    } on PlatformException {
-      if ((await savedHosts.load()).isEmpty) return false;
-    }
+    if ((await savedHosts.load()).isEmpty) return false;
     if (await startService() is! ServiceRequestSuccess) {
       throw StateError('Could not start the connection service');
     }

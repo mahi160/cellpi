@@ -4,6 +4,7 @@ import { connect, createServer, type Socket } from "node:net";
 import { createInterface } from "node:readline";
 import type { BrokerToExt } from "@cellpi/protocol";
 import { parseExtensionLine } from "./ext-messages.ts";
+import type { PairingRequest } from "./pairing.ts";
 import { ensurePrivateStateDir, resolvePaths } from "./paths.ts";
 import type { Registry } from "./registry.ts";
 import { isNewer, version } from "./version.ts";
@@ -34,18 +35,20 @@ function send(socket: Socket, message: BrokerToExt) {
 export async function startExtServer({
   registry,
   paths = resolvePaths(),
-  onPair,
+  onPairing,
   onExit,
 }: {
   registry: Registry;
   paths?: ReturnType<typeof resolvePaths>;
-  onPair?: (requestId: string) => Promise<Extract<BrokerToExt, { t: "pair_result" }>>;
+  onPairing?: (message: PairingRequest) => Promise<BrokerToExt>;
   onExit?: (code: number) => void;
 }) {
   ensurePrivateStateDir(paths.stateDir);
   await removeStaleSocket(paths.socketPath);
 
   const sockets = new Set<Socket>();
+  // The pi that asked for the current code hears which phone used it.
+  let asked: Socket | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     const connection = (message: BrokerToExt) => send(socket, message);
@@ -73,11 +76,12 @@ export async function startExtServer({
         onExit?.(75);
         return;
       }
-      if (message.t === "pair" && onPair) {
-        void onPair(message.requestId)
+      if (message.t === "pair" || message.t === "devices" || message.t === "revoke") {
+        if (message.t === "pair") asked = socket;
+        void onPairing?.(message)
           .then(connection)
           .catch(() => {
-            console.error("extension pair failed");
+            console.error("extension pairing request failed");
           });
       } else {
         registry.receive(connection, message);
@@ -89,6 +93,9 @@ export async function startExtServer({
   server.listen(paths.socketPath);
   await listening;
   return {
+    paired(name: string) {
+      if (asked) send(asked, { t: "paired", name });
+    },
     close() {
       for (const socket of sockets) socket.destroy();
       return new Promise<void>((resolve, reject) => {

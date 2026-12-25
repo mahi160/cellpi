@@ -6,21 +6,14 @@ export 'saved_hosts.dart' show parsePairingCode;
 final savedHosts = SavedHostStore();
 
 Future<PairingPayload?> loadPairing() async =>
-    (await savedHosts.load()).firstOrNull?.payload;
+    (await savedHosts.load()).firstOrNull?.pairing?.payload;
 
-Future<void> savePairing(
-  PairingPayload payload, {
-  bool confirmLegacyIdentity = false,
-}) async {
+Future<void> savePairing(PairingPayload payload) async {
   final hosts = await savedHosts.load();
   if (hosts.isEmpty) {
     await savedHosts.add(payload);
   } else if (hosts.length == 1) {
-    await savedHosts.repair(
-      hosts.single.id,
-      payload,
-      confirmLegacyIdentity: confirmLegacyIdentity,
-    );
+    await savedHosts.repair(hosts.single.id, payload);
   } else {
     throw SavedHostIssue.wrongHost;
   }

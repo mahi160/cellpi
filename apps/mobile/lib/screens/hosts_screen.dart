@@ -171,10 +171,12 @@ class _HostsScreenState extends State<HostsScreen> {
     final status = connection?.revision == host.pairingRevision
         ? connection?.status
         : null;
-    final state = status?.state ??
-        (widget.store.connection.state == BrokerState.disconnected
-            ? BrokerState.disconnected
-            : BrokerState.connecting);
+    final state = host.needsPairing
+        ? BrokerState.needsPairing
+        : status?.state ??
+              (widget.store.connection.state == BrokerState.disconnected
+                  ? BrokerState.disconnected
+                  : BrokerState.connecting);
     final (text, color) = switch (state) {
       BrokerState.connected => (
         switch (status?.host) {
@@ -185,7 +187,15 @@ class _HostsScreenState extends State<HostsScreen> {
       ),
       BrokerState.connecting => ('Searching…', colors.onSurfaceVariant),
       BrokerState.retrying => ('Retrying connection…', warningInk(colors)),
-      BrokerState.retryingHandshake => ('Pairing could not be confirmed', warningInk(colors)),
+      BrokerState.retryingHandshake => (
+        'Pairing could not be confirmed. Run /cellpi pair again.',
+        warningInk(colors),
+      ),
+      BrokerState.outdated => (
+        'Update pi-cellpi on this computer',
+        warningInk(colors),
+      ),
+      BrokerState.needsPairing => ('Pair again to connect', warningInk(colors)),
       BrokerState.notPaired || BrokerState.disconnected => ('Not connected', colors.onSurfaceVariant),
     };
     return ListTile(

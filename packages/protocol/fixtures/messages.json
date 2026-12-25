@@ -1,16 +1,21 @@
 {
   "valid": [
+    { "t": "new_session", "sessionId": "session-1" },
+    { "t": "end_session", "sessionId": "session-1" },
+    { "t": "enrol", "key": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=", "name": "Pixel 8" },
     { "t": "folders", "requestId": "1", "query": "cell" },
     { "t": "start", "requestId": "2", "path": "~/cellpi" },
     { "t": "start", "requestId": "3", "path": "~/cellpi", "trust": true },
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",
+      "e": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=",
       "client": "cellpi-android/0.1.0"
     },
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",
+      "e": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=",
       "client": "cellpi-android/0.1.0",
       "visibleChat": true
     },
@@ -68,8 +73,12 @@
     },
     {
       "t": "challenge",
-      "v": 1,
-      "c": "AAECAwQFBgcICQoLDA0ODw=="
+      "v": 2,
+      "c": "AAECAwQFBgcICQoLDA0ODw==",
+      "e": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8="
+    },
+    {
+      "t": "enrolled"
     },
     {
       "t": "sessions",
@@ -176,25 +185,13 @@
       }
     },
     {
-      "t": "theme",
-      "theme": {
-        "name": "example",
-        "bg": "#16161d",
-        "surface": "#1f1f28",
-        "text": "#dcd7ba",
-        "muted": "#727169",
-        "accent": "#7e9cd8",
-        "success": "#98bb6c",
-        "warning": "#e6c384",
-        "error": "#e82424"
-      }
-    },
-    {
       "t": "error",
       "message": "Invalid message"
     }
   ],
   "invalid": [
+    { "t": "enrol", "key": "short", "name": "Pixel 8" },
+    { "t": "hello", "c": "AAECAwQFBgcICQoLDA0ODw==", "client": "cellpi-android/0.1.0" },
     {
       "sessionId": "session-1"
     },
@@ -223,6 +220,7 @@
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",
+      "e": "j0DFrbaPJWJK5bIU6nZ6bslNgp09e14a0bpvPiE4KF8=",
       "client": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
     },
     {

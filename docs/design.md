@@ -21,7 +21,7 @@ pi + extension ─┘  ~/.local/state/cellpi/     (started by pi)     ws://<host
 |---|---|---|
 | `packages/protocol` | TypeScript | Message types, validators for app→broker messages, NaCl seal/open, shared JSON fixtures |
 | `packages/extension` | TypeScript | pi extension, published to npm as `pi-cellpi` with the built broker in `dist/`. One per pi process. Reports its session to the broker, carries phone actions back into pi. No runtime dependencies (type-only imports from protocol) |
-| `packages/broker` | TypeScript (Node 22.19+, as pi) | Per-user process, started by the extension when none is running; optionally a launchd or systemd service. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
+| `packages/broker` | TypeScript (Node 22.19+, as pi) | Per-user process, started by the extension when none is running; optionally a launchd or systemd service. Owns the host identity, pairing code and device keys, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
 | `apps/mobile` | Dart (Flutter) | Android app. A foreground-service isolate owns the host connections and notifications; the UI isolate renders the inbox, chat, host management and pairing screens |
 
 The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter project in the same repo, with its own `flutter` commands.
@@ -33,7 +33,8 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 | Broker WebSocket port | `47821` by default, bound to `0.0.0.0` |
 | Broker settings | `~/.config/cellpi/config.json`, optional: `{"port": 1024–65535}` |
 | Extension socket | `~/.local/state/cellpi/broker.sock` (dir mode `0700`) |
-| Pairing file | `~/.config/cellpi/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
+| Pairing file | `~/.config/cellpi/pairing.json` (mode `0600`): `{"v":2,"devices":[{"id","name","key","addedAt","lastSeen"}],"code":{"key","expiresAt"}\|null}` |
+| Pairing code lifetime | 10 minutes, one phone |
 | Host identity file | `~/.config/cellpi/host-id` (mode `0600`), one UUID retained across broker restarts and re-pairing |
 | LaunchAgent label | `dev.cellpi.broker` |
 | Bonjour service | `cellpi._cellpi._tcp.local.`, the broker's port |
@@ -104,6 +105,19 @@ The phone learns whether a prompt reached the extension, not whether Pi ran it: 
 - The app also treats 10 s without a result, or losing that host's connection, as unknown, and ignores results that arrive afterwards. An older broker or extension never replies, so the phone reports unknown even though the prompt may have arrived.
 - The composer keeps the text until the result. `accepted` clears it unless the user has edited it since sending; otherwise it stays with the reason, or with a warning to check the chat before sending again. Send is disabled while that session has a prompt in flight. Drafts and delivery state are kept in memory per session, so leaving the chat does not lose them; removing or replacing a pairing discards them.
 
+### New and close
+
+- The chat's menu offers **New session** (pi's `/new`) and **Close session** (pi quits), for a session with `control: true`. Neither deletes the conversation pi saved.
+- `newSession()` exists only inside a command, so the extension sends itself `/cellpi new` under whatever name pi gave its command. The new session registers with the same `pid`, and the app moves the chat to it. **New session** is off while a question waits: pi cannot replace a session until the dialog is answered.
+- Closing cancels pending questions, stops the run and calls `ctx.shutdown()`.
+- Neither message has a reply; the session list shows the outcome. The app gives up on a new session after 10 s.
+- Closing always asks first; a new session asks only while pi is working.
+
+### Voice input
+
+- A mic button in the composer opens Android's speech recognition dialog (`RecognizerIntent`). The recognised text is inserted at the cursor for the user to check; it is never sent by itself.
+- The phone's speech service records, so CellPi needs no microphone permission and receives only text. With no such service, the app says so.
+
 ### Prompt images
 
 - A `prompt` may carry images; their shape and limits are in [protocol.md](protocol.md#shared-types).
@@ -162,25 +176,27 @@ On macOS the broker uses Bonjour. Do not run macOS helpers on Linux. No distro p
 
 CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach the broker's TCP port under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
 
-`/cellpi pair` in Pi asks the broker (`pair`); `/cellpi pair text` shows the payload as text instead of a QR, for a phone that cannot scan the screen it is using. It is not listed or executed remotely. The broker:
+`/cellpi pair` in Pi asks the broker (`pair`); `/cellpi pair text` shows the payload as text instead of a QR, for a phone that cannot scan the screen it is using. `/cellpi` is not listed or executed remotely. The broker:
 
-1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
+1. generates a new 32-byte pairing code, valid for 10 minutes and one phone, and writes it to `pairing.json` (`0600`), replacing any unused code. Paired phones stay paired and connected;
 2. builds the [`PairingPayload`](protocol.md#pairing-payload). Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
 3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR and instructions together only when both fit the terminal; otherwise it shows resize guidance. Resizing restores the full display, and any key dismisses it.
 
+When a phone uses the code, the broker stores its device key and tells that pi, which shows "CellPi: paired <name>". The name is the phone's model, limited to the host-name characters, with a number added if taken (`all` is reserved). `/cellpi devices` lists each phone's name, when it was added and when it last connected. `/cellpi revoke <name>` removes a phone's key and closes its connections; `/cellpi revoke all` removes every phone and any unused code.
+
 While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local <port>`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. A LaunchAgent, when installed, owns the broker, not the advertiser separately.
 
-Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, credentials, and broker UUID when known. Migrate the old single record idempotently; do not delete it until the new collection is stored. **Add Host** never replaces credentials: a known UUID or matching saved key is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID and user-edited name, and rejects a conflicting UUID or credentials already assigned elsewhere. When a legacy entry has no known UUID, require explicit confirmation to adopt the scanned identity. Do not replace a known UUID with a legacy code that cannot establish identity. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke the broker key.
+Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, the scanned payload, the phone's device key for that computer (made when the pairing is saved) and the phone's model name. **Add Host** never replaces credentials: a known UUID or code is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID, user-edited name and colour, makes a new device key, and rejects a conflicting UUID or a code already saved elsewhere. An entry saved before pairing v2 has no device key: it is not connected, and says to pair again. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke its key on the computer.
 
 ### Concurrent connections and routing
 
-The foreground service connects to every saved host independently. Each connector races that pairing's endpoint candidates and may add IPv4 addresses resolved by Android NSD during the discovery window. The first authenticated endpoint wins for that pairing only. Reconnect backoff is 1, 2, 5, 10, 30, 60 and 120 s, then every 300 s, per host; opening or returning to the app retries at once. A host that does not answer is offline, not a pairing problem: handshake trouble is reported only when a broker answered and refused or garbled the handshake on every endpoint that answered. Discovered addresses may be IPv4 or non-link-local IPv6. Expose search, winning endpoint, retry, handshake trouble and stopped state per host; a losing candidate cannot overwrite a success. One host failing, being added, removed or re-paired does not reset the others. Disconnect/Connect for the whole service remains separate from host management.
+The foreground service connects to every saved host that has a device key, independently. Each connector races that pairing's endpoint candidates and may add IPv4 addresses resolved by Android NSD during the discovery window. On each endpoint it tries the device key and, if refused, enrols with the pairing code. The first authenticated endpoint wins for that pairing only. Reconnect backoff is 1, 2, 5, 10, 30, 60 and 120 s, then every 300 s, per host; opening or returning to the app retries at once. A host that does not answer is offline, not a pairing problem: handshake trouble is reported only when a broker answered and refused or garbled the handshake on every endpoint that answered; the app then says to run `/cellpi pair` again. A challenge with `v: 1` means the computer is outdated, and the app says to update `pi-cellpi` there. Discovered addresses may be IPv4 or non-link-local IPv6. Expose search, winning endpoint, retry, handshake trouble and stopped state per host; a losing candidate cannot overwrite a success. One host failing, being added, removed or re-paired does not reset the others. Disconnect/Connect for the whole service remains separate from host management.
 
 App state and dispatch use `(localHostId, sessionId)` for conversations and add `questionId` for question state. Tag each incoming event with its connector's host, route actions back through that exact connector, and ignore callbacks from replaced connections. Never fall back to another host when the intended host is offline. Session snapshots and `synced` are authoritative only for their source host. Keep at most one visible chat subscription across hosts; close the previous one when supported and ignore its late frames locally. Broker WebSocket session and question identifiers remain unchanged.
 
 ## Appearance
 
-Use one CellPi "console" palette with Material 3 light and dark variants: soft slate in dark (lifted, not near-black), pale grey-blue in light, with generous spacing. Default to **System**, with persisted **Light** and **Dark** overrides. The broker does not read or watch Pi theme files, and the app does not sync a theme. `theme` frames from older brokers do not affect appearance. Maintain at least 4.5:1 contrast for normal semantic text, text labels for statuses, and support system font scaling.
+Use one CellPi "console" palette with Material 3 light and dark variants: soft slate in dark (lifted, not near-black), pale grey-blue in light, with generous spacing. Default to **System**, with persisted **Light** and **Dark** overrides. The broker does not read or watch Pi theme files, and the app does not sync a theme. Maintain at least 4.5:1 contrast for normal semantic text, text labels for statuses, and support system font scaling.
 
 Type is IBM Plex Sans for text and IBM Plex Mono for names, headings and code, bundled with their OFL licence. Status colours: amber is needs you, cyan is working, red is error, grey is idle. The app accent and launcher icon are amber on navy.
 
@@ -222,7 +238,7 @@ On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/cell
 ## Security notes
 
 - A paired phone can list folder names under your home and start pi in any folder. It can grant project trust to a new folder, so the lock on the phone matters as much as the key.
-- Prompts and extension commands from the phone run with your user's permissions. The pairing key is the only gate, so treat it like an SSH key. Re-pair to revoke.
+- Prompts and extension commands from the phone run with your user's permissions. A device key is the only gate, so treat a paired phone like an SSH key. `/cellpi revoke` removes one; it cannot undo what a phone already did, including copying keys.
 - Nothing listens publicly unless your router forwards the broker's port; don't forward it.
 - The broker logs message types from authenticated peers, never message bodies or the key, and not the high-volume `item` and `status`. At startup it empties `broker.log` once it passes 5 MB.
 - Assistant Markdown is selectable, including code without fences. Tapping a link shows the actual destination; the app only offers to copy web URLs and never opens a destination or fetches remote images from the conversation.

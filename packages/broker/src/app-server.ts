@@ -8,11 +8,13 @@ import {
   deriveHelloKey,
   deriveTrafficKeys,
   newChallenge,
+  newEphemeral,
   open,
   parseAppMessage,
   seal,
 } from "@cellpi/protocol";
 import WebSocket, { WebSocketServer } from "ws";
+import type { createPairing } from "./pairing.ts";
 import type { Registry } from "./registry.ts";
 
 export type Launcher = {
@@ -30,6 +32,8 @@ const maxPending = 32;
 const maxPendingPerAddress = 8;
 
 type Peer = {
+  socket: WebSocket;
+  deviceId: string;
   incomingKey: Uint8Array;
   visibleChat: boolean;
   opened: Set<string>;
@@ -40,14 +44,16 @@ type Peer = {
 export async function startAppServer({
   port,
   host,
-  getKey,
+  pairing,
   registry,
   launcher,
+  onEnrolled,
   onReady,
 }: {
   port: number;
   host: string;
-  getKey: () => Uint8Array | null;
+  pairing: Pick<ReturnType<typeof createPairing>, "candidates" | "enrol" | "seen">;
+  onEnrolled?: (name: string) => void;
   registry: Registry;
   launcher?: Launcher;
   onReady?: (port: number) => void;
@@ -100,20 +106,89 @@ export async function startAppServer({
     });
 
     const challenge = newChallenge();
-    socket.send(JSON.stringify({ t: "challenge", v: 1, c: challenge }));
-    const pairingKey = getKey();
+    const ephemeral = newEphemeral();
+    socket.send(JSON.stringify({ t: "challenge", v: 2, c: challenge, e: ephemeral.publicKey }));
     const reject = () => {
       socket.close(4001);
       // Do not wait ws's 30 s for a peer that will not answer.
       setTimeout(() => socket.terminate(), 1_000).unref();
     };
-    if (!pairingKey || pairingKey.length !== 32) {
+
+    let lastIn = 0;
+    let incomingKey: Uint8Array | undefined;
+    let lastOut = 0;
+    let outgoingKey: Uint8Array | undefined;
+    let visibleChat = false;
+    // Set while the hello was sealed with the pairing code and no device key is stored yet.
+    let code: Uint8Array | undefined;
+    const send = (msg: BrokerToApp) => {
+      if (outgoingKey && socket.readyState === WebSocket.OPEN) {
+        socket.send(seal(outgoingKey, { seq: ++lastOut, msg }));
+      }
+    };
+    function admit(deviceId: string) {
+      clearTimeout(helloTimer);
+      unproven.delete(socket);
+      request.socket.off("data", meter);
+      console.info("app connected");
+      peer = {
+        socket,
+        deviceId,
+        incomingKey: incomingKey!,
+        visibleChat,
+        opened: new Set(),
+        pending: new Map(),
+        send,
+      };
+      peers.add(peer);
+      sendSessions(peer, registry.list());
+      for (const { sessionId, question } of registry.pendingQuestions()) {
+        send({ t: "question", sessionId, question });
+      }
+      send({ t: "synced" });
+    }
+    function hello(frame: string) {
+      for (const candidate of pairing.candidates()) {
+        const helloKey = deriveHelloKey(candidate.key, challenge, ephemeral.publicKey);
+        const envelope = open(helloKey, frame);
+        if (!envelope) continue;
+        const message = parseAppMessage(envelope.msg);
+        if (envelope.seq !== 1 || message?.t !== "hello" || message.c !== challenge) break;
+        const keys = deriveTrafficKeys(helloKey, frame, ephemeral.shared(message.e));
+        lastIn = 1;
+        incomingKey = keys.appToBroker;
+        outgoingKey = keys.brokerToApp;
+        visibleChat = message.visibleChat === true;
+        if (candidate.deviceId === undefined) code = candidate.key;
+        else {
+          try {
+            pairing.seen(candidate.deviceId);
+          } catch {
+            console.error("could not record the phone's last connection");
+          }
+          admit(candidate.deviceId);
+        }
+        return;
+      }
       reject();
-      return;
+    }
+    function enrol(pairingCode: Uint8Array, message: ReturnType<typeof parseAppMessage>) {
+      let device: ReturnType<typeof pairing.enrol> = null;
+      try {
+        if (message?.t === "enrol") device = pairing.enrol(pairingCode, message.key, message.name);
+      } catch {
+        console.error("could not store the paired phone");
+      }
+      if (!device) {
+        reject();
+        return;
+      }
+      code = undefined;
+      send({ t: "enrolled" });
+      admit(device.deviceId);
+      onEnrolled?.(device.name);
     }
 
-    const helloKey = deriveHelloKey(pairingKey, challenge);
-    let lastIn = 0;
     helloTimer = setTimeout(reject, 10_000);
     socket.on("message", (data, binary) => {
       if (socket.readyState !== WebSocket.OPEN) return;
@@ -122,7 +197,11 @@ export async function startAppServer({
         return;
       }
       const frame = data.toString("utf8");
-      const envelope = open(peer?.incomingKey ?? helloKey, frame);
+      if (!incomingKey) {
+        hello(frame);
+        return;
+      }
+      const envelope = open(incomingKey, frame);
       if (!envelope || envelope.seq !== lastIn + 1) {
         reject();
         return;
@@ -130,40 +209,13 @@ export async function startAppServer({
       lastIn = envelope.seq;
       const message = parseAppMessage(envelope.msg);
       if (!peer) {
-        if (message?.t !== "hello" || message.c !== challenge) {
-          reject();
-          return;
-        }
-        clearTimeout(helloTimer);
-        unproven.delete(socket);
-        request.socket.off("data", meter);
-        console.info("app connected");
-        const keys = deriveTrafficKeys(helloKey, frame);
-        let lastOut = 0;
-        const send = (msg: BrokerToApp) => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(seal(keys.brokerToApp, { seq: ++lastOut, msg }));
-          }
-        };
-        peer = {
-          incomingKey: keys.appToBroker,
-          visibleChat: message.visibleChat === true,
-          opened: new Set(),
-          pending: new Map(),
-          send,
-        };
-        peers.add(peer);
-        sendSessions(peer, registry.list());
-        for (const { sessionId, question } of registry.pendingQuestions()) {
-          send({ t: "question", sessionId, question });
-        }
-        send({ t: "synced" });
+        if (code) enrol(code, message);
         return;
       }
       if (message) console.info("app message", message.t);
-      const { opened, pending, send, visibleChat } = peer;
+      const { opened, pending, visibleChat } = peer;
       const error = (message: string) => send({ t: "error", message });
-      if (!message || message.t === "hello") {
+      if (!message || message.t === "hello" || message.t === "enrol") {
         error("Invalid message");
         return;
       }
@@ -250,6 +302,10 @@ export async function startAppServer({
         case "abort":
           if (!registry.abort(message.sessionId)) error("Unknown session");
           break;
+        case "new_session":
+        case "end_session":
+          if (!registry.control(message.sessionId, message.t)) error("Unknown session");
+          break;
         case "configure":
           if (!registry.configure(message.sessionId, message.model, message.thinking)) {
             error("Unknown session");
@@ -312,8 +368,12 @@ export async function startAppServer({
   return {
     port: address.port,
     broadcast,
-    closeAll(code: number) {
-      for (const socket of server.clients) socket.close(code);
+    disconnect: (deviceIds: Set<string>) => {
+      for (const { socket, deviceId } of peers) {
+        if (!deviceIds.has(deviceId)) continue;
+        socket.close(4001);
+        setTimeout(() => socket.terminate(), 1_000).unref();
+      }
     },
     close() {
       clearInterval(heartbeat);

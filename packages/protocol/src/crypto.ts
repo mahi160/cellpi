@@ -49,20 +49,32 @@ export function open(key: Uint8Array, frame: string): { seq: number; msg: unknow
   return { seq: envelope.seq, msg: envelope.msg };
 }
 
-export function deriveHelloKey(pairingKey: Uint8Array, challenge: string): Uint8Array {
-  return createHmac("sha256", pairingKey)
-    .update("cellpi-v1/hello\0", "utf8")
+/** `key` is a device key or a pairing code; the last two are as sent in the challenge. */
+export function deriveHelloKey(key: Uint8Array, challenge: string, ephemeral: string): Uint8Array {
+  return createHmac("sha256", key)
+    .update("cellpi-v2/hello\0", "utf8")
     .update(challenge, "utf8")
+    .update(ephemeral, "utf8")
     .digest();
 }
 
-export function deriveTrafficKeys(helloKey: Uint8Array, helloFrame: string) {
+/** A key pair for one connection, so that a key leaked later opens no recorded traffic. */
+export function newEphemeral(secretKey?: Uint8Array) {
+  const pair = secretKey ? nacl.box.keyPair.fromSecretKey(secretKey) : nacl.box.keyPair();
+  return {
+    publicKey: Buffer.from(pair.publicKey).toString("base64"),
+    shared: (theirs: string): Uint8Array =>
+      nacl.box.before(Buffer.from(theirs, "base64"), pair.secretKey),
+  };
+}
+
+export function deriveTrafficKeys(helloKey: Uint8Array, helloFrame: string, shared: Uint8Array) {
   const nonce = Buffer.from(helloFrame, "base64").subarray(0, secretbox.nonceLength);
   const derive = (label: string): Uint8Array =>
-    createHmac("sha256", helloKey).update(label, "utf8").update(nonce).digest();
+    createHmac("sha256", helloKey).update(label, "utf8").update(nonce).update(shared).digest();
   return {
-    appToBroker: derive("cellpi-v1/app-to-broker\0"),
-    brokerToApp: derive("cellpi-v1/broker-to-app\0"),
+    appToBroker: derive("cellpi-v2/app-to-broker\0"),
+    brokerToApp: derive("cellpi-v2/broker-to-app\0"),
   };
 }
 
