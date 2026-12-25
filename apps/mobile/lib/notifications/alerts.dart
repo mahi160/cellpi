@@ -20,6 +20,32 @@ bool alertsEnabled = Platform.isAndroid;
 
 bool get canShowAlerts => alertsEnabled;
 
+/// True only when Android says notifications are off for CellPi.
+Future<bool> alertsDenied() async {
+  if (!alertsEnabled) return false;
+  try {
+    final android = _plugin
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >();
+    return await android?.areNotificationsEnabled() == false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
+Future<bool> openAlertSettings() async {
+  try {
+    return await _plugin.openAppNotificationSettings() ?? false;
+  } on PlatformException {
+    return false;
+  } on MissingPluginException {
+    return false;
+  }
+}
+
 final class AlertTarget {
   const AlertTarget(this.sessionId, [this.questionId]);
   final String sessionId;

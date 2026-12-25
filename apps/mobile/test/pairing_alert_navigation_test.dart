@@ -626,6 +626,34 @@ void main() {
     expect(brightness(), Brightness.dark);
   });
 
+  testWidgets('the first host added after removing all starts the service', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage hosts'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Manage mac.local'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Remove'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(TextButton, 'Remove'));
+    await tester.pumpAndSettle();
+
+    serviceRunning = false;
+    serviceCalls.clear();
+    await tester.tap(find.text('Add host'));
+    await tester.pumpAndSettle();
+    camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
+    await tester.pumpAndSettle();
+    expect(find.byType(HostsScreen), findsOneWidget);
+    expect(serviceCalls.where((call) => call == 'startService'), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('a failed startup retries without reopening the app', (
     tester,
   ) async {
@@ -670,6 +698,8 @@ void main() {
     await move([AppLifecycleState.inactive, AppLifecycleState.resumed]);
     expect(camera.starts, 1);
 
+    await tester.ensureVisible(find.text('Retry'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(camera.starts, 2);

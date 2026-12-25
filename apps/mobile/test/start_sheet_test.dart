@@ -2,6 +2,8 @@ import 'package:cellpi/connection/host_session.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:cellpi/state/store.dart';
+import 'package:cellpi/ui/theme.dart';
+import 'package:cellpi/widgets/start_sheet.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +23,112 @@ void _broker(Map<String, Object?> message) => _deliver({
 });
 
 void main() {
+  testWidgets('fits a small phone with large text and the keyboard up', (
+    tester,
+  ) async {
+    const tasks = MethodChannel('flutter_foreground_task/methods');
+    final sent = <Map<Object?, Object?>>[];
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(tasks, (call) async {
+      if (call.arguments case {'message': final Map<Object?, Object?> data}) {
+        sent.add(data);
+      }
+      return null;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(tasks, null));
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final semantics = tester.ensureSemantics();
+    final store = CellPiStore();
+    addTearDown(store.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(Brightness.light),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showStartSheet(context, store),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ),
+    );
+    for (final (id, name) in [('box', 'work-laptop'), ('pc', 'home-desktop')]) {
+      _deliver({
+        'type': 'host',
+        'hostId': id,
+        'revision': id,
+        'name': name,
+        'color': 0,
+        'state': 'connected',
+        'host': null,
+      });
+      _deliver({
+        'type': 'broker',
+        'hostId': id,
+        'revision': id,
+        'message': {'t': 'sessions', 'sessions': <Object?>[], 'canStart': true},
+      });
+    }
+    await tester.tap(find.text('open'));
+    // The progress bar never settles.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    _broker({
+      't': 'folders_result',
+      'requestId': sent.last['requestId'],
+      'folders': ['~/projects/a-rather-long-folder-name'],
+    });
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.bySemanticsLabel(RegExp('Start pi in folder')), findsWidgets);
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+
+    await tester.enterText(find.byType(TextField), '~/projects/a-new-folder');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pump();
+    _broker({
+      't': 'start_result',
+      'requestId': sent.last['requestId'],
+      'needsTrust': true,
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(tester.takeException(), isNull);
+    expect(find.text('Trust and start'), findsOneWidget);
+    await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    _broker({
+      't': 'start_result',
+      'requestId': 'stale',
+    });
+    // An error under the field is the tallest state.
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), '~/projects/another');
+    await tester.testTextInput.receiveAction(TextInputAction.go);
+    await tester.pump();
+    _broker({
+      't': 'start_result',
+      'requestId': sent.last['requestId'],
+      'error': 'tmux could not open the folder on this computer.',
+    });
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.textContaining('tmux could not open'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    // Unanswered searches time out.
+    await tester.pump(const Duration(seconds: 30));
+    semantics.dispose();
+  });
+
   testWidgets('searches folders, starts pi and opens its chat', (tester) async {
     const tasks = MethodChannel('flutter_foreground_task/methods');
     final sent = <Map<Object?, Object?>>[];

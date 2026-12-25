@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:nsd/nsd.dart';
 
-/// Emits IPv4 addresses of brokers advertising over Bonjour, then closes.
+/// Emits IPv4 and non-link-local IPv6 addresses of brokers advertising over Bonjour, then closes.
 Stream<String> discoverBrokers({Duration window = const Duration(seconds: 5)}) {
   Discovery? discovery;
   Timer? timer;
@@ -34,7 +34,9 @@ Stream<String> discoverBrokers({Duration window = const Duration(seconds: 5)}) {
           if (status != ServiceStatus.found || done) return;
           for (final address
               in service.addresses ?? const <InternetAddress>[]) {
-            if (address.type == InternetAddressType.IPv4) {
+            if (address.type == InternetAddressType.IPv4 ||
+                (address.type == InternetAddressType.IPv6 &&
+                    !address.isLinkLocal)) {
               controller.add(address.address);
             }
           }

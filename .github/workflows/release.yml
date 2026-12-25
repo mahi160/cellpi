@@ -107,7 +107,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           BUILD_NUMBER: ${{ steps.version.outputs.build }}
         run: |
-          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "${GITHUB_REF_NAME#v}" --build-number "$BUILD_NUMBER"
+          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "${GITHUB_REF_NAME#v}" --build-number "$BUILD_NUMBER" --dart-define=CELLPI_VERSION="${GITHUB_REF_NAME#v}"
           cp build/app/outputs/flutter-apk/app-release.apk cellpi.apk
           abis=$(unzip -Z1 cellpi.apk 'lib/*.so' | cut -d/ -f2 | sort -u)
           [[ "$abis" == arm64-v8a ]] || { echo "Unexpected ABIs: $abis" >&2; exit 1; }

@@ -43,17 +43,25 @@ Release? newerRelease(JsonMap json, String installed) {
   return null;
 }
 
-Future<Release?> checkForUpdate() async {
+Future<Release?> checkForUpdate({
+  Uri? from,
+  Duration patience = const Duration(seconds: 30),
+}) async {
   final installed = await _channel.invokeMethod<String>('version');
-  final client = HttpClient();
+  final client = HttpClient()..connectionTimeout = patience;
   try {
-    final request = await client.getUrl(Uri.parse(_latestRelease));
+    final request = await client
+        .getUrl(from ?? Uri.parse(_latestRelease))
+        .timeout(patience);
     request.headers.set(
       HttpHeaders.acceptHeader,
       'application/vnd.github+json',
     );
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
+    final response = await request.close().timeout(patience);
+    final body = await response
+        .timeout(patience)
+        .transform(utf8.decoder)
+        .join();
     // GitHub answers 404 until the first release exists.
     if (response.statusCode == HttpStatus.notFound) return null;
     if (response.statusCode != HttpStatus.ok || installed == null) {
@@ -61,7 +69,7 @@ Future<Release?> checkForUpdate() async {
     }
     return newerRelease(jsonObject(jsonDecode(body)), installed);
   } finally {
-    client.close();
+    client.close(force: true);
   }
 }
 

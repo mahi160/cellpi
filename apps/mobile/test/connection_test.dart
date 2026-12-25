@@ -70,6 +70,10 @@ void main() {
       expect(await received.future.timeout(const Duration(seconds: 4)), sessions);
       expect(await successful.future, containsPair('c', challenge));
       expect(await successful.future, containsPair('t', 'hello'));
+      expect(
+        await successful.future,
+        containsPair('client', 'cellpi-android/dev'),
+      );
       expect(attempts, 2);
       expect(statuses, [
         (state: BrokerState.connecting, host: null),
@@ -206,6 +210,68 @@ void main() {
     try {
       expect(await closed.future.timeout(const Duration(seconds: 4)), 4001);
       expect(received, [sessions]);
+    } finally {
+      client.stop();
+      await run;
+      await server.close(force: true);
+    }
+  });
+
+  test('a host that never sends a challenge is offline', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final sockets = <WebSocket>[];
+    server.listen((request) async {
+      sockets.add(await WebSocketTransformer.upgrade(request));
+    });
+    final outcome = Completer<BrokerStatus>();
+    final client = BrokerConnector(
+      hosts: ['127.0.0.1'],
+      port: server.port,
+      pairingKey: Uint8List(32),
+      onStatus: (status) {
+        if (status.state != BrokerState.connecting && !outcome.isCompleted) {
+          outcome.complete(status);
+        }
+      },
+      onMessage: (_) => fail('A silent broker sent a message'),
+    );
+    final run = client.run();
+    try {
+      expect(await outcome.future.timeout(const Duration(seconds: 15)), (
+        state: BrokerState.retrying,
+        host: null,
+      ));
+    } finally {
+      client.stop();
+      await run;
+      for (final socket in sockets) {
+        unawaited(socket.close());
+      }
+      await server.close(force: true);
+    }
+  });
+
+  test('connects to an IPv6 address', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv6, 0);
+    final requested = Completer<String?>();
+    server.listen((request) async {
+      requested.complete(request.headers.value(HttpHeaders.hostHeader));
+      request.response.statusCode = HttpStatus.serviceUnavailable;
+      await request.response.close();
+    });
+    final client = BrokerConnector(
+      hosts: ['::1'],
+      port: server.port,
+      pairingKey: Uint8List(32),
+      onStatus: (_) {},
+      onMessage: (_) {},
+    );
+    final run = client.run();
+    try {
+      expect(
+        await requested.future.timeout(const Duration(seconds: 4)),
+        '[::1]:${server.port}',
+      );
     } finally {
       client.stop();
       await run;
