@@ -28,6 +28,7 @@ sealed class BrokerMessage {
           json.read<String>('requestId'),
           sessionId: json.readOptional<String>('sessionId'),
           error: json.readOptional<String>('error'),
+          needsTrust: json.readOptional<bool>('needsTrust') ?? false,
         ),
         'history' => HistoryMessage(
           json.read<String>('sessionId'),
@@ -115,10 +116,16 @@ final class FoldersResultMessage extends BrokerMessage {
 }
 
 final class StartResultMessage extends BrokerMessage {
-  const StartResultMessage(this.requestId, {this.sessionId, this.error});
+  const StartResultMessage(
+    this.requestId, {
+    this.sessionId,
+    this.error,
+    this.needsTrust = false,
+  });
   final String requestId;
   final String? sessionId;
   final String? error;
+  final bool needsTrust;
 }
 
 enum PromptOutcome { accepted, rejected, unknown }
@@ -255,6 +262,7 @@ sealed class AppMessage {
         'start' => StartMessage(
           json.read<String>('requestId'),
           json.read<String>('path'),
+          trust: json.readOptional<bool>('trust') ?? false,
         ),
         'answer' => AnswerMessage(
           json.read<String>('sessionId'),
@@ -369,12 +377,18 @@ final class FoldersMessage extends AppMessage {
 }
 
 final class StartMessage extends AppMessage {
-  const StartMessage(this.requestId, this.path);
+  const StartMessage(this.requestId, this.path, {this.trust = false});
   final String requestId;
   final String path;
+  final bool trust;
 
   @override
-  JsonMap toJson() => {'t': 'start', 'requestId': requestId, 'path': path};
+  JsonMap toJson() => {
+    't': 'start',
+    'requestId': requestId,
+    'path': path,
+    if (trust) 'trust': true,
+  };
 }
 
 final class AnswerMessage extends AppMessage {

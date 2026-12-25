@@ -4,7 +4,7 @@ From the workspace root, run `vp install`, then `vp run @cellpi/broker#build`. T
 
 Launch pi with `pi -e "$PWD/packages/extension/src/index.ts"`, run `/cellpi pair` and scan the QR in Android. If only resize guidance is shown, enlarge the terminal. Treat the pairing QR like a password; running the command again rotates this broker's key.
 
-To start pi from the app, the host needs `tmux`, and the extension must be installed for pi so a plain `pi` loads it: `pi install "$PWD/packages/extension"` (then drop `-e`). The app's **+** searches folders under your home and starts `pi --approve` in a tmux session named after the folder, which trusts that folder's project settings and extensions without asking.
+To start pi from the app, the host needs `tmux`, and the extension must be installed for pi so a plain `pi` loads it: `pi install "$PWD/packages/extension"` (then drop `-e`). The app's **+** searches folders under your home and starts `pi --approve` in a tmux session named after the folder. `--approve` trusts that folder's project settings and extensions, so the app asks you to confirm the first time you start pi in a folder.
 
 A pi session lives only as long as its pi process. On a remote machine, run pi inside `tmux` so it survives an SSH disconnect.
 

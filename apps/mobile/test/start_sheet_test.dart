@@ -86,8 +86,32 @@ void main() {
     await tester.pump();
     expect(find.text('tmux could not open the folder.'), findsOneWidget);
 
-    await tester.tap(find.text('~/cellpi'));
+    Future<void> needTrust() async {
+      await tester.tap(find.text('~/cellpi'));
+      await tester.pump();
+      expect(sent.last['trust'], isNull);
+      _broker({
+        't': 'start_result',
+        'requestId': sent.last['requestId'],
+        'needsTrust': true,
+        'error': 'Update the CellPi app to start pi in a new folder.',
+      });
+      // The progress bar behind the dialog never settles.
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('Trust this folder?'), findsOneWidget);
+    }
+
+    await needTrust();
+    final before = sent.length;
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(sent.length, before);
+
+    await needTrust();
+    await tester.tap(find.text('Trust and start'));
     await tester.pump();
+    expect(sent.last['trust'], true);
     _broker({
       't': 'start_result',
       'requestId': sent.last['requestId'],

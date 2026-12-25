@@ -46,7 +46,12 @@ const appMessage = v.variant("t", [
   }),
   v.object({ t: v.literal("answer"), sessionId: id, questionId: id, value: answerValue }),
   v.object({ t: v.literal("folders"), requestId: id, query: v.pipe(v.string(), v.maxLength(512)) }),
-  v.object({ t: v.literal("start"), requestId: id, path: v.pipe(v.string(), v.maxLength(4_096)) }),
+  v.object({
+    t: v.literal("start"),
+    requestId: id,
+    path: v.pipe(v.string(), v.maxLength(4_096)),
+    trust: v.optional(v.literal(true)),
+  }),
 ]);
 
 export const pairingHostIdPattern =

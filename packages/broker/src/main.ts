@@ -8,17 +8,21 @@ import { macIdleMs } from "./idle.ts";
 import { installBroker, printBrokerStatus, uninstallBroker } from "./launch-agent.ts";
 import { startNotifier } from "./notifier.ts";
 import { createPairing } from "./pairing.ts";
-import { resolvePaths } from "./paths.ts";
+import { capLog, resolvePaths } from "./paths.ts";
 import { Registry } from "./registry.ts";
-import { findTmux, startPi } from "./start.ts";
+import { createTrust, findTmux, scrubEnv, startPi } from "./start.ts";
 
 const port = 47821;
 const isMac = process.platform === "darwin";
 
 async function runBroker() {
+  scrubEnv(process.env);
+  const { stateDir } = resolvePaths();
+  capLog(stateDir);
   const registry = new Registry();
   const pairing = createPairing();
-  const folders = createFolders({ stateDir: resolvePaths().stateDir });
+  const folders = createFolders({ stateDir });
+  const trusted = createTrust(stateDir);
   registry.on("sessions", (sessionId) => {
     const session = registry.list().find(({ id }) => id === sessionId);
     if (session) folders.remember(session.cwd);
@@ -32,7 +36,8 @@ async function runBroker() {
     launcher: tmux
       ? {
           folders: (query) => folders.search(query),
-          start: (path) => startPi({ tmux, dir: folders.expand(path), registry }),
+          start: (path, trust) =>
+            startPi({ tmux, dir: folders.expand(path), trust, trusted, registry }),
         }
       : undefined,
   });

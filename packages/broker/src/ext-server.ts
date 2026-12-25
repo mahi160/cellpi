@@ -57,7 +57,10 @@ export async function startExtServer({
     lines.on("line", (line) => {
       const message = parseExtensionLine(line);
       if (!message) return;
-      console.info("extension message", message.t);
+      // The rest of the chat stream would fill the log.
+      if (message.t !== "item" && message.t !== "status") {
+        console.info("extension message", message.t);
+      }
       if (message.t === "pair" && onPair) {
         void onPair(message.requestId)
           .then(connection)

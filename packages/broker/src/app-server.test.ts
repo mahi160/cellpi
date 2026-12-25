@@ -882,3 +882,41 @@ test("re-pairing replaces the private key and disconnects clients using it", asy
     expect(await newApp.receive()).toMatchObject({ t: "sessions" });
   });
 });
+
+async function closeCode(socket: WebSocket): Promise<unknown> {
+  socket.on("error", () => {});
+  return (await once(socket, "close"))[0];
+}
+
+test("limits what a peer without the key can do", async () => {
+  await fixture(async ({ key, url }) => {
+    const browser = new WebSocket(url, { origin: "https://evil.example" });
+    const [refusal] = await once(browser, "error");
+    expect(String(refusal)).toContain("401");
+
+    const big = new WebSocket(url);
+    await once(big, "open");
+    big.send("x".repeat(9_000));
+    expect(await closeCode(big)).toBe(1006);
+
+    const waiting = [];
+    for (let i = 0; i < 8; i++) waiting.push(await phone(url, key));
+    expect(await closeCode(new WebSocket(url))).toBe(1006);
+
+    // Proving the key frees a slot and lifts the size limit up to one full frame.
+    waiting[0].hello();
+    await waiting[0].receive();
+    await waiting[0].receive();
+    const app = await phone(url, key);
+    app.hello();
+    await app.receive();
+    await app.receive();
+    app.send({ t: "prompt", sessionId: "unknown", text: "x".repeat(20_000) });
+    expect(await app.receive()).toEqual({ t: "error", message: "Unknown session" });
+    const oversized = closeCode(app.socket);
+    app.socket.send("x".repeat(9 * 1024 * 1024 + 1));
+    // Dropped for its size, not for failing to open (4001).
+    expect([1006, 1009]).toContain(await oversized);
+    for (const { socket } of waiting) socket.terminate();
+  });
+});

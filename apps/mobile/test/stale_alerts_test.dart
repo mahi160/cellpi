@@ -123,6 +123,9 @@ void main() {
           connectors[host.id] = _Connection(host.name, status, message),
     );
     final messenger = binding.defaultBinaryMessenger;
+    const lock = MethodChannel('dev.cellpi/device_lock');
+    messenger.setMockMethodCallHandler(lock, (_) async => false);
+    addTearDown(() => messenger.setMockMethodCallHandler(lock, null));
     messenger.setMockMethodCallHandler(service, (call) async {
       if (call.arguments case final Object data
           when call.method == 'sendData') {

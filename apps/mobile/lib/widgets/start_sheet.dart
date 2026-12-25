@@ -77,8 +77,19 @@ class _StartSheetState extends State<_StartSheet> {
       _starting = true;
       _error = null;
     });
-    final result = await store.startPi(_host, path);
+    final host = _host;
+    var result = await store.startPi(host, path);
     if (!mounted) return;
+    if (result.needsTrust) {
+      final trusted = await _confirmTrust(host, path);
+      if (!mounted) return;
+      if (!trusted) {
+        setState(() => _starting = false);
+        return;
+      }
+      result = await store.startPi(host, path, trust: true);
+      if (!mounted) return;
+    }
     if (result.sessionId case final id?) {
       // The store already scoped it to this host.
       Navigator.pop(context, id);
@@ -90,10 +101,40 @@ class _StartSheetState extends State<_StartSheet> {
     });
   }
 
+  Future<bool> _confirmTrust(String host, String path) async {
+    final name = store.hosts[host]?.name ?? 'the computer';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Trust this folder?'),
+        content: SingleChildScrollView(
+          child: Text(
+            '$path\n\npi will load this project\'s own settings and '
+            'extensions, which can run any code on $name. Continue only if '
+            'you know what is in it.',
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Trust and start'),
+          ),
+        ],
+      ),
+    );
+    return confirmed ?? false;
+  }
+
   void _submit(String text) {
     final typed = text.trim();
-    final path = _folders?.firstOrNull ??
-        (typed.startsWith('/') || typed.startsWith('~') ? typed : '');
+    // A typed path means itself, not the closest match.
+    final path = typed.startsWith('/') || typed.startsWith('~')
+        ? typed
+        : _folders?.firstOrNull ?? '';
     unawaited(_start(path));
   }
 
