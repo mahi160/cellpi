@@ -227,6 +227,10 @@ export class Registry extends EventEmitter<RegistryEvents> {
     return this.#route(sessionId, { t: "abort" });
   }
 
+  control(sessionId: string, t: "new_session" | "end_session"): boolean {
+    return this.#route(sessionId, { t });
+  }
+
   configure(sessionId: string, model?: string, thinking?: ThinkingLevel): boolean {
     return this.#route(sessionId, {
       t: "configure",

@@ -24,7 +24,9 @@ class _Connection extends BrokerConnector {
   ) : super(
         hosts: [name],
         port: 47821,
-        pairingKey: Uint8List(32),
+        deviceKey: Uint8List(32),
+        pairingCode: Uint8List(32),
+        name: 'Phone',
         onStatus: status,
         onMessage: message,
       );
@@ -91,10 +93,14 @@ class _Connection extends BrokerConnector {
 }
 
 PairingPayload _pairing(int n, String name) => PairingPayload.fromJson({
-  'v': 1,
+  'v': 2,
   'p': 47821,
   'k': base64Encode(List.filled(32, n)),
   'h': ['$name.local'],
+  'id': name == 'mac'
+      ? 'b6f535e4-ce71-40b3-ae66-06b102aeeb28'
+      : '34061388-de7b-46f3-b1ae-5015088a2852',
+  'name': '$name.local',
 });
 
 Future<void> _until(bool Function() condition) async {

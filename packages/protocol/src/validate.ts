@@ -13,6 +13,8 @@ const images = v.pipe(
   v.minLength(1),
   v.maxLength(4),
 );
+// 32 bytes in base64: a key, a pairing code or a public key.
+const key = v.pipe(v.string(), v.regex(/^[A-Za-z0-9+/]{43}=$/));
 const answerValue = v.union([
   text,
   v.boolean(),
@@ -24,9 +26,11 @@ const appMessage = v.variant("t", [
   v.object({
     t: v.literal("hello"),
     c: v.string(),
+    e: key,
     client: v.pipe(v.string(), v.maxLength(64)),
     visibleChat: v.optional(v.literal(true)),
   }),
+  v.object({ t: v.literal("enrol"), key, name: v.pipe(v.string(), v.maxLength(64)) }),
   v.object({ t: v.literal("open"), sessionId: id, requestId: v.optional(id) }),
   v.object({ t: v.literal("close") }),
   v.object({
@@ -38,6 +42,8 @@ const appMessage = v.variant("t", [
     images: v.optional(images),
   }),
   v.object({ t: v.literal("abort"), sessionId: id }),
+  v.object({ t: v.literal("new_session"), sessionId: id }),
+  v.object({ t: v.literal("end_session"), sessionId: id }),
   v.object({
     t: v.literal("configure"),
     sessionId: id,
@@ -58,12 +64,12 @@ export const pairingHostIdPattern =
   /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 
 const pairingPayload = v.object({
-  v: v.literal(1),
-  k: v.pipe(v.string(), v.regex(/^[A-Za-z0-9+/]{43}=$/)),
+  v: v.literal(2),
+  k: key,
   p: v.pipe(v.number(), v.integer(), v.minValue(1024), v.maxValue(65_535)),
   h: v.array(v.string()),
-  id: v.optional(v.pipe(v.string(), v.regex(pairingHostIdPattern))),
-  name: v.optional(v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_.-]{1,64}$/))),
+  id: v.pipe(v.string(), v.regex(pairingHostIdPattern)),
+  name: v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_.-]{1,64}$/)),
 });
 
 export function parseAppMessage(input: unknown): AppToBroker | null {

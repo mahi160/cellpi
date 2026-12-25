@@ -1,8 +1,13 @@
 {
   "pairingKey": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=",
   "challenge": "AAECAwQFBgcICQoLDA0ODw==",
-  "helloFrame": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXK9dCAsHrIM2tta1J21rikmkqhEii4bSyMyFMLodU+nLOnC8y4w9G4mehW12tVd9+BwIh7jjm+tW/oIpj93cQ8vV1raVTwDGEoiDQGVMbd3p5s4Q3bynUQ09wdHZLjeaYxnrNcv9a+/SjlcV9/OE=",
-  "helloKey": "uapse2+jQnOl5CiWJF94iwMpLe/DtRmfUGsA/NhAId8=",
-  "appToBroker": "10W6A7twZ+ZbBTAd90QwvNVbmy2PCfQyN9eMAGFUtS8=",
-  "brokerToApp": "mB1UOFNbWazwBXMxL4lvIP/cT+OrOzbKgf7++f36lV4="
+  "brokerSecretKey": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+  "brokerPublicKey": "NYBy1jZYgNGu6jKa35EhODhR7SGijjt16WXQ0s0WYlQ=",
+  "appSecretKey": "QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8=",
+  "appPublicKey": "eaYx7t4b+cmPEgMs3q3Q56B5OY/HhriMyEbsia+FpRo=",
+  "shared": "/mXoXPwRk/LuTUi0nmhH5QJ25frwlo2KDhiSIycSBLA=",
+  "helloKey": "/rnXPdLX3f0msNkMt82Sy1+QM1JY/I2jatsyzdtb7jU=",
+  "helloFrame": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXXy0xbBoK/VcW9gbHJuS8QO5THaD5Z48QegmixmuIwL9CsOlZUOgOoH4dONOqj+mdlM+XuXwGIQuU2y1f+/N9GtRPBY550ds204MbZbqGNUoJQsQNIe/rMjE3e3mhnqTQ7ySYIHBK8BtfLGpHh2QEDhoUgbQlKTAjA2AIuBeR6+NDNTNd6SFCcg0aOxMtA4cpk/BlVZgRdAFFxS7NK4VbtL8=",
+  "appToBroker": "6HTXtzB5vBBxbjJaeIsLBRTzocQHoJshZbUeRF02Nwo=",
+  "brokerToApp": "r4WyFH6X631g4/uvY3zW9p1XZQKFA7PemAdp1YFqmGM="
 }

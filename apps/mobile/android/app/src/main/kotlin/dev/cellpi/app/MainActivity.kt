@@ -1,5 +1,6 @@
 package dev.cellpi.app
 
+import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Bitmap
@@ -10,6 +11,7 @@ import android.graphics.Matrix
 import android.media.ExifInterface
 import android.net.Uri
 import android.provider.Settings
+import android.speech.RecognizerIntent
 import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -20,6 +22,7 @@ import java.io.File
 import kotlin.concurrent.thread
 
 private const val PICK_IMAGES = 1
+private const val LISTEN = 2
 private const val MAX_IMAGES = 4
 private const val MAX_SIDE = 1568
 // Keeps the base64 form under the protocol's 1,500,000 characters.
@@ -27,6 +30,7 @@ private const val MAX_BYTES = 1_100_000
 
 class MainActivity : FlutterActivity() {
     private var picking: MethodChannel.Result? = null
+    private var listening: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -35,6 +39,7 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "version" -> result.success(packageManager.getPackageInfo(packageName, 0).versionName)
                     "cacheDir" -> result.success(cacheDir.path)
+                    "model" -> result.success(android.os.Build.MODEL)
                     "canInstall" -> {
                         val allowed = packageManager.canRequestPackageInstalls()
                         if (!allowed) {
@@ -60,6 +65,10 @@ class MainActivity : FlutterActivity() {
                     else -> result.notImplemented()
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.cellpi/speech")
+            .setMethodCallHandler { call, result ->
+                if (call.method == "listen") listen(result) else result.notImplemented()
+            }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.cellpi/images")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -77,6 +86,22 @@ class MainActivity : FlutterActivity() {
             }
     }
 
+    private fun listen(result: MethodChannel.Result) {
+        if (listening != null) return result.success(null)
+        try {
+            startActivityForResult(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(
+                    RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                    RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                ),
+                LISTEN,
+            )
+            listening = result
+        } catch (error: ActivityNotFoundException) {
+            result.error("speech", error.message, null)
+        }
+    }
+
     private fun pick(result: MethodChannel.Result) {
         if (picking != null) return result.success(emptyList<ByteArray>())
         picking = result
@@ -91,6 +116,11 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LISTEN) {
+            val heard = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
+            listening?.success(if (resultCode == RESULT_OK) heard else null)
+            listening = null
+        }
         if (requestCode != PICK_IMAGES) return
         val result = picking ?: return
         picking = null

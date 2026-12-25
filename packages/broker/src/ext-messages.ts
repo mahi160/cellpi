@@ -11,6 +11,7 @@ const sessionInfo = v.object({
   model: v.nullable(v.string()),
   thinking: v.optional(thinking),
   images: v.optional(v.literal(true)),
+  control: v.optional(v.literal(true)),
 });
 const status = v.picklist(["idle", "working", "waiting", "error"]);
 const item = v.object({
@@ -76,6 +77,8 @@ const message = v.variant("t", [
     durationMs: v.number(),
   }),
   v.object({ t: v.literal("pair"), requestId: v.string() }),
+  v.object({ t: v.literal("devices"), requestId: v.string() }),
+  v.object({ t: v.literal("revoke"), requestId: v.string(), name: v.string() }),
   v.object({
     t: v.literal("prompt_result"),
     requestId: v.string(),

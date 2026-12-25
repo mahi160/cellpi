@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parsePairingPayload } from "@cellpi/protocol";
+import { newKey, parsePairingPayload } from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import { createPairing } from "./pairing.ts";
 import { resolvePaths } from "./paths.ts";
@@ -35,13 +35,13 @@ test.each([
   expect(commands).toEqual([["tailscale", "status", "--json"]]);
 });
 
-test("keeps broker identity when a restarted broker rotates its pairing key", async () => {
+test("keeps broker identity when a restarted broker makes a new code", async () => {
   const home = mkdtempSync(join(tmpdir(), "cellpi-"));
   const paths = resolvePaths(home);
   const options = { paths, platform: "linux" as const, run: async () => "{}" };
   try {
-    const initial = await createPairing(options).handlePair("initial", () => {});
-    const restarted = await createPairing(options).handlePair("restarted", () => {});
+    const initial = await createPairing(options).handlePair("initial");
+    const restarted = await createPairing(options).handlePair("restarted");
     expect(parsePairingPayload(initial.payload)).toEqual(initial.payload);
     expect(initial.payload).toEqual(
       expect.objectContaining({ id: expect.any(String), name: expect.any(String) }),
@@ -49,6 +49,29 @@ test("keeps broker identity when a restarted broker rotates its pairing key", as
     expect(restarted.payload.id).toBe(initial.payload.id);
     expect(restarted.payload.k).not.toBe(initial.payload.k);
     expect(statSync(join(paths.configDir, "host-id")).mode & 0o777).toBe(0o600);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("a code expires, names stay unique and revoking all clears the code", () => {
+  const home = mkdtempSync(join(tmpdir(), "cellpi-"));
+  let time = Date.parse("2030-01-01T00:00:00Z");
+  const pairing = createPairing({ paths: resolvePaths(home), now: () => time });
+  const device = () => Buffer.from(newKey()).toString("base64");
+  try {
+    const stale = pairing.newCode();
+    time += 10 * 60_000;
+    expect(pairing.candidates()).toEqual([]);
+    expect(pairing.enrol(stale, device(), "Pixel")).toBeNull();
+
+    expect(pairing.enrol(pairing.newCode(), device(), "Pixel 8")?.name).toBe("Pixel-8");
+    expect(pairing.enrol(pairing.newCode(), device(), "Pixel 8")?.name).toBe("Pixel-8-2");
+    expect(pairing.enrol(pairing.newCode(), device(), "all")?.name).toBe("all-2");
+
+    pairing.newCode();
+    expect(pairing.revoke("all").names).toHaveLength(3);
+    expect(pairing.candidates()).toEqual([]);
   } finally {
     rmSync(home, { recursive: true, force: true });
   }

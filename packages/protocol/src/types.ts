@@ -13,6 +13,8 @@ export type SessionInfo = {
   model: string | null;
   thinking?: ThinkingLevel;
   images?: true;
+  /** This extension accepts new_session and end_session. */
+  control?: true;
 };
 
 export type PromptImage = { mimeType: "image/jpeg"; data: string };
@@ -56,13 +58,16 @@ export type QuestionnaireItem = {
 export type AnswerValue = string | boolean | { id: string; value: string; label: string }[] | null;
 
 export type PairingPayload = {
-  v: 1;
+  v: 2;
+  /** The one-time pairing code. */
   k: string;
   p: number;
   h: string[];
-  id?: string;
-  name?: string;
+  id: string;
+  name: string;
 };
+
+export type PairedDevice = { name: string; addedAt: string; lastSeen: string };
 
 export type SlashCommand = {
   name: string;
@@ -88,6 +93,8 @@ export type ExtToBroker =
   | { t: "question_closed"; questionId: string }
   | { t: "settled"; outcome: "done" | "error" | "aborted"; preview: string; durationMs: number }
   | { t: "pair"; requestId: string }
+  | { t: "devices"; requestId: string }
+  | { t: "revoke"; requestId: string; name: string }
   | { t: "prompt_result"; requestId: string; error?: string };
 
 export type BrokerToExt =
@@ -100,12 +107,18 @@ export type BrokerToExt =
       images?: PromptImage[];
     }
   | { t: "abort" }
+  | { t: "new_session" }
+  | { t: "end_session" }
   | { t: "configure"; model?: string; thinking?: ThinkingLevel }
   | { t: "answer"; questionId: string; value: AnswerValue }
-  | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload };
+  | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload }
+  | { t: "paired"; name: string }
+  | { t: "devices_result"; requestId: string; devices: PairedDevice[] }
+  | { t: "revoke_result"; requestId: string; removed: string[] };
 
 export type AppToBroker =
-  | { t: "hello"; c: string; client: string; visibleChat?: true }
+  | { t: "hello"; c: string; e: string; client: string; visibleChat?: true }
+  | { t: "enrol"; key: string; name: string }
   | { t: "open"; sessionId: string; requestId?: string }
   | { t: "close" }
   | {
@@ -117,13 +130,16 @@ export type AppToBroker =
       images?: PromptImage[];
     }
   | { t: "abort"; sessionId: string }
+  | { t: "new_session"; sessionId: string }
+  | { t: "end_session"; sessionId: string }
   | { t: "configure"; sessionId: string; model?: string; thinking?: ThinkingLevel }
   | { t: "answer"; sessionId: string; questionId: string; value: AnswerValue }
   | { t: "folders"; requestId: string; query: string }
   | { t: "start"; requestId: string; path: string; trust?: true };
 
 export type BrokerToApp =
-  | { t: "challenge"; v: 1; c: string }
+  | { t: "challenge"; v: 2; c: string; e: string }
+  | { t: "enrolled" }
   | { t: "sessions"; sessions: SessionSummary[]; visibleChat?: true; canStart?: true }
   | { t: "folders_result"; requestId: string; folders: string[] }
   | { t: "start_result"; requestId: string; sessionId?: string; error?: string; needsTrust?: true }

@@ -20,30 +20,36 @@ const attachUi = 'cellpi.attach';
 const reloadHosts = 'cellpi.reloadHosts';
 const retryHosts = 'cellpi.retry';
 
-typedef HostConnector = BrokerConnector Function(
+/// Null for a host that must be paired again.
+typedef HostConnector = BrokerConnector? Function(
   SavedHost host,
   void Function(BrokerStatus) status,
   void Function(JsonMap) message,
 );
 
-BrokerConnector _connect(
+BrokerConnector? _connect(
   SavedHost host,
   void Function(BrokerStatus) status,
   void Function(JsonMap) message,
-) => BrokerConnector(
-  hosts: host.payload.hosts,
-  port: host.payload.port,
-  pairingKey: decodeBase64(host.payload.key),
-  onStatus: status,
-  onMessage: message,
-  discover: discoverBrokers,
-);
+) => switch (host.pairing) {
+  (:final payload, :final deviceKey, :final model) => BrokerConnector(
+    hosts: payload.hosts,
+    port: payload.port,
+    deviceKey: decodeBase64(deviceKey),
+    pairingCode: decodeBase64(payload.key),
+    name: model,
+    onStatus: status,
+    onMessage: message,
+    discover: discoverBrokers,
+  ),
+  null => null,
+};
 
 class _Peer {
   _Peer(this.host);
 
   SavedHost host;
-  late final BrokerConnector connector;
+  late final BrokerConnector? connector;
   BrokerStatus status = (state: BrokerState.connecting, host: null);
   JsonMap? sessions;
   bool synced = false;
@@ -98,7 +104,7 @@ class CellPiTask extends TaskHandler {
         if (current[peer.id]?.pairingRevision != peer.revision) {
           _peers.remove(peer.id);
           if (_visible?.peer == peer) _visible = null;
-          peer.connector.stop();
+          peer.connector?.stop();
           FlutterForegroundTask.sendDataToMain({
             'type': 'hostRemoved',
             'hostId': peer.id,
@@ -120,7 +126,7 @@ class CellPiTask extends TaskHandler {
           continue;
         }
         final peer = _peers[host.id] = _Peer(host);
-        peer.connector = _connectHost(
+        final connector = peer.connector = _connectHost(
           host,
           (status) {
             if (_peers[host.id] == peer && !_destroyed) {
@@ -139,8 +145,11 @@ class CellPiTask extends TaskHandler {
             if (_peers[host.id] == peer && !_destroyed) _forward(peer, message);
           },
         );
+        if (connector == null) {
+          peer.status = (state: BrokerState.needsPairing, host: null);
+        }
         _sendStatus(peer);
-        unawaited(peer.connector.run());
+        if (connector != null) unawaited(connector.run());
       }
       if (_peers.isEmpty) {
         _emitEmpty(BrokerState.notPaired);
@@ -162,6 +171,11 @@ class CellPiTask extends TaskHandler {
     final online = _peers.values.where((peer) => peer.connected).length;
     final text = switch ((online, _peers.length)) {
       (_, 0) => 'Not connected',
+      _
+          when _peers.values.every(
+            (peer) => peer.status.state == BrokerState.needsPairing,
+          ) =>
+        'Open CellPi to pair again',
       (0, _) => 'Searching for hosts…',
       (1, 1) => 'Connected · ${_peers.values.single.host.name}',
       _ => '$online of ${_peers.length} hosts connected',
@@ -272,7 +286,7 @@ class CellPiTask extends TaskHandler {
     }
     if (data == retryHosts || data == attachUi) {
       for (final peer in _peers.values) {
-        peer.connector.retryNow();
+        peer.connector?.retryNow();
       }
       if (data == retryHosts) return;
     }
@@ -310,21 +324,25 @@ class CellPiTask extends TaskHandler {
         case final OpenMessage message:
           if (_visible?.peer != peer) _closeVisible();
           _visible = (peer: peer, sessionId: message.sessionId);
-          peer.connector.send(message);
+          peer.connector?.send(message);
         case CloseMessage():
           if (_visible?.peer == peer) _closeVisible();
         case final PromptMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
         case final AbortMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
+        case final NewSessionMessage message:
+          peer.connector?.send(message);
+        case final EndSessionMessage message:
+          peer.connector?.send(message);
         case final ConfigureMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
         case final AnswerMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
         case final FoldersMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
         case final StartMessage message:
-          peer.connector.send(message);
+          peer.connector?.send(message);
         default:
           break;
       }
@@ -356,7 +374,7 @@ class CellPiTask extends TaskHandler {
           case final AnswerMessage answer
           when answer.sessionId == target.sessionId &&
               answer.questionId == target.questionId) {
-        peer.connector.send(answer);
+        peer.connector?.send(answer);
       }
     } on PlatformException {
       return;
@@ -371,7 +389,7 @@ class CellPiTask extends TaskHandler {
     final peer = _visible?.peer;
     _visible = null;
     if (peer?.sessions?['visibleChat'] == true) {
-      peer?.connector.send(const CloseMessage());
+      peer?.connector?.send(const CloseMessage());
     }
   }
 
@@ -387,8 +405,14 @@ class CellPiTask extends TaskHandler {
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _destroyed = true;
     for (final peer in _peers.values) {
-      peer.connector.stop();
-      _sendStatus(peer, status: (state: BrokerState.disconnected, host: null));
+      peer.connector?.stop();
+      _sendStatus(
+        peer,
+        // Stopping the service does not change that a host needs pairing.
+        status: peer.connector == null
+            ? null
+            : (state: BrokerState.disconnected, host: null),
+      );
     }
     _peers.clear();
     final port = _port;

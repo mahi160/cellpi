@@ -4,6 +4,7 @@ import {
   deriveHelloKey,
   deriveTrafficKeys,
   newChallenge,
+  newEphemeral,
   newKey,
   open,
   seal,
@@ -14,27 +15,44 @@ import dartFixture from "../fixtures/crypto-from-dart.json" with { type: "json" 
 import fixture from "../fixtures/crypto.json" with { type: "json" };
 import handshake from "../fixtures/handshake.json" with { type: "json" };
 
+const secret = (key: string) => newEphemeral(Buffer.from(key, "base64"));
+const fixtureHelloKey = () =>
+  deriveHelloKey(
+    Buffer.from(handshake.pairingKey, "base64"),
+    handshake.challenge,
+    handshake.brokerPublicKey,
+  );
+
 test("derives the hello key and separate traffic keys from the shared vector", () => {
-  const helloKey = deriveHelloKey(Buffer.from(handshake.pairingKey, "base64"), handshake.challenge);
+  const helloKey = fixtureHelloKey();
   expect(Buffer.from(helloKey).toString("base64")).toBe(handshake.helloKey);
   expect(open(helloKey, handshake.helloFrame)).toMatchObject({
     seq: 1,
-    msg: { t: "hello", c: handshake.challenge },
+    msg: { t: "hello", c: handshake.challenge, e: handshake.appPublicKey },
   });
-  const keys = deriveTrafficKeys(helloKey, handshake.helloFrame);
+  const shared = secret(handshake.brokerSecretKey).shared(handshake.appPublicKey);
+  expect(Buffer.from(shared).toString("base64")).toBe(handshake.shared);
+  expect(secret(handshake.appSecretKey).shared(handshake.brokerPublicKey)).toEqual(shared);
+  const keys = deriveTrafficKeys(helloKey, handshake.helloFrame, shared);
   expect(Buffer.from(keys.appToBroker).toString("base64")).toBe(handshake.appToBroker);
   expect(Buffer.from(keys.brokerToApp).toString("base64")).toBe(handshake.brokerToApp);
 });
 
 test("a fresh hello nonce rejects old broker replies even with the same challenge", () => {
-  const helloKey = deriveHelloKey(Buffer.from(handshake.pairingKey, "base64"), handshake.challenge);
-  const previous = deriveTrafficKeys(helloKey, handshake.helloFrame);
+  const helloKey = fixtureHelloKey();
+  const shared = Buffer.from(handshake.shared, "base64");
+  const previous = deriveTrafficKeys(helloKey, handshake.helloFrame, shared);
   const reply = seal(previous.brokerToApp, { seq: 1, msg: { t: "sessions", sessions: [] } });
   const newHello = seal(helloKey, {
     seq: 1,
-    msg: { t: "hello", c: handshake.challenge, client: "cellpi-android/fixture" },
+    msg: {
+      t: "hello",
+      c: handshake.challenge,
+      e: handshake.appPublicKey,
+      client: "cellpi-android/fixture",
+    },
   });
-  const current = deriveTrafficKeys(helloKey, newHello);
+  const current = deriveTrafficKeys(helloKey, newHello, shared);
   expect(open(current.brokerToApp, reply)).toBeNull();
   expect(open(previous.appToBroker, reply)).toBeNull();
 });

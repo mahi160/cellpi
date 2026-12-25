@@ -382,6 +382,9 @@ class CellPiStore {
         values
             .where((s) => s.state == BrokerState.retryingHandshake)
             .firstOrNull ??
+        values.where((s) => s.state == BrokerState.outdated).firstOrNull ??
+        // A host still being reached says more than one waiting to be paired.
+        values.where((s) => s.state != BrokerState.needsPairing).firstOrNull ??
         values.firstOrNull ??
         (state: BrokerState.notPaired, host: null);
     _connection.value = next;
@@ -514,6 +517,7 @@ class CellPiStore {
       ):
         _settlePrompt(sessionId, requestId, outcome, error);
       case ChallengeMessage() ||
+          EnrolledMessage() ||
           FoldersResultMessage() ||
           StartResultMessage() ||
           ErrorMessage() ||
@@ -744,6 +748,23 @@ class CellPiStore {
   }
 
   void abort(String sessionId) => _send(AbortMessage(sessionId));
+
+  /// Both are false when the host is not connected, so nothing was sent.
+  bool newSession(String sessionId) => _send(NewSessionMessage(sessionId));
+  bool endSession(String sessionId) => _send(EndSessionMessage(sessionId));
+
+  /// The session that replaced [sessionId] in the pi process [pid].
+  String? successorOf(String sessionId, int pid) {
+    final hostId = splitSessionId(sessionId)?.hostId;
+    for (final session in _sessions) {
+      if (session.pid == pid &&
+          session.id != sessionId &&
+          splitSessionId(session.id)?.hostId == hostId) {
+        return session.id;
+      }
+    }
+    return null;
+  }
 
   void configure(String sessionId, {String? model, String? thinking}) => _send(
     ConfigureMessage(sessionId, model: model, thinking: thinking),

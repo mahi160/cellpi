@@ -5,6 +5,7 @@ import '../protocol/input_limits.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
 import '../state/prompt_images.dart';
+import '../state/speech.dart';
 import '../ui/theme.dart';
 
 class Composer extends StatefulWidget {
@@ -140,6 +141,40 @@ class _ComposerState extends State<Composer> {
       error = "Couldn't read that image.";
     }
     if (mounted) setState(() => _attachError = error);
+  }
+
+  Future<void> _dictate() async {
+    // Another session's draft may be on screen by the time the dialog closes.
+    final draft = _text;
+    String? error;
+    try {
+      final heard = (await dictate())?.trim() ?? '';
+      if (!mounted || heard.isEmpty) return;
+      _insert(draft, heard);
+    } on PlatformException {
+      error = 'No speech recognition on this phone.';
+    }
+    if (mounted) setState(() => _attachError = error);
+  }
+
+  static void _insert(TextEditingController draft, String words) {
+    final text = draft.text;
+    final selection = draft.selection.isValid
+        ? draft.selection
+        : TextSelection.collapsed(offset: text.length);
+    final before = selection.textBefore(text);
+    final after = selection.textAfter(text);
+    final gap = RegExp(r'\s');
+    final lead = before.isEmpty || gap.hasMatch(before[before.length - 1])
+        ? ''
+        : ' ';
+    final tail = after.isEmpty || gap.hasMatch(after[0]) ? '' : ' ';
+    draft.value = TextEditingValue(
+      text: '$before$lead$words$tail$after',
+      selection: TextSelection.collapsed(
+        offset: before.length + lead.length + words.length,
+      ),
+    );
   }
 
   Widget _thumbnails() => SingleChildScrollView(
@@ -312,6 +347,11 @@ class _ComposerState extends State<Composer> {
                   onSubmitted: (_) => _send(),
                   decoration: InputDecoration(
                     hintText: widget.connected ? 'Message pi' : 'Disconnected',
+                    suffixIcon: IconButton(
+                      tooltip: 'Dictate',
+                      icon: const Icon(Icons.mic_none),
+                      onPressed: widget.connected ? _dictate : null,
+                    ),
                     helperText: widget.sending ? 'Sending…' : null,
                     errorText:
                         textLimitError(_text.text.trim()) ??

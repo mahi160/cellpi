@@ -83,13 +83,33 @@ class _ReadOnlyStorage extends TestFlutterSecureStoragePlatform {
   }) async => throw PlatformException(code: 'full');
 }
 
+const _macId = 'b6f535e4-ce71-40b3-ae66-06b102aeeb28';
+
+/// Storage holding one paired host, with local ID and revision `legacy`.
+Map<String, String> _saved(String code) => {
+  'savedHosts': jsonEncode({
+    'version': 1,
+    'hosts': [
+      {
+        'id': 'legacy',
+        'revision': 'legacy',
+        'payload': jsonDecode(code),
+        'device': base64Encode(List.filled(32, 9)),
+        'model': 'Phone',
+      },
+    ],
+  }),
+};
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final code = jsonEncode({
-    'v': 1,
+    'v': 2,
     'k': base64Encode(List.filled(32, 0)),
     'p': 47821,
     'h': ['mac.local'],
+    'id': _macId,
+    'name': 'mac.local',
   });
   final alert = NotificationResponse(
     notificationResponseType: NotificationResponseType.selectedNotification,
@@ -151,7 +171,7 @@ void main() {
   testWidgets('connection feedback guides retries, stop and recovery', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     await tester.pumpWidget(
       MainApp(startAlerts: ({required onResponse}) async => null),
     );
@@ -265,13 +285,15 @@ void main() {
   testWidgets('re-pairing keeps the old pairing until a new code is saved', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     final newKey = base64Encode(List.filled(32, 1));
     final newCode = jsonEncode({
-      'v': 1,
+      'v': 2,
       'k': newKey,
       'p': 47821,
       'h': ['mac.local'],
+      'id': _macId,
+      'name': 'mac.local',
     });
     await tester.pumpWidget(
       MainApp(startAlerts: ({required onResponse}) async => null),
@@ -338,7 +360,7 @@ void main() {
     expect(find.text('Not a CellPi pairing code'), findsOneWidget);
     await expectUntouched();
 
-    FlutterSecureStoragePlatform.instance = _ReadOnlyStorage({'pairing': code});
+    FlutterSecureStoragePlatform.instance = _ReadOnlyStorage(_saved(code));
     await scan(newCode);
     expect(find.text('Could not complete pairing.'), findsOneWidget);
     await expectUntouched();
@@ -347,7 +369,7 @@ void main() {
     expect(find.text('Could not complete pairing.'), findsNothing);
     expect(find.text('project'), findsOneWidget);
 
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     await repair('Continue');
     await scan(newCode);
     expect(find.byType(PairScreen), findsNothing);
@@ -366,12 +388,14 @@ void main() {
   testWidgets('alerts reuse one chat but separate identical sessions on other hosts', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     final linux = await savedHosts.add(parsePairingCode(jsonEncode({
-      'v': 1,
+      'v': 2,
       'k': base64Encode(List.filled(32, 2)),
       'p': 47821,
       'h': ['linux.local'],
+      'id': '34061388-de7b-46f3-b1ae-5015088a2852',
+      'name': 'linux.local',
     }))!);
     await tester.pumpWidget(
       MainApp(
@@ -519,9 +543,9 @@ void main() {
   });
 
   testWidgets('manage hosts adds Linux without replacing the Mac', (tester) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     final linuxCode = jsonEncode({
-      'v': 1,
+      'v': 2,
       'k': base64Encode(List.filled(32, 3)),
       'p': 47821,
       'h': ['ubuntu.example.ts.net'],
@@ -587,7 +611,7 @@ void main() {
   });
 
   testWidgets('appearance follows Android until an override is saved', (tester) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     Future<void> launch() async {
@@ -629,7 +653,7 @@ void main() {
   testWidgets('the first host added after removing all starts the service', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     await tester.pumpWidget(
       MainApp(startAlerts: ({required onResponse}) async => null),
     );
@@ -657,7 +681,7 @@ void main() {
   testWidgets('a failed startup retries without reopening the app', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     serviceRunning = false;
     failStart = true;
     await tester.pumpWidget(
@@ -725,7 +749,7 @@ void main() {
   testWidgets('launch alert waits for existing pairing to initialize', (
     tester,
   ) async {
-    FlutterSecureStorage.setMockInitialValues({'pairing': code});
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
     final ready = Completer<bool>();
     serviceCheck = ready.future;
     final questionAlert = NotificationResponse(

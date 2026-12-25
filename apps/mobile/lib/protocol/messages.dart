@@ -12,6 +12,7 @@ sealed class BrokerMessage {
     try {
       return switch (json['t']) {
         'challenge' => ChallengeMessage.fromJson(json),
+        'enrolled' => const EnrolledMessage(),
         'sessions' => SessionsMessage(
           json.readList(
             'sessions',
@@ -86,16 +87,26 @@ sealed class BrokerMessage {
 }
 
 final class ChallengeMessage extends BrokerMessage {
-  const ChallengeMessage(this.challenge);
+  const ChallengeMessage(this.challenge, this.brokerKey);
   final String challenge;
+
+  /// The broker's X25519 public key for this connection.
+  final String brokerKey;
 
   factory ChallengeMessage.fromJson(JsonMap json) {
     final value = json.read<String>('c');
-    if (json.read<int>('v') != 1 || decodeBase64(value).length != 16) {
+    final brokerKey = json.read<String>('e');
+    if (json.read<int>('v') != 2 ||
+        decodeBase64(value).length != 16 ||
+        decodeBase64(brokerKey).length != 32) {
       throw const FormatException('Invalid challenge');
     }
-    return ChallengeMessage(value);
+    return ChallengeMessage(value, brokerKey);
   }
+}
+
+final class EnrolledMessage extends BrokerMessage {
+  const EnrolledMessage();
 }
 
 final class SessionsMessage extends BrokerMessage {
@@ -230,8 +241,13 @@ sealed class AppMessage {
       return switch (json['t']) {
         'hello' => HelloMessage(
           json.read<String>('c'),
+          json.read<String>('e'),
           json.read<String>('client'),
           visibleChat: json.readOptional<bool>('visibleChat') == true,
+        ),
+        'enrol' => EnrolMessage(
+          json.read<String>('key'),
+          json.read<String>('name'),
         ),
         'open' => OpenMessage(
           json.read<String>('sessionId'),
@@ -250,6 +266,8 @@ sealed class AppMessage {
               : const [],
         ),
         'abort' => AbortMessage(json.read<String>('sessionId')),
+        'new_session' => NewSessionMessage(json.read<String>('sessionId')),
+        'end_session' => EndSessionMessage(json.read<String>('sessionId')),
         'configure' => ConfigureMessage(
           json.read<String>('sessionId'),
           model: json.readOptional<String>('model'),
@@ -280,8 +298,14 @@ sealed class AppMessage {
 }
 
 final class HelloMessage extends AppMessage {
-  const HelloMessage(this.challenge, this.client, {this.visibleChat = false});
+  const HelloMessage(
+    this.challenge,
+    this.ephemeral,
+    this.client, {
+    this.visibleChat = false,
+  });
   final String challenge;
+  final String ephemeral;
   final String client;
   final bool visibleChat;
 
@@ -289,9 +313,19 @@ final class HelloMessage extends AppMessage {
   JsonMap toJson() => {
     't': 'hello',
     'c': challenge,
+    'e': ephemeral,
     'client': client,
     if (visibleChat) 'visibleChat': true,
   };
+}
+
+final class EnrolMessage extends AppMessage {
+  const EnrolMessage(this.key, this.name);
+  final String key;
+  final String name;
+
+  @override
+  JsonMap toJson() => {'t': 'enrol', 'key': key, 'name': name};
 }
 
 final class OpenMessage extends AppMessage {
@@ -350,6 +384,22 @@ final class AbortMessage extends AppMessage {
 
   @override
   JsonMap toJson() => {'t': 'abort', 'sessionId': sessionId};
+}
+
+final class NewSessionMessage extends AppMessage {
+  const NewSessionMessage(this.sessionId);
+  final String sessionId;
+
+  @override
+  JsonMap toJson() => {'t': 'new_session', 'sessionId': sessionId};
+}
+
+final class EndSessionMessage extends AppMessage {
+  const EndSessionMessage(this.sessionId);
+  final String sessionId;
+
+  @override
+  JsonMap toJson() => {'t': 'end_session', 'sessionId': sessionId};
 }
 
 final class ConfigureMessage extends AppMessage {

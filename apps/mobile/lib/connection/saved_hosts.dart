@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:math';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../protocol/json.dart';
@@ -15,18 +16,40 @@ PairingPayload? parsePairingCode(String code) {
   }
 }
 
+/// The name this phone gives the broker when it enrols.
+Future<String> phoneModel() async {
+  try {
+    final model = await const MethodChannel('dev.cellpi/update')
+        .invokeMethod<String>('model');
+    if (model != null && model.trim().isNotEmpty) {
+      return model.length > 64 ? model.substring(0, 64) : model;
+    }
+  } catch (_) {
+    // Pairing does not depend on the name.
+  }
+  return 'Android phone';
+}
+
+typedef Pairing = ({PairingPayload payload, String deviceKey, String model});
+
 class SavedHost {
-  const SavedHost({
+  const SavedHost._({
     required this.id,
     required this.pairingRevision,
-    required this.payload,
+    required this._payload,
+    this.pairing,
     this.customName,
     this.color = 0,
   });
 
   final String id;
   final String pairingRevision;
-  final PairingPayload payload;
+
+  /// As stored, so an entry from an older version survives rewrites.
+  final JsonMap _payload;
+
+  /// Null when the entry predates device keys and must be paired again.
+  final Pairing? pairing;
   final String? customName;
 
   /// The device colour slot, below [deviceColors].
@@ -34,20 +57,37 @@ class SavedHost {
 
   static const deviceColors = 4;
 
-  String get name => customName ?? payload.name ?? payload.hosts.first;
+  bool get needsPairing => pairing == null;
+  String? get hostId => _payload.readOptional<String>('id');
+  String get name =>
+      customName ??
+      _payload.readOptional<String>('name') ??
+      _payload.readList('h', jsonString).first;
 
   /// Entries saved without a colour read as -1 until [_colored] fills them.
   factory SavedHost._fromJson(JsonMap json) {
     final id = json.read<String>('id');
     final revision = json.read<String>('revision');
-    final payload = PairingPayload.fromJson(jsonObject(json['payload']));
-    if (id.isEmpty || revision.isEmpty || payload.hosts.isEmpty) {
+    final payload = jsonObject(json['payload']);
+    payload.readOptional<String>('id');
+    payload.readOptional<String>('name');
+    if (id.isEmpty ||
+        revision.isEmpty ||
+        payload.readList('h', jsonString).isEmpty) {
       throw const FormatException('Invalid saved host');
     }
-    return SavedHost(
+    final deviceKey = json.readOptional<String>('device');
+    return SavedHost._(
       id: id,
       pairingRevision: revision,
       payload: payload,
+      pairing: deviceKey != null && payload['v'] == 2
+          ? (
+              payload: PairingPayload.fromJson(payload),
+              deviceKey: deviceKey,
+              model: json.read<String>('model'),
+            )
+          : null,
       customName: json.readOptional<String>('name'),
       color: switch (json.readOptional<int>('color')) {
         final color? when color >= 0 && color < deviceColors => color,
@@ -56,18 +96,23 @@ class SavedHost {
     );
   }
 
-  SavedHost _withColor(int color) => SavedHost(
+  SavedHost _with({String? customName, int? color}) => SavedHost._(
     id: id,
     pairingRevision: pairingRevision,
-    payload: payload,
-    customName: customName,
-    color: color,
+    payload: _payload,
+    pairing: pairing,
+    customName: customName ?? this.customName,
+    color: color ?? this.color,
   );
 
   JsonMap _toJson() => {
     'id': id,
     'revision': pairingRevision,
-    'payload': payload.toJson(),
+    'payload': _payload,
+    if (pairing case (:final deviceKey, :final model, payload: _)) ...{
+      'device': deviceKey,
+      'model': model,
+    },
     if (customName != null) 'name': customName,
     'color': color,
   };
@@ -79,36 +124,45 @@ enum SavedHostIssue implements Exception {
   invalidName,
   invalidPairing,
   wrongHost,
-  confirmLegacyIdentity,
 }
 
 class SavedHostStore {
   SavedHostStore([this._storage = const FlutterSecureStorage()]);
 
   static const _key = 'savedHosts';
-  static const _legacyKey = 'pairing';
   final FlutterSecureStorage _storage;
   final _random = Random.secure();
   Future<void>? _pending;
 
-  Future<List<SavedHost>> load() async => (await _read()).hosts;
-
-  Future<List<SavedHost>> migrate() => _serialize(() async {
-    final current = await _read();
-    if (current.legacy) await _write(current.hosts);
-    if ((current.legacy || await _storage.read(key: _key) != null) &&
-        await _storage.read(key: _legacyKey) != null) {
-      await _storage.delete(key: _legacyKey);
+  Future<List<SavedHost>> load() async {
+    final raw = await _storage.read(key: _key);
+    if (raw == null) return const [];
+    final json = jsonObject(jsonDecode(raw));
+    if (json.read<int>('version') != 1) {
+      throw const FormatException('Unsupported saved-host version');
     }
-    return current.hosts;
-  });
+    final hosts = json.readList(
+      'hosts',
+      (entry) => SavedHost._fromJson(jsonObject(entry)),
+    );
+    return List.unmodifiable(_colored(hosts));
+  }
 
-  Future<SavedHost> add(PairingPayload payload) => _change((hosts) {
-    _checkPairing(hosts, payload);
-    final host = _newHost(payload, _freeColor(hosts));
-    hosts.add(host);
-    return host;
-  });
+  Future<SavedHost> add(PairingPayload payload) async {
+    final model = await phoneModel();
+    return _change((hosts) {
+      _checkPairing(hosts, payload);
+      final host = SavedHost._(
+        id: _newId(),
+        pairingRevision: _newId(),
+        payload: payload.toJson(),
+        pairing: _pair(payload, model),
+        color: _freeColor(hosts),
+      );
+      hosts.add(host);
+      return host;
+    });
+  }
 
   Future<SavedHost> rename(String id, String name) => _change((hosts) {
     final index = _index(hosts, id);
@@ -116,29 +170,29 @@ class SavedHostStore {
     if (trimmed.isEmpty || trimmed.length > 64) {
       throw SavedHostIssue.invalidName;
     }
-    final current = hosts[index];
-    return hosts[index] = SavedHost(
-      id: current.id,
-      pairingRevision: current.pairingRevision,
-      payload: current.payload,
-      customName: trimmed,
-      color: current.color,
-    );
+    return hosts[index] = hosts[index]._with(customName: trimmed);
   });
 
-  Future<SavedHost> repair(
-    String id,
-    PairingPayload payload, {
-    bool confirmLegacyIdentity = false,
-  }) => _change((hosts) {
-    final index = _index(hosts, id);
-    _checkPairing(hosts, payload, except: id);
-    return hosts[index] = _replacement(
-      hosts[index],
-      payload,
-      confirmLegacyIdentity,
-    );
-  });
+  Future<SavedHost> repair(String id, PairingPayload payload) async {
+    final model = await phoneModel();
+    return _change((hosts) {
+      final index = _index(hosts, id);
+      _checkPairing(hosts, payload, except: id);
+      final current = hosts[index];
+      final knownId = current.hostId;
+      if (knownId != null && knownId != payload.hostId) {
+        throw SavedHostIssue.wrongHost;
+      }
+      return hosts[index] = SavedHost._(
+        id: current.id,
+        pairingRevision: _newId(),
+        payload: payload.toJson(),
+        pairing: _pair(payload, model),
+        customName: current.customName,
+        color: current.color,
+      );
+    });
+  }
 
   Future<void> remove(String id) => _change((hosts) {
     hosts.removeAt(_index(hosts, id));
@@ -167,35 +221,11 @@ class SavedHostStore {
     return next;
   }
 
-  Future<({List<SavedHost> hosts, bool legacy})> _read() async {
-    final raw = await _storage.read(key: _key);
-    if (raw != null) {
-      final json = jsonObject(jsonDecode(raw));
-      if (json.read<int>('version') != 1) {
-        throw const FormatException('Unsupported saved-host version');
-      }
-      final hosts = json.readList(
-        'hosts',
-        (entry) => SavedHost._fromJson(jsonObject(entry)),
-      );
-      return (hosts: List<SavedHost>.unmodifiable(_colored(hosts)), legacy: false);
-    }
-    final legacy = await _storage.read(key: _legacyKey);
-    final payload = legacy == null ? null : parsePairingCode(legacy);
-    if (payload == null) return (hosts: const <SavedHost>[], legacy: false);
-    return (
-      hosts: [
-        SavedHost(id: 'legacy', pairingRevision: 'legacy', payload: payload),
-      ],
-      legacy: true,
-    );
-  }
-
   static List<SavedHost> _colored(List<SavedHost> hosts) {
     final result = [...hosts];
     for (var i = 0; i < result.length; i++) {
       if (result[i].color < 0) {
-        result[i] = result[i]._withColor(_freeColor(result));
+        result[i] = result[i]._with(color: _freeColor(result));
       }
     }
     return result;
@@ -230,44 +260,20 @@ class SavedHostStore {
     String? except,
   }) {
     if (payload.hosts.isEmpty) throw SavedHostIssue.invalidPairing;
-    final hostId = payload.hostId;
     if (hosts.any(
       (host) =>
           host.id != except &&
-          (host.payload.key == payload.key ||
-              (hostId != null && host.payload.hostId == hostId)),
+          (host._payload['k'] == payload.key || host.hostId == payload.hostId),
     )) {
       throw SavedHostIssue.duplicate;
     }
   }
 
-  SavedHost _newHost(PairingPayload payload, int color) => SavedHost(
-    id: _newId(),
-    pairingRevision: _newId(),
+  Pairing _pair(PairingPayload payload, String model) => (
     payload: payload,
-    color: color,
+    deviceKey: base64Encode(List.generate(32, (_) => _random.nextInt(256))),
+    model: model,
   );
-
-  SavedHost _replacement(
-    SavedHost current,
-    PairingPayload payload,
-    bool confirmed,
-  ) {
-    final knownId = current.payload.hostId;
-    if (knownId != null && knownId != payload.hostId) {
-      throw SavedHostIssue.wrongHost;
-    }
-    if (knownId == null && payload.hostId != null && !confirmed) {
-      throw SavedHostIssue.confirmLegacyIdentity;
-    }
-    return SavedHost(
-      id: current.id,
-      pairingRevision: _newId(),
-      payload: payload,
-      customName: current.customName,
-      color: current.color,
-    );
-  }
 
   String _newId() =>
       base64UrlEncode(List.generate(16, (_) => _random.nextInt(256)));

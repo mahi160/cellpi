@@ -69,6 +69,7 @@ final class SessionSummary {
     required this.lastLine,
     required this.updatedAt,
     this.images = false,
+    this.control = false,
     this.thinking,
     this.contextUsage,
   });
@@ -85,6 +86,9 @@ final class SessionSummary {
 
   /// Whether this session's extension accepts prompt images.
   final bool images;
+
+  /// Whether this session can be replaced or closed from the phone.
+  final bool control;
   final String? thinking;
 
   /// Tokens in context, unknown just after compaction, of the model's window.
@@ -104,6 +108,7 @@ final class SessionSummary {
       lastLine: json.read<String>('lastLine'),
       updatedAt: json.read<int>('updatedAt'),
       images: json.readOptional<bool>('images') == true,
+      control: json.readOptional<bool>('control') == true,
       thinking: json.readOptional<String>('thinking'),
       contextUsage: usage == null
           ? null
@@ -122,6 +127,7 @@ final class SessionSummary {
     'tmux': tmux?.toJson(),
     'model': model,
     if (images) 'images': true,
+    if (control) 'control': true,
     'thinking': ?thinking,
     'status': status.name,
     'lastLine': lastLine,
@@ -297,8 +303,8 @@ final class PairingPayload {
   final String key;
   final int port;
   final List<String> hosts;
-  final String? hostId;
-  final String? name;
+  final String hostId;
+  final String name;
 
   static final _hostIdPattern = RegExp(
     r'^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
@@ -307,19 +313,19 @@ final class PairingPayload {
 
   factory PairingPayload.fromJson(JsonMap json) {
     final port = json.read<int>('p');
-    if (json.read<int>('v') != 1 || port < 1024 || port > 65535) {
+    if (json.read<int>('v') != 2 || port < 1024 || port > 65535) {
       throw const FormatException('Unsupported pairing version or port');
     }
     final key = json.read<String>('k');
     if (decodeBase64(key).length != 32) {
       throw const FormatException('Invalid pairing key');
     }
-    final hostId = json.readOptional<String>('id');
-    final name = json.readOptional<String>('name');
-    if (hostId != null && !_hostIdPattern.hasMatch(hostId)) {
+    final hostId = json.read<String>('id');
+    final name = json.read<String>('name');
+    if (!_hostIdPattern.hasMatch(hostId)) {
       throw const FormatException('Invalid pairing host ID');
     }
-    if (name != null && !_namePattern.hasMatch(name)) {
+    if (!_namePattern.hasMatch(name)) {
       throw const FormatException('Invalid pairing host name');
     }
     return PairingPayload._(
@@ -332,12 +338,12 @@ final class PairingPayload {
   }
 
   JsonMap toJson() => {
-    'v': 1,
+    'v': 2,
     'k': key,
     'p': port,
     'h': hosts,
-    if (hostId != null) 'id': hostId,
-    if (name != null) 'name': name,
+    'id': hostId,
+    'name': name,
   };
 }
 

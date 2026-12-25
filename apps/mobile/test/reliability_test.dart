@@ -24,7 +24,9 @@ class _Connection extends BrokerConnector {
     : super(
         hosts: const [],
         port: 47821,
-        pairingKey: Uint8List(32),
+        deviceKey: Uint8List(32),
+        pairingCode: Uint8List(32),
+        name: 'Phone',
         onStatus: (_) {},
         onMessage: (_) {},
       );
@@ -88,7 +90,9 @@ void main() {
     final client = BrokerConnector(
       hosts: [],
       port: 1,
-      pairingKey: Uint8List(32),
+      deviceKey: Uint8List(32),
+      pairingCode: Uint8List(32),
+      name: 'Phone',
       onStatus: (status) {
         if (status.state == BrokerState.retrying) failures++;
       },
@@ -137,10 +141,12 @@ void main() {
     final hosts = SavedHostStore();
     final saved = await hosts.add(
       PairingPayload.fromJson({
-        'v': 1,
+        'v': 2,
         'p': 47821,
         'k': base64Encode(List.filled(32, 1)),
         'h': ['mac.local'],
+        'id': 'b6f535e4-ce71-40b3-ae66-06b102aeeb28',
+        'name': 'mac',
       }),
     );
     final connection = _Connection();
@@ -159,6 +165,57 @@ void main() {
     task.onReceiveData(reloadHosts);
     await pumpEventQueue();
     expect(calls, contains('stopService'));
+    await task.onDestroy(DateTime.now(), false);
+  });
+
+  testWidgets('a host from before device keys is shown, not connected', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues({
+      'savedHosts': jsonEncode({
+        'version': 1,
+        'hosts': [
+          {
+            'id': 'mac',
+            'revision': 'mac',
+            'name': 'Studio',
+            'payload': {
+              'v': 1,
+              'p': 47821,
+              'k': base64Encode(List.filled(32, 1)),
+              'h': ['mac.local'],
+            },
+          },
+        ],
+      }),
+    });
+    final store = CellPiStore();
+    addTearDown(store.dispose);
+    final task = CellPiTask(hostStore: SavedHostStore());
+    // The task reports over a real port.
+    await tester.runAsync(() async {
+      FlutterForegroundTask.initCommunicationPort();
+      await task.onStart(DateTime.now(), TaskStarter.values.first);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+    });
+    await tester.pump();
+    expect(store.hosts['mac']?.status.state, BrokerState.needsPairing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SessionsScreen(store: store, checkRelease: () async => null),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Pair again'), findsOneWidget);
+    expect(find.textContaining('re-pair it here'), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Re-pair'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Manage hosts'));
+    await tester.pumpAndSettle();
+    expect(find.text('Studio'), findsOneWidget);
+    expect(find.text('Pair again to connect'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
     await task.onDestroy(DateTime.now(), false);
   });
 

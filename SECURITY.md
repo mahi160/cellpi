@@ -13,13 +13,13 @@ So the lock on the phone matters as much as the key. Quick answers from a notifi
 
 ## How the connection is protected
 
-- Each computer has its own random 32-byte key, shared once through the QR or text code. Messages are sealed with NaCl `secretbox` under per-connection keys derived from it, and numbered to reject replays.
-- There is no forward secrecy: someone who records your traffic and later gets the key can read it.
+- The QR or text code is valid for 10 minutes and pairs one phone. That phone then gets its own random 32-byte key for that computer. Messages are sealed with NaCl `secretbox` under keys made for each connection, and numbered to reject replays.
+- Each connection also does an X25519 key exchange, so someone who records your traffic and later gets a key cannot read what they recorded. Someone holding a key can still impersonate either side from then on.
 - The broker refuses browsers, limits what a connection can do before it proves the key, and listens on every network interface.
 - **Do not forward the port** from your router to the internet. Use Tailscale or another VPN from outside.
-- The computer keeps the key in `~/.config/cellpi/pairing.json`, readable only by you. Other programs running as you can read it and can talk to the broker.
+- The computer keeps the phones' keys in `~/.config/cellpi/pairing.json`, readable only by you. Other programs running as you can read it and can talk to the broker.
 
-Lost a phone, or shared a code by mistake? Run `/cellpi pair` again: the old key stops working at once.
+Lost a phone? Run `/cellpi devices`, then `/cellpi revoke <name>`. It cannot undo what was already done with the phone: whoever used it could have copied keys or added a phone, so check the list. Shared a code by mistake? Run `/cellpi pair` again to replace it, and check the list for a phone you do not know.
 
 ## Reporting a problem
 

@@ -6,6 +6,7 @@ import type {
   AnswerValue,
   BrokerToExt,
   ExtToBroker,
+  PairedDevice,
   PairingPayload,
   PromptImage,
   ThinkingLevel,
@@ -14,7 +15,20 @@ import { startBroker } from "./start-broker.ts";
 
 type Action = Extract<
   BrokerToExt,
-  { t: "open" | "prompt" | "abort" | "configure" | "answer" | "pair_result" }
+  {
+    t:
+      | "open"
+      | "prompt"
+      | "abort"
+      | "new_session"
+      | "end_session"
+      | "configure"
+      | "answer"
+      | "pair_result"
+      | "paired"
+      | "devices_result"
+      | "revoke_result";
+  }
 >;
 
 const thinkingLevels: readonly unknown[] = [
@@ -36,7 +50,7 @@ function parsePairingPayload(input: unknown): PairingPayload | null {
     typeof input !== "object" ||
     input === null ||
     !("v" in input) ||
-    input.v !== 1 ||
+    input.v !== 2 ||
     !("k" in input) ||
     typeof input.k !== "string" ||
     !("p" in input) ||
@@ -44,7 +58,11 @@ function parsePairingPayload(input: unknown): PairingPayload | null {
     !Number.isInteger(input.p) ||
     !("h" in input) ||
     !Array.isArray(input.h) ||
-    !input.h.every((host: unknown): host is string => typeof host === "string")
+    !input.h.every((host: unknown): host is string => typeof host === "string") ||
+    !("id" in input) ||
+    typeof input.id !== "string" ||
+    !("name" in input) ||
+    typeof input.name !== "string"
   ) {
     return null;
   }
@@ -53,8 +71,8 @@ function parsePairingPayload(input: unknown): PairingPayload | null {
     k: input.k,
     p: input.p,
     h: input.h,
-    ...("id" in input && typeof input.id === "string" ? { id: input.id } : {}),
-    ...("name" in input && typeof input.name === "string" ? { name: input.name } : {}),
+    id: input.id,
+    name: input.name,
   };
 }
 
@@ -73,6 +91,19 @@ function isAnswer(value: unknown): value is AnswerValue {
         "label" in entry &&
         typeof entry.label === "string",
     )
+  );
+}
+
+function isDevice(value: unknown): value is PairedDevice {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    "name" in value &&
+    typeof value.name === "string" &&
+    "addedAt" in value &&
+    typeof value.addedAt === "string" &&
+    "lastSeen" in value &&
+    typeof value.lastSeen === "string"
   );
 }
 
@@ -123,6 +154,9 @@ function parseAction(line: string): Action | null {
       break;
     case "abort":
       return { t: "abort" };
+    case "new_session":
+    case "end_session":
+      return { t: value.t };
     case "configure":
       return {
         t: "configure",
@@ -139,6 +173,33 @@ function parseAction(line: string): Action | null {
         isAnswer(value.value)
       ) {
         return { t: "answer", questionId: value.questionId, value: value.value };
+      }
+      break;
+    case "paired":
+      if ("name" in value && typeof value.name === "string") {
+        return { t: "paired", name: value.name };
+      }
+      break;
+    case "devices_result":
+      if (
+        "requestId" in value &&
+        typeof value.requestId === "string" &&
+        "devices" in value &&
+        Array.isArray(value.devices) &&
+        value.devices.every(isDevice)
+      ) {
+        return { t: "devices_result", requestId: value.requestId, devices: value.devices };
+      }
+      break;
+    case "revoke_result":
+      if (
+        "requestId" in value &&
+        typeof value.requestId === "string" &&
+        "removed" in value &&
+        Array.isArray(value.removed) &&
+        value.removed.every((name: unknown): name is string => typeof name === "string")
+      ) {
+        return { t: "revoke_result", requestId: value.requestId, removed: value.removed };
       }
       break;
     case "pair_result":

@@ -94,7 +94,10 @@ class _PairScreenState extends State<PairScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Run /cellpi pair text in pi and copy what it shows.'),
+              const Text(
+                'Run /cellpi pair text in pi and copy what it shows. '
+                'The code works once, for 10 minutes.',
+              ),
               const SizedBox(height: 12),
               // The code holds the pairing key: keep it away from the keyboard.
               TextField(
@@ -220,7 +223,7 @@ class _PairScreenState extends State<PairScreen> {
     setState(() => _saving = true);
     try {
       if (!identical(payload, _savedPayload)) {
-        if (!await _save(payload)) return;
+        await _storePairing(payload);
         _savedPayload = payload;
       }
       if (!mounted) return;
@@ -269,41 +272,11 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
-  Future<bool> _save(PairingPayload payload) async {
-    try {
-      await _storePairing(payload);
-    } on SavedHostIssue catch (issue) {
-      if (issue != SavedHostIssue.confirmLegacyIdentity || !mounted) rethrow;
-      final confirmed = await showDialog<bool>(
-        context: context,
-        builder: (context) => AlertDialog(
-          title: const Text('Confirm this is the same host'),
-          content: Text(
-            'Use ${payload.name ?? payload.hosts.first} for the existing pairing?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context, false),
-              child: const Text('Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context, true),
-              child: const Text('Confirm'),
-            ),
-          ],
-        ),
-      );
-      if (confirmed != true || !mounted) return false;
-      await _storePairing(payload, confirmLegacyIdentity: true);
-    }
-    return true;
-  }
-
-  Future<void> _storePairing(PairingPayload payload, {bool confirmLegacyIdentity = false}) async {
+  Future<void> _storePairing(PairingPayload payload) async {
     if (!widget.manageHost) {
-      await savePairing(payload, confirmLegacyIdentity: confirmLegacyIdentity);
+      await savePairing(payload);
     } else if (widget.host case final host?) {
-      await savedHosts.repair(host.id, payload, confirmLegacyIdentity: confirmLegacyIdentity);
+      await savedHosts.repair(host.id, payload);
     } else {
       await savedHosts.add(payload);
     }
@@ -393,7 +366,8 @@ class _PairScreenState extends State<PairScreen> {
                   Text(
                     _saving
                         ? 'Pairing…'
-                        : 'Point the camera at the QR code shown in pi.',
+                        : 'Point the camera at the QR code shown in pi. '
+                              'It works once, for 10 minutes.',
                     textAlign: TextAlign.center,
                     style: theme.textTheme.bodyMedium,
                   ),

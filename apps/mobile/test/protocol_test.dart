@@ -29,14 +29,25 @@ void main() {
   test('derives the same hello and traffic keys as TypeScript', () {
     final data = fixture('handshake');
     final challenge = data.read<String>('challenge');
+    final brokerKey = data.read<String>('brokerPublicKey');
     final key = deriveHelloKey(
       base64Decode(data.read<String>('pairingKey')),
       challenge,
+      brokerKey,
     );
     final frame = data.read<String>('helloFrame');
-    expect(base64Encode(key) == data.read<String>('helloKey'), isTrue);
+    expect(base64Encode(key), data.read<String>('helloKey'));
     expect(open(key, frame)?.msg, containsPair('c', challenge));
-    final traffic = deriveTrafficKeys(key, frame);
+    final app = Ephemeral(base64Decode(data.read<String>('appSecretKey')));
+    final broker = Ephemeral(
+      base64Decode(data.read<String>('brokerSecretKey')),
+    );
+    expect(app.publicKey, data.read<String>('appPublicKey'));
+    expect(broker.publicKey, brokerKey);
+    final shared = app.shared(brokerKey);
+    expect(base64Encode(shared), data.read<String>('shared'));
+    expect(broker.shared(app.publicKey), shared);
+    final traffic = deriveTrafficKeys(key, frame, shared);
     expect(
       base64Encode(traffic.appToBroker) == data.read<String>('appToBroker'),
       isTrue,
@@ -66,32 +77,27 @@ void main() {
 
   test('reads pairing JSON and rejects invalid keys or ports', () {
     final json = <String, Object?>{
-      'v': 1,
+      'v': 2,
       'k': fixture('handshake').read<String>('pairingKey'),
       'p': 47821,
       'h': ['cellpi.local'],
-    };
-    final payload = PairingPayload.fromJson(json);
-    expect(payload.hosts, ['cellpi.local']);
-    expect(payload.hostId, isNull);
-    expect(payload.toJson(), json);
-    final identified = {
-      ...json,
       'id': 'b6f535e4-ce71-40b3-ae66-06b102aeeb28',
       'name': 'server',
     };
-    final host = PairingPayload.fromJson(identified);
-    expect(host.hostId, identified['id']);
-    expect(host.name, 'server');
-    expect(host.toJson(), identified);
-    expect(
-      () => PairingPayload.fromJson({...identified, 'id': 'not-a-uuid'}),
-      throwsFormatException,
-    );
-    expect(
-      () => PairingPayload.fromJson({...identified, 'name': ''}),
-      throwsFormatException,
-    );
+    final payload = PairingPayload.fromJson(json);
+    expect(payload.hosts, ['cellpi.local']);
+    expect(payload.hostId, json['id']);
+    expect(payload.name, 'server');
+    expect(payload.toJson(), json);
+    for (final wrong in [
+      {...json, 'v': 1},
+      {...json}..remove('id'),
+      {...json}..remove('name'),
+      {...json, 'id': 'not-a-uuid'},
+      {...json, 'name': ''},
+    ]) {
+      expect(() => PairingPayload.fromJson(wrong), throwsFormatException);
+    }
     expect(
       () => PairingPayload.fromJson({...json, 'k': '!'}),
       throwsFormatException,
@@ -109,6 +115,7 @@ void main() {
     () {
       const brokerTypes = <String, Type>{
         'challenge': ChallengeMessage,
+        'enrolled': EnrolledMessage,
         'sessions': SessionsMessage,
         'history': HistoryMessage,
         'item': ItemMessage,
@@ -119,10 +126,13 @@ void main() {
       };
       const appTypes = {
         'hello',
+        'enrol',
         'open',
         'close',
         'prompt',
         'abort',
+        'new_session',
+        'end_session',
         'answer',
         'folders',
         'start',
@@ -133,8 +143,6 @@ void main() {
         seen.add(tag);
         if (appTypes.contains(tag)) {
           expect(AppMessage.fromJson(json)?.toJson(), json);
-        } else if (tag == 'theme') {
-          expect(BrokerMessage.fromJson(json), isNull);
         } else {
           expect(BrokerMessage.fromJson(json).runtimeType, brokerTypes[tag]);
         }
@@ -147,7 +155,7 @@ void main() {
       expect(history.commands.single.name, 'skill:review');
       expect(history.commands.single.description, 'Review changes');
       expect(history.commands.single.source, SlashCommandSource.skill);
-      expect(seen, {...appTypes, ...brokerTypes.keys, 'theme'});
+      expect(seen, {...appTypes, ...brokerTypes.keys});
       expect(BrokerMessage.fromJson({'t': 'unknown'}), isNull);
       expect(
         BrokerMessage.fromJson({

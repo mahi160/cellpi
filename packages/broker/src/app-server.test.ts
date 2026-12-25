@@ -11,6 +11,8 @@ import {
   type PromptImage,
   deriveHelloKey,
   deriveTrafficKeys,
+  newEphemeral,
+  newKey,
   open,
   parsePairingPayload,
   seal,
@@ -29,7 +31,7 @@ async function fixture(
     path: string;
     url: string;
     key: Uint8Array;
-    closeApps: () => void;
+    pairing: ReturnType<typeof createPairing>;
     closeAppServer: () => Promise<void>;
     configDir: string;
   }) => Promise<void>,
@@ -49,20 +51,24 @@ async function fixture(
         return "cellpi\n";
       },
     });
-    const key = pairing.rotateKey();
+    // One phone that is already paired.
+    const key = newKey();
+    pairing.enrol(pairing.newCode(), Buffer.from(key).toString("base64"), "test");
+    let extensions: Awaited<ReturnType<typeof startExtServer>> | undefined;
     const app = await startAppServer({
       registry,
       host: "127.0.0.1",
       port: 0,
-      getKey: pairing.loadKey,
+      pairing,
+      onEnrolled: (name) => extensions?.paired(name),
     });
     let closing: Promise<void> | undefined;
     const closeAppServer = () => (closing ??= app.close());
     try {
-      const extensions = await startExtServer({
+      extensions = await startExtServer({
         paths,
         registry,
-        onPair: (id) => pairing.handlePair(id, () => app.closeAll(4001)),
+        onPairing: (message) => pairing.handle(message, app.disconnect),
       });
       try {
         await run({
@@ -70,7 +76,7 @@ async function fixture(
           path: paths.socketPath,
           url: `ws://127.0.0.1:${app.port}/`,
           key,
-          closeApps: () => app.closeAll(4001),
+          pairing,
           closeAppServer,
           configDir: paths.configDir,
         });
@@ -135,29 +141,34 @@ async function phone(url: string, key: Uint8Array, autoPong = true) {
     return raw.toString("utf8");
   }
   let keys: ReturnType<typeof deriveTrafficKeys> | undefined;
+  const ephemeral = newEphemeral();
   const challenge: unknown = JSON.parse(await nextFrame());
   if (
     typeof challenge !== "object" ||
     challenge === null ||
     !("c" in challenge) ||
-    typeof challenge.c !== "string"
+    typeof challenge.c !== "string" ||
+    !("e" in challenge) ||
+    typeof challenge.e !== "string"
   ) {
     throw new Error("Expected a challenge");
   }
-  expect(challenge).toMatchObject({ t: "challenge", v: 1 });
+  expect(challenge).toMatchObject({ t: "challenge", v: 2 });
   const challengeValue = challenge.c;
+  const brokerEphemeral = challenge.e;
   return {
     socket,
     hello(pairingKey = key, c = challengeValue, visibleChat = false) {
-      const helloKey = deriveHelloKey(pairingKey, challengeValue);
+      const helloKey = deriveHelloKey(pairingKey, challengeValue, brokerEphemeral);
       const msg: AppToBroker = {
         t: "hello",
         c,
+        e: ephemeral.publicKey,
         client: "cellpi-android/test",
         ...(visibleChat ? { visibleChat: true } : {}),
       };
       const frame = seal(helloKey, { seq: ++outgoing, msg });
-      keys = deriveTrafficKeys(helloKey, frame);
+      keys = deriveTrafficKeys(helloKey, frame, ephemeral.shared(brokerEphemeral));
       socket.send(frame);
     },
     send(msg: AppToBroker) {
@@ -258,6 +269,10 @@ test("routes commands and questions and keeps a connection alive after an invali
     expect(await app.receive()).toEqual({ t: "error", message: "Invalid message" });
     app.send({ t: "abort", sessionId: "one" });
     expect(await first.receive()).toEqual({ t: "abort" });
+    for (const t of ["new_session", "end_session"] as const) {
+      app.send({ t, sessionId: "one" });
+      expect(await first.receive()).toEqual({ t });
+    }
 
     app.send({ t: "open", sessionId: "one" });
     const request = await first.receive();
@@ -826,60 +841,103 @@ test("times out missing hello and terminates a client that misses a pong", async
   }
 });
 
-test("closes authenticated and pending clients when asked to close all", async () => {
-  await fixture(async ({ key, url, closeApps }) => {
-    const app = await phone(url, key);
+async function pairThrough(ext: Awaited<ReturnType<typeof extension>>, requestId: string) {
+  ext.send({ t: "pair", requestId });
+  const message = await ext.receive();
+  if (typeof message !== "object" || message === null || !("payload" in message)) {
+    throw new Error("Expected a pairing result");
+  }
+  expect(message).toMatchObject({ t: "pair_result", requestId, qr: expect.stringMatching(/\S/) });
+  const payload = parsePairingPayload(message.payload);
+  if (!payload) throw new Error("Expected a valid pairing payload");
+  expect(payload.h[0]).toBe("cellpi.tailnet.test");
+  expect(payload.h.at(-1)).toBe("cellpi.local");
+  return Buffer.from(payload.k, "base64");
+}
+
+const base64 = (key: Uint8Array) => Buffer.from(key).toString("base64");
+
+test("a code enrols one phone, which then connects with its own key until revoked", async () => {
+  await fixture(async ({ key, url, path, registry, configDir }) => {
+    const ext = await extension(path, registry, "one");
+    const paired = await phone(url, key);
+    paired.hello();
+    await paired.receive();
+    await paired.receive();
+
+    const code = await pairThrough(ext, "first");
+    expect(statSync(configDir).mode & 0o777).toBe(0o700);
+    expect(statSync(join(configDir, "pairing.json")).mode & 0o777).toBe(0o600);
+    const device = newKey();
+    const app = await phone(url, code);
     app.hello();
-    await app.receive();
-    await app.receive();
-    const pending = await phone(url, key);
-    const closed = [app, pending].map(({ socket }) => once(socket, "close"));
-    closeApps();
-    expect((await Promise.all(closed)).map(([code]) => code)).toEqual([4001, 4001]);
+    app.send({ t: "enrol", key: base64(device), name: "Pixel 8" });
+    expect(await app.receive()).toEqual({ t: "enrolled" });
+    expect(await app.receive()).toMatchObject({ t: "sessions", sessions: [{ id: "one" }] });
+    expect(await app.receive()).toEqual({ t: "synced" });
+    expect(await ext.receive()).toEqual({ t: "paired", name: "Pixel-8" });
+
+    const spent = await phone(url, code);
+    spent.hello();
+    expect(await closeCode(spent.socket)).toBe(4001);
+
+    ext.send({ t: "devices", requestId: "list" });
+    expect(await ext.receive()).toMatchObject({
+      t: "devices_result",
+      devices: [{ name: "test" }, { name: "Pixel-8" }],
+    });
+
+    const gone = closeCode(app.socket);
+    ext.send({ t: "revoke", requestId: "drop", name: "Pixel-8" });
+    expect(await ext.receive()).toEqual({
+      t: "revoke_result",
+      requestId: "drop",
+      removed: ["Pixel-8"],
+    });
+    expect(await gone).toBe(4001);
+    const revoked = await phone(url, device);
+    revoked.hello();
+    expect(await closeCode(revoked.socket)).toBe(4001);
+
+    // The other phone was never disturbed.
+    paired.send({ t: "abort", sessionId: "unknown" });
+    expect(await paired.receive()).toEqual({ t: "error", message: "Unknown session" });
   });
 });
 
-test("re-pairing replaces the private key and disconnects clients using it", async () => {
-  await fixture(async ({ url, path, registry, configDir }) => {
-    const ext = await extension(path, registry, "one");
-    async function pair(requestId: string) {
-      ext.send({ t: "pair", requestId });
-      const message = await ext.receive();
-      if (typeof message !== "object" || message === null || !("payload" in message)) {
-        throw new Error("Expected a pairing result");
-      }
-      expect("t" in message && message.t === "pair_result").toBe(true);
-      expect("requestId" in message && message.requestId === requestId).toBe(true);
-      expect("qr" in message && typeof message.qr === "string" && /\S/.test(message.qr)).toBe(true);
-      const payload = parsePairingPayload(message.payload);
-      if (!payload) throw new Error("Expected a valid pairing payload");
-      expect(payload.h[0]).toBe("cellpi.tailnet.test");
-      expect(payload.h.at(-1)).toBe("cellpi.local");
-      const key = Buffer.from(payload.k, "base64");
-      expect(key.length).toBe(32);
-      return key;
+test("refuses a hello made for a swapped broker key", async () => {
+  await fixture(async ({ key, url }) => {
+    const socket = new WebSocket(url);
+    const [raw] = await once(socket, "message");
+    const challenge: unknown = JSON.parse(String(raw));
+    if (typeof challenge !== "object" || challenge === null || !("c" in challenge)) {
+      throw new Error("Expected a challenge");
     }
+    const c = String(challenge.c);
+    // What the phone would see with someone in the middle.
+    const swapped = newEphemeral().publicKey;
+    const closed = closeCode(socket);
+    socket.send(
+      seal(deriveHelloKey(key, c, swapped), {
+        seq: 1,
+        msg: { t: "hello", c, e: newEphemeral().publicKey, client: "cellpi-android/test" },
+      }),
+    );
+    expect(await closed).toBe(4001);
+  });
+});
 
-    const original = await pair("first");
-    expect(statSync(configDir).mode & 0o777).toBe(0o700);
-    expect(statSync(join(configDir, "pairing.json")).mode & 0o777).toBe(0o600);
-    const app = await phone(url, original);
+test("a code connection can only enrol", async () => {
+  await fixture(async ({ key, url, pairing }) => {
+    const app = await phone(url, pairing.newCode());
     app.hello();
-    expect(await app.receive()).toMatchObject({ t: "sessions" });
-    await app.receive();
-
-    const disconnected = once(app.socket, "close");
-    const replacement = await pair("second");
-    expect(replacement.equals(original)).toBe(false);
-    expect((await disconnected)[0]).toBe(4001);
-
-    const revoked = await phone(url, original);
-    const rejected = once(revoked.socket, "close");
-    revoked.hello();
-    expect((await rejected)[0]).toBe(4001);
-    const newApp = await phone(url, replacement);
-    newApp.hello();
-    expect(await newApp.receive()).toMatchObject({ t: "sessions" });
+    app.send({ t: "abort", sessionId: "one" });
+    expect(await closeCode(app.socket)).toBe(4001);
+    expect(pairing.devices()).toHaveLength(1);
+    // The paired phone is still the only way in without the code.
+    const paired = await phone(url, key);
+    paired.hello();
+    expect(await paired.receive()).toMatchObject({ t: "sessions" });
   });
 });
 

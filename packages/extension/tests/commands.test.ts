@@ -66,7 +66,21 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
     });
     try {
       const connected = once(broker, "connection", { signal: AbortSignal.timeout(3_000) });
-      await session.bindExtensions({ mode: "tui" });
+      const newSession = vi.fn(async () => ({ cancelled: false }));
+      const shutdown = vi.fn();
+      const unused = async () => ({ cancelled: true });
+      await session.bindExtensions({
+        mode: "tui",
+        shutdownHandler: shutdown,
+        commandContextActions: {
+          waitForIdle: async () => {},
+          newSession,
+          fork: unused,
+          navigateTree: unused,
+          switchSession: unused,
+          reload: async () => {},
+        },
+      });
       const [socket] = await connected;
       const lines = createInterface({ input: socket });
       const iterator = lines[Symbol.asyncIterator]();
@@ -115,14 +129,14 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
           send({ t: "prompt", text: `/${name} pair`, deliverAs: "followUp" });
           expect(await receive()).toMatchObject({
             t: "item",
-            item: { role: "notice", text: "Run /cellpi pair in the terminal." },
+            item: { role: "notice", text: "Run /cellpi in the terminal." },
           });
         }
         send({ t: "prompt", text: "/cellpi pair", deliverAs: "steer", requestId: "local" });
         expect(await receive()).toEqual({
           t: "prompt_result",
           requestId: "local",
-          error: "Run /cellpi pair in the terminal.",
+          error: "Run /cellpi in the terminal.",
         });
         send({ t: "prompt", text: "/echo busy", deliverAs: "steer", requestId: "blocked" });
         expect(await receive()).toEqual({
@@ -144,6 +158,21 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
           t: "item",
           item: { role: "notice", text: "Input: /cellpi:42" },
         });
+        send({ t: "new_session" });
+        expect(await receive()).toMatchObject({
+          t: "item",
+          item: { role: "notice", text: "Answer the question first." },
+        });
+        await session.extensionRunner.emit({
+          type: "ui_prompt_end",
+          reason: "ui_prompt",
+          kind: "confirm",
+        });
+        expect(await receive()).toEqual({ t: "status", status: "idle" });
+        send({ t: "new_session" });
+        await vi.waitFor(() => expect(newSession).toHaveBeenCalledOnce());
+        send({ t: "end_session" });
+        await vi.waitFor(() => expect(shutdown).toHaveBeenCalledOnce());
         const images = [{ mimeType: "image/jpeg" as const, data: "aGk=" }];
         send({ t: "prompt", text: "look", deliverAs: "steer", requestId: "image", images });
         const pictured = [await receive(), await receive()];
