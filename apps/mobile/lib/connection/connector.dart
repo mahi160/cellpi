@@ -20,6 +20,8 @@ typedef BrokerStatus = ({BrokerState state, String? host});
 
 enum _HostResult { connected, unreachable, handshakeFailed }
 
+const _version = String.fromEnvironment('CELLPI_VERSION', defaultValue: 'dev');
+
 class BrokerConnector {
   BrokerConnector({
     required List<String> hosts,
@@ -42,11 +44,11 @@ class BrokerConnector {
   Completer<_Host?>? _raceResult;
   Timer? _retryTimer;
   Completer<void>? _retryWait;
+  int _step = 0;
   _Host? _live;
 
   Future<void> run() async {
-    const delays = [1, 2, 5, 10];
-    var step = 0;
+    const delays = [1, 2, 5, 10, 30, 60, 120, 300];
     if (!_stopped) onStatus((state: BrokerState.connecting, host: null));
     while (!_stopped) {
       final (live, handshakeFailed) = await _race();
@@ -56,7 +58,7 @@ class BrokerConnector {
       }
       if (live != null) {
         _live = live;
-        step = 0;
+        _step = 0;
         onStatus((state: BrokerState.connected, host: live.host));
         onMessage(live.initialSessions);
         while (!_stopped) {
@@ -76,8 +78,8 @@ class BrokerConnector {
       ));
       if (_stopped) return;
       final delay = _retryWait = Completer<void>();
-      _retryTimer = Timer(Duration(seconds: delays[step]), delay.complete);
-      if (step < delays.length - 1) step++;
+      _retryTimer = Timer(Duration(seconds: delays[_step]), delay.complete);
+      if (_step < delays.length - 1) _step++;
       await delay.future;
       _retryWait = null;
       _retryTimer = null;
@@ -140,6 +142,16 @@ class BrokerConnector {
     return (winner, winner == null && handshakeFailed);
   }
 
+  void retryNow() {
+    _step = 0;
+    _endWait();
+  }
+
+  void _endWait() {
+    _retryTimer?.cancel();
+    if (_retryWait case final wait? when !wait.isCompleted) wait.complete();
+  }
+
   void send(AppMessage message) {
     if (message is! HelloMessage) _live?.send(message);
   }
@@ -150,8 +162,7 @@ class BrokerConnector {
     if (_raceResult case final race? when !race.isCompleted) {
       race.complete(null);
     }
-    _retryTimer?.cancel();
-    if (_retryWait case final wait? when !wait.isCompleted) wait.complete();
+    _endWait();
     for (final attempt in _attempts) {
       attempt.close();
     }
@@ -194,8 +205,9 @@ class _Host {
       if (_closed) return _HostResult.unreachable;
       socket.pingInterval = const Duration(seconds: 25);
       return _HostResult.connected;
-    } catch (_) {
-      final outcome = _socket == null
+    } catch (error) {
+      // A silent endpoint is offline, not a broker that refused the pairing.
+      final outcome = _socket == null || error is TimeoutException
           ? _HostResult.unreachable
           : _HostResult.handshakeFailed;
       close(4001);
@@ -216,7 +228,7 @@ class _Host {
     final key = wire.deriveHelloKey(pairingKey, challenge.challenge);
     final hello = HelloMessage(
       challenge.challenge,
-      'cellpi-android/0.1.0',
+      'cellpi-android/$_version',
       visibleChat: true,
     );
     final frame = wire.seal(key, _outgoing, hello.toJson());

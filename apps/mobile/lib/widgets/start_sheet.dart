@@ -106,13 +106,12 @@ class _StartSheetState extends State<_StartSheet> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
+        scrollable: true,
         title: const Text('Trust this folder?'),
-        content: SingleChildScrollView(
-          child: Text(
-            '$path\n\npi will load this project\'s own settings and '
-            'extensions, which can run any code on $name. Continue only if '
-            'you know what is in it.',
-          ),
+        content: Text(
+          '$path\n\npi will load this project\'s own settings and '
+          'extensions, which can run any code on $name. Continue only if '
+          'you know what is in it.',
         ),
         actions: [
           TextButton(
@@ -147,8 +146,8 @@ class _StartSheetState extends State<_StartSheet> {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
         height: MediaQuery.sizeOf(context).height * 0.6,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+        // One scroll view: large text and the keyboard leave no room to pin.
+        child: ListView(
           children: [
             if (choices.length > 1)
               Padding(
@@ -199,21 +198,18 @@ class _StartSheetState extends State<_StartSheet> {
                   ),
                 ),
               ),
-            Expanded(
-              child: folders != null && folders.isEmpty && _error == null
-                  ? const Center(child: Text('No matching folders'))
-                  : ListView(
-                      children: [
-                        for (final folder in folders ?? const <String>[])
-                          ListTile(
-                            enabled: !_starting,
-                            leading: const Icon(Icons.folder_outlined),
-                            title: Text(folder),
-                            onTap: () => unawaited(_start(folder)),
-                          ),
-                      ],
-                    ),
-            ),
+            if (folders != null && folders.isEmpty && _error == null)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: Text('No matching folders')),
+              ),
+            for (final folder in folders ?? const <String>[])
+              ListTile(
+                enabled: !_starting,
+                leading: const Icon(Icons.folder_outlined),
+                title: Text(folder),
+                onTap: () => unawaited(_start(folder)),
+              ),
           ],
         ),
       ),

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'connection/host_session.dart';
 import 'connection/pairing_store.dart';
 import 'connection/service.dart';
+import 'connection/task.dart';
 import 'notifications/alerts.dart';
 import 'notifications/scoped_alerts.dart';
 import 'screens/chat_screen.dart';
@@ -42,10 +43,14 @@ class _MainAppState extends State<MainApp> {
   final _appearance = Appearance();
   final _light = buildTheme(Brightness.light);
   final _dark = buildTheme(Brightness.dark);
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () => FlutterForegroundTask.sendDataToTask(retryHosts),
+    );
     unawaited(_listenForAlerts());
   }
 
@@ -141,6 +146,7 @@ class _MainAppState extends State<MainApp> {
 
   @override
   void dispose() {
+    _lifecycle.dispose();
     _appearance.dispose();
     _store.dispose();
     _alerts.dispose();

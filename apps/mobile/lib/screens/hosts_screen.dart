@@ -100,6 +100,8 @@ class _HostsScreenState extends State<HostsScreen> {
     if (confirmed != true || !mounted) return;
     try {
       await savedHosts.remove(host.id);
+      // A stopped service never reports the removal.
+      widget.store.removeHost(host.id, host.pairingRevision);
       _reload();
       if (!await refreshSavedHosts() && canShowAlerts) {
         await scopedAlerts.cancelHost(host.id, host.pairingRevision);

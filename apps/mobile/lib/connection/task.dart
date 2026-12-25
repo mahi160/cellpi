@@ -18,6 +18,7 @@ const disconnectButton = 'cellpi.disconnect';
 const requestSnapshot = 'cellpi.snapshot';
 const attachUi = 'cellpi.attach';
 const reloadHosts = 'cellpi.reloadHosts';
+const retryHosts = 'cellpi.retry';
 
 typedef HostConnector = BrokerConnector Function(
   SavedHost host,
@@ -141,7 +142,12 @@ class CellPiTask extends TaskHandler {
         _sendStatus(peer);
         unawaited(peer.connector.run());
       }
-      if (_peers.isEmpty) _emitEmpty(BrokerState.notPaired);
+      if (_peers.isEmpty) {
+        _emitEmpty(BrokerState.notPaired);
+        // A deliberate stop, so the next boot leaves it stopped.
+        unawaited(FlutterForegroundTask.stopService());
+        return;
+      }
       _serviceStatus();
     } on PlatformException {
       if (!_destroyed && _peers.isEmpty) _emitEmpty(BrokerState.notPaired);
@@ -263,6 +269,12 @@ class CellPiTask extends TaskHandler {
     if (data == reloadHosts) {
       unawaited(_refreshHosts());
       return;
+    }
+    if (data == retryHosts || data == attachUi) {
+      for (final peer in _peers.values) {
+        peer.connector.retryNow();
+      }
+      if (data == retryHosts) return;
     }
     if (data == requestSnapshot || data == attachUi) {
       if (data == attachUi) _closeVisible();

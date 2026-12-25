@@ -1,5 +1,19 @@
 import { type Component, Text, visibleWidth } from "@earendil-works/pi-tui";
 
+/** For a phone that cannot scan the screen it is using. Not a notification: those reach the phone. */
+export function pairingTextOverlay(payload: unknown, dismiss: () => void): Component {
+  const text = new Text(
+    `${JSON.stringify(payload)}\n\nThis code is a password. Paste it into CellPi · any key to close`,
+    0,
+    0,
+  );
+  return {
+    render: (width) => text.render(width),
+    handleInput: () => dismiss(),
+    invalidate: () => text.invalidate(),
+  };
+}
+
 export function pairingOverlay(
   qr: string,
   hosts: readonly string[],

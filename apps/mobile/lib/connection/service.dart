@@ -16,6 +16,8 @@ void initializeConnectionService() {
     foregroundTaskOptions: ForegroundTaskOptions(
       eventAction: ForegroundTaskEventAction.nothing(),
       allowWakeLock: true,
+      autoRunOnBoot: true,
+      autoRunOnMyPackageReplaced: true,
     ),
   );
 }

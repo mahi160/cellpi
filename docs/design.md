@@ -74,7 +74,7 @@ Status rules (extension computes, broker stores):
 | pi event | status |
 |---|---|
 | `agent_start` | `working` |
-| `ui_prompt_start`, or a question is added | `waiting` |
+| `ui_prompt_start` (not `custom`), or a question is added | `waiting` |
 | `ui_prompt_end` and no question pending | back to `working` if a run is active, else `idle` |
 | `agent_settled` with outcome `done` / `aborted` | `idle` |
 | `agent_settled` with outcome `error` | `error` (until the next `agent_start`) |
@@ -99,7 +99,7 @@ type ChatItem = {
 
 ## Questions
 
-pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. Generic confirmations show equally emphasized Yes and No; a separate Cancel would also resolve false, so the phone omits it. Other answerable dialogs retain Cancel. `editor` and `custom` are reported as view-only questions (`answerable: false`). Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
+pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. Generic confirmations show equally emphasized Yes and No; a separate Cancel would also resolve false, so the phone omits it. Other answerable dialogs retain Cancel. `editor` and `custom` are reported as view-only questions (`answerable: false`), except a `custom` component that does not wait for an answer: a `BorderedLoader`, or an overlay, unless it declares `blocked`. Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
 
 `ask_user_question` (the local `pi-ask` extension in the setthemacup repo) draws its own `ctx.ui.custom` dialog. It joins through pi's shared event bus (`pi.events`), see ticket 11:
 
@@ -289,7 +289,7 @@ On macOS the broker uses Bonjour. Do not run macOS helpers on Linux. No distro p
 
 CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach the broker's TCP port under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
 
-`/cellpi pair` in Pi asks the broker (`pair`). It is not listed or executed remotely. The broker:
+`/cellpi pair` in Pi asks the broker (`pair`); `/cellpi pair text` shows the payload as text instead of a QR, for a phone that cannot scan the screen it is using. It is not listed or executed remotely. The broker:
 
 1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
 2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": <port>, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
@@ -301,7 +301,7 @@ Store a collection of pairings in `flutter_secure_storage`. Each has a stable ap
 
 ### Concurrent connections and routing
 
-The foreground service connects to every saved host independently. Each connector races that pairing's endpoint candidates and may add IPv4 addresses resolved by Android NSD during the existing discovery window. The first authenticated endpoint wins for that pairing only. Reconnect backoff remains 1 s, 2 s, 5 s, then every 10 s, per host. Expose search, winning endpoint, retry, handshake trouble and stopped state per host; a losing candidate cannot overwrite a success. One host failing, being added, removed or re-paired does not reset the others. Disconnect/Connect for the whole service remains separate from host management.
+The foreground service connects to every saved host independently. Each connector races that pairing's endpoint candidates and may add IPv4 addresses resolved by Android NSD during the existing discovery window. The first authenticated endpoint wins for that pairing only. Reconnect backoff is 1, 2, 5, 10, 30, 60 and 120 s, then every 300 s, per host; opening or returning to the app retries at once. A host that does not answer is offline, not a pairing problem: handshake trouble is reported only when a broker answered and refused or garbled the handshake on every endpoint that answered. Discovered addresses may be IPv4 or non-link-local IPv6. Expose search, winning endpoint, retry, handshake trouble and stopped state per host; a losing candidate cannot overwrite a success. One host failing, being added, removed or re-paired does not reset the others. Disconnect/Connect for the whole service remains separate from host management.
 
 App state and dispatch use `(localHostId, sessionId)` for conversations and add `questionId` for question state. Tag each incoming event with its connector's host, route actions back through that exact connector, and ignore callbacks from replaced connections. Never fall back to another host when the intended host is offline. Session snapshots and `synced` are authoritative only for their source host. Keep at most one visible chat subscription across hosts; close the previous one when supported and ignore its late frames locally. Broker WebSocket session and question identifiers remain unchanged.
 
@@ -328,7 +328,9 @@ Typing `/` at the start of the chat composer shows the current session's command
 
 **Inbox and hosts:** rows are ordered newest first within their section, across hosts. Each row has two or three lines: project and age; status and latest preview; host and tmux when they add something. Workspaces group by host and tmux session, never across machines. Host management shows each host's colour and status and offers Add Host, Rename, Re-pair and Remove. Chat shows the source host, in its colour, in its header. Keep Pi-specific prompt, stop, history and question controls and the inbox's question actions; visual changes must not weaken draft handling or hide state from assistive technology.
 
-The **Pair** screen shows `/cellpi pair` above the camera preview and tells the user whether they are adding a host or replacing a named host. Keep progress, camera permission and retry guidance; returning from Android settings tries the camera again. A startup retry makes one new attempt.
+The **Pair** screen shows `/cellpi pair` above the camera preview and tells the user whether they are adding a host or replacing a named host. Keep progress, camera permission and retry guidance; returning from Android settings tries the camera again. A startup retry makes one new attempt. With no saved host it also shows how to set up the computer: `pi install npm:pi-cellpi`, then `/cellpi pair` in pi, with copy buttons and the repository link. **Paste pairing code** accepts the text shown by `/cellpi pair text`, checked exactly like a scanned code.
+
+Alerts need Android's notification permission. While it is denied, the Sessions screen says so and offers to open the setting. After a reboot or an app update the connection service starts again, unless the user chose Disconnect or no host is saved; removing the last host stops it. An answer that could not be sent says so and keeps what was typed.
 
 The app is **CellPi** everywhere: visible name, Android application ID `dev.cellpi.app`, update asset `cellpi.apk`, package names, paths, service names and protocol labels. Releases keep the same signing key. Builds published under the earlier name (up to v0.1.0) cannot update in place or talk to a CellPi broker: remove the old app, install CellPi and pair again.
 

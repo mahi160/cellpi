@@ -258,7 +258,7 @@ class CellPiStore {
         case 'host':
           _applyHost(data);
         case 'hostRemoved':
-          _removeHost(
+          removeHost(
             data.read<String>('hostId'),
             data.read<String>('revision'),
           );
@@ -328,7 +328,7 @@ class CellPiStore {
     final previous = hosts[hostId];
     if (previous == next) return;
     if (previous != null && previous.revision != revision) {
-      _removeHost(hostId, previous.revision);
+      removeHost(hostId, previous.revision);
     }
     _hostChanges.value = Map.unmodifiable({...hosts, hostId: next});
     if (previous?.status.state != status.state) {
@@ -339,7 +339,7 @@ class CellPiStore {
     _updateConnection();
   }
 
-  void _removeHost(String hostId, String revision) {
+  void removeHost(String hostId, String revision) {
     if (hosts[hostId]?.revision != revision) return;
     _hostChanges.value = Map.unmodifiable({...hosts}..remove(hostId));
     _resetHostConnection(hostId);
@@ -749,7 +749,8 @@ class CellPiStore {
     ConfigureMessage(sessionId, model: model, thinking: thinking),
   );
 
-  void answer(String sessionId, String questionId, AnswerValue value) =>
+  /// False when the host is not connected, so nothing was sent.
+  bool answer(String sessionId, String questionId, AnswerValue value) =>
       _send(AnswerMessage(sessionId, questionId, value));
 
   bool _send(AppMessage message, {String? sessionId}) {

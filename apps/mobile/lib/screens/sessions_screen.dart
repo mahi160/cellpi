@@ -7,6 +7,7 @@ import '../connection/connector.dart';
 import '../connection/host_session.dart';
 import '../connection/pairing_store.dart';
 import '../connection/service.dart';
+import '../notifications/alerts.dart';
 import '../protocol/models.dart';
 import '../state/store.dart';
 import '../ui/appearance.dart';
@@ -47,6 +48,7 @@ class SessionsScreen extends StatefulWidget {
 class _SessionsScreenState extends State<SessionsScreen> {
   CellPiStore get store => widget.store;
   Release? _update;
+  bool _alertsOff = false;
   bool _downloading = false;
   final _progress = ValueNotifier<double?>(null);
   /// The host the inbox is filtered to; null shows all.
@@ -65,8 +67,23 @@ class _SessionsScreenState extends State<SessionsScreen> {
   void initState() {
     super.initState();
     _ageClock = ValueNotifier(widget.now());
-    _ageLifecycle = AppLifecycleListener(onStateChange: _syncAgeClock);
+    _ageLifecycle = AppLifecycleListener(
+      onStateChange: _syncAgeClock,
+      onResume: () => unawaited(_checkAlerts()),
+    );
+    unawaited(_checkAlerts());
     unawaited(_checkUpdate(manual: false));
+  }
+
+  Future<void> _checkAlerts() async {
+    final off = await alertsDenied();
+    if (mounted && off != _alertsOff) setState(() => _alertsOff = off);
+  }
+
+  Future<void> _openAlertSettings() async {
+    if (!await openAlertSettings()) {
+      _say('Could not open notification settings.');
+    }
   }
 
   @override
@@ -305,6 +322,28 @@ class _SessionsScreenState extends State<SessionsScreen> {
       }
       final header = Column(
         children: [
+          if (_alertsOff)
+            Card(
+              margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text(
+                      'Alerts are off. Allow notifications to hear from pi.',
+                    ),
+                    Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: TextButton(
+                        onPressed: () => unawaited(_openAlertSettings()),
+                        child: const Text('Open notification settings'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
           if (_update case final release?)
             Card(
               margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
@@ -402,7 +441,11 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   enabled: connected(entry.session),
                   hostName: store.hostNameFor(entry.session.id),
                   hostColor: store.hostColorFor(entry.session.id),
-                  answer: (value) => store.answer(key.$1, key.$2, value),
+                  answer: (value) {
+                    if (!store.answer(key.$1, key.$2, value)) {
+                      _say('Not connected. Not sent.');
+                    }
+                  },
                   questionnaireDraft: (question) =>
                       store.questionnaireDraftFor(key.$1, question),
                   open: () => _openChat(context, key.$1),

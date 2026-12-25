@@ -4,6 +4,7 @@ import type {
   ExtensionContext,
   ExtensionFactory,
   MessageStartEvent,
+  UIPromptStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { BrokerToExt, ChatItem, SessionInfo, Status, ThinkingLevel } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
@@ -16,7 +17,7 @@ import {
   toolEndToItem,
   toolStartToItem,
 } from "./map.ts";
-import { pairingOverlay } from "./pairing-overlay.ts";
+import { pairingOverlay, pairingTextOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
 import { bundle, nodePath, packageVersion } from "./start-broker.ts";
 
@@ -24,7 +25,7 @@ type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
-const usage = "Usage: /cellpi [pair|status|service install|service uninstall]";
+const usage = "Usage: /cellpi [pair [text]|status|service install|service uninstall]";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 const allThinkingLevels = [
   "off",
@@ -37,7 +38,7 @@ const allThinkingLevels = [
 ] satisfies ThinkingLevel[];
 
 const cellpi: ExtensionFactory = (pi) => {
-  if (process.env.PI_CHILD) return;
+  if (process.env.PI_CHILD || process.env.CELLPI_DISABLE === "1") return;
   if (process.platform === "win32") {
     pi.registerCommand(pairingCommand, {
       description: pairingDescription,
@@ -59,7 +60,7 @@ const cellpi: ExtensionFactory = (pi) => {
   let disconnectAskBridge: (() => void) | undefined;
   let tmux: SessionInfo["tmux"] = null;
   let status: Status = "idle";
-  let waiting = false;
+  let prompting: UIPromptStartEvent["kind"] | undefined;
   let startedAt: number | undefined;
   let outcome = outcomeOf([]);
   let pendingPair: { id: string; finish: (result?: PairResult) => void } | undefined;
@@ -74,7 +75,8 @@ const cellpi: ExtensionFactory = (pi) => {
     const usage = current?.getContextUsage();
     link.send({
       t: "status",
-      status: waiting || questions.hasPending ? "waiting" : status,
+      // A custom component counts only when the question wrapper reports it.
+      status: (prompting && prompting !== "custom") || questions.hasPending ? "waiting" : status,
       ...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow } } : {}),
     });
   }
@@ -191,7 +193,7 @@ const cellpi: ExtensionFactory = (pi) => {
           break;
         }
         const idle = current.isIdle();
-        if (command && (!idle || status === "working" || waiting || questions.hasPending)) {
+        if (command && (!idle || status === "working" || prompting || questions.hasPending)) {
           result("Pi is busy; the command was not run.");
           break;
         }
@@ -218,7 +220,8 @@ const cellpi: ExtensionFactory = (pi) => {
         current.abort();
         break;
       case "configure":
-        void configure(message.model, message.thinking);
+        // /new or a reload can replace the session while the model switches.
+        configure(message.model, message.thinking).catch(() => {});
         break;
       case "answer":
         questions.answer(message.questionId, message.value);
@@ -249,11 +252,14 @@ const cellpi: ExtensionFactory = (pi) => {
       const service = /^service\s+(install|uninstall)$/.exec(command)?.[1];
       if (service) {
         const run = await pi.exec(nodePath(), [bundle, service], { timeout: 20_000 });
+        // Otherwise this session would start the broker again.
+        if (service === "uninstall" && run.code === 0) link.close();
         const output = (run.code === 0 ? run.stdout : run.stderr || run.stdout).trim();
         ctx.ui.notify(`CellPi: ${output}`, run.code === 0 ? "info" : "error");
         return;
       }
-      if (command !== "pair") {
+      const asText = /^pair\s+text$/.test(command);
+      if (command !== "pair" && !asText) {
         ctx.ui.notify(usage, "warning");
         return;
       }
@@ -288,7 +294,9 @@ const cellpi: ExtensionFactory = (pi) => {
 
       await ctx.ui.custom<void>(
         (tui, _theme, _keys, done) =>
-          pairingOverlay(result.qr, result.payload.h, tui.terminal, done),
+          asText
+            ? pairingTextOverlay(result.payload, done)
+            : pairingOverlay(result.qr, result.payload.h, tui.terminal, done),
         { overlay: true, overlayOptions: { width: "100%" } },
       );
     },
@@ -358,7 +366,8 @@ const cellpi: ExtensionFactory = (pi) => {
   pi.on("agent_start", (_, ctx) => {
     if (!updateContext(ctx)) return;
     status = "working";
-    startedAt = Date.now();
+    // Retries and follow-ups start the agent again within one run.
+    startedAt ??= Date.now();
     outcome = outcomeOf([]);
     sendStatus();
   });
@@ -380,15 +389,15 @@ const cellpi: ExtensionFactory = (pi) => {
     sendStatus();
   });
 
-  pi.on("ui_prompt_start", (_, ctx) => {
+  pi.on("ui_prompt_start", (event, ctx) => {
     if (!updateContext(ctx)) return;
-    waiting = true;
+    prompting = event.kind;
     sendStatus();
   });
 
   pi.on("ui_prompt_end", (_, ctx) => {
     if (!updateContext(ctx)) return;
-    waiting = false;
+    prompting = undefined;
     sendStatus();
   });
 

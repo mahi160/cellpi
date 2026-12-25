@@ -21,7 +21,11 @@
  * SOFTWARE.
  */
 import { randomBytes } from "node:crypto";
-import type { ExtensionUIContext, ExtensionUIDialogOptions } from "@earendil-works/pi-coding-agent";
+import {
+  BorderedLoader,
+  type ExtensionUIContext,
+  type ExtensionUIDialogOptions,
+} from "@earendil-works/pi-coding-agent";
 import type { AnswerValue, ExtToBroker, Question, QuestionnaireItem } from "@cellpi/protocol";
 
 const originalsKey = Symbol.for("cellpi.questions.originals");
@@ -30,6 +34,14 @@ type Dialogs = Pick<ExtensionUIContext, (typeof dialogKeys)[number]>;
 type UI = Dialogs & { [originalsKey]?: { owner: Questions; dialogs: Dialogs } };
 type QuestionMessage = Extract<ExtToBroker, { t: "question" | "question_closed" }>;
 type Pending = { question: Question; answer?: (value: AnswerValue) => void };
+
+/** Loaders and undeclared overlays do not wait for an answer. */
+export function waitsForAnswer(
+  component: unknown,
+  options: Parameters<ExtensionUIContext["custom"]>[1],
+): boolean {
+  return Boolean(options?.blocked) || !(options?.overlay || component instanceof BorderedLoader);
+}
 
 export class Questions {
   readonly #pending = new Map<string, Pending>();
@@ -106,6 +118,7 @@ export class Questions {
           return await orig.custom((...args) => {
             const component = factory(...args);
             if (
+              waitsForAnswer(component, opts) &&
               ![...this.#pending.values()].some(({ question }) => question.kind === "questionnaire")
             ) {
               viewId = this.#addView(opts?.blocked?.message ?? "Custom dialog");

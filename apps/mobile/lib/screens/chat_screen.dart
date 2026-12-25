@@ -436,7 +436,15 @@ class _ChatScreenState extends State<ChatScreen> {
                             key: ValueKey((id, question.id)),
                             question: question,
                             enabled: connected,
-                            answer: (value) => store.answer(id, question.id, value),
+                            answer: (value) {
+                              if (!store.answer(id, question.id, value)) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Not connected. Not sent.'),
+                                  ),
+                                );
+                              }
+                            },
                             questionnaireDraft: (question) =>
                                 store.questionnaireDraftFor(id, question),
                             source: _sheetHeader(questions, question),
