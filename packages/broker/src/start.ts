@@ -1,10 +1,13 @@
 import { execFile } from "node:child_process";
-import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { realpath, stat } from "node:fs/promises";
 import { basename, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { Registry } from "./registry.ts";
 
-const exec = promisify(execFile);
+const execute = promisify(execFile);
+// A hung tmux must not leave a request unanswered.
+const exec = (file: string, args: string[]) => execute(file, args, { timeout: 5_000 });
 const candidates = ["tmux", "/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"];
 const startTimeout = 20_000;
 
@@ -62,7 +65,16 @@ export async function findTmux(): Promise<string | undefined> {
 // tmux expands formats in names and paths, and reads a trailing ";" as a command separator.
 const literal = (value: string) => value.replace(/#/g, "##").replace(/;$/, "\\;");
 
-async function openPane(tmux: string, dir: string): Promise<string> {
+let opening: Promise<unknown> = Promise.resolve();
+
+/** One at a time: two starts for one folder would race to create its session. */
+function openPane(tmux: string, dir: string): Promise<string> {
+  const pane = opening.then(() => createPane(tmux, dir));
+  opening = pane.catch(() => {});
+  return pane;
+}
+
+async function createPane(tmux: string, dir: string): Promise<string> {
   const run = async (args: string[]) => (await exec(tmux, args)).stdout.trim();
   const name = basename(dir).replace(/[.:#;\s]+/g, "_") || "pi";
   const exists = await run(["has-session", "-t", `=${name}`]).then(
@@ -117,8 +129,8 @@ export async function startPi({
   const path = resolve(dir);
   let real: string;
   try {
-    if (!statSync(path).isDirectory()) return { error: "That is not a folder." };
-    real = realpathSync(path);
+    if (!(await stat(path)).isDirectory()) return { error: "That is not a folder." };
+    real = await realpath(path);
   } catch {
     return { error: "That folder does not exist." };
   }

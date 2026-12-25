@@ -4,6 +4,7 @@ import type {
   ExtensionContext,
   ExtensionFactory,
   MessageStartEvent,
+  UIPromptStartEvent,
 } from "@earendil-works/pi-coding-agent";
 import type { BrokerToExt, ChatItem, SessionInfo, Status, ThinkingLevel } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
@@ -37,7 +38,7 @@ const allThinkingLevels = [
 ] satisfies ThinkingLevel[];
 
 const cellpi: ExtensionFactory = (pi) => {
-  if (process.env.PI_CHILD) return;
+  if (process.env.PI_CHILD || process.env.CELLPI_DISABLE === "1") return;
   if (process.platform === "win32") {
     pi.registerCommand(pairingCommand, {
       description: pairingDescription,
@@ -59,7 +60,7 @@ const cellpi: ExtensionFactory = (pi) => {
   let disconnectAskBridge: (() => void) | undefined;
   let tmux: SessionInfo["tmux"] = null;
   let status: Status = "idle";
-  let waiting = false;
+  let prompting: UIPromptStartEvent["kind"] | undefined;
   let startedAt: number | undefined;
   let outcome = outcomeOf([]);
   let pendingPair: { id: string; finish: (result?: PairResult) => void } | undefined;
@@ -74,7 +75,8 @@ const cellpi: ExtensionFactory = (pi) => {
     const usage = current?.getContextUsage();
     link.send({
       t: "status",
-      status: waiting || questions.hasPending ? "waiting" : status,
+      // A custom component counts only when the question wrapper reports it.
+      status: (prompting && prompting !== "custom") || questions.hasPending ? "waiting" : status,
       ...(usage ? { context: { tokens: usage.tokens, window: usage.contextWindow } } : {}),
     });
   }
@@ -191,7 +193,7 @@ const cellpi: ExtensionFactory = (pi) => {
           break;
         }
         const idle = current.isIdle();
-        if (command && (!idle || status === "working" || waiting || questions.hasPending)) {
+        if (command && (!idle || status === "working" || prompting || questions.hasPending)) {
           result("Pi is busy; the command was not run.");
           break;
         }
@@ -218,7 +220,8 @@ const cellpi: ExtensionFactory = (pi) => {
         current.abort();
         break;
       case "configure":
-        void configure(message.model, message.thinking);
+        // /new or a reload can replace the session while the model switches.
+        configure(message.model, message.thinking).catch(() => {});
         break;
       case "answer":
         questions.answer(message.questionId, message.value);
@@ -358,7 +361,8 @@ const cellpi: ExtensionFactory = (pi) => {
   pi.on("agent_start", (_, ctx) => {
     if (!updateContext(ctx)) return;
     status = "working";
-    startedAt = Date.now();
+    // Retries and follow-ups start the agent again within one run.
+    startedAt ??= Date.now();
     outcome = outcomeOf([]);
     sendStatus();
   });
@@ -380,15 +384,15 @@ const cellpi: ExtensionFactory = (pi) => {
     sendStatus();
   });
 
-  pi.on("ui_prompt_start", (_, ctx) => {
+  pi.on("ui_prompt_start", (event, ctx) => {
     if (!updateContext(ctx)) return;
-    waiting = true;
+    prompting = event.kind;
     sendStatus();
   });
 
   pi.on("ui_prompt_end", (_, ctx) => {
     if (!updateContext(ctx)) return;
-    waiting = false;
+    prompting = undefined;
     sendStatus();
   });
 

@@ -11,7 +11,7 @@ import {
   SettingsManager,
 } from "@earendil-works/pi-coding-agent";
 import type { BrokerToExt } from "@cellpi/protocol";
-import { expect, test } from "vite-plus/test";
+import { expect, test, vi } from "vite-plus/test";
 import cellpi from "../src/index.ts";
 
 test("lists session commands, dispatches idle arguments, and rejects busy or local commands", async () => {
@@ -153,6 +153,17 @@ test("lists session commands, dispatches idle arguments, and rejects busy or loc
             item: expect.objectContaining({ text: "Input: look · image/jpeg aGk=" }),
           }),
         );
+        // A retry starts the agent again: the run is still timed from its first start.
+        const now = vi.spyOn(Date, "now").mockReturnValue(0);
+        await session.extensionRunner.emit({ type: "agent_start" });
+        now.mockReturnValue(10_000);
+        await session.extensionRunner.emit({ type: "agent_start" });
+        await session.extensionRunner.emit({ type: "agent_settled", aborted: false });
+        now.mockRestore();
+        let settled = await receive();
+        while (settled.t !== "settled") settled = await receive();
+        expect(settled.durationMs).toBe(10_000);
+        while ((await receive()).t !== "status");
         send({ t: "prompt", text: "/echo hi", deliverAs: "steer", requestId: "both", images });
         expect(await receive()).toEqual({
           t: "prompt_result",

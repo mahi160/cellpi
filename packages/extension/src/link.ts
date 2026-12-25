@@ -187,7 +187,11 @@ export function createLink(
     });
     lines.on("line", (line) => {
       const message = parseAction(line);
-      if (socket === conn && message) onAction?.(message);
+      try {
+        if (socket === conn && message) onAction?.(message);
+      } catch {
+        // A throw in a socket callback would end pi.
+      }
     });
     conn.once("close", () => {
       lines.close();
@@ -232,7 +236,10 @@ export function createLink(
       onAction = handler;
     },
     send(message: ExtToBroker) {
-      if (connected && socket?.writable) socket.write(JSON.stringify(message) + "\n");
+      if (!connected || !socket?.writable) return;
+      // A hung broker must not grow pi's memory; reconnecting sends everything again.
+      if (socket.writableLength > 8 * 1024 * 1024) socket.destroy();
+      else socket.write(JSON.stringify(message) + "\n");
     },
   };
 }

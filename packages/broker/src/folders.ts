@@ -1,5 +1,5 @@
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readFileSync, writeFileSync } from "node:fs";
+import { readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -20,13 +20,20 @@ const maxResults = 50;
 const maxRecent = 20;
 const scanTtl = 30_000;
 
+/** A dead network mount never answers; give up on it rather than on the search. */
+function within<T>(work: Promise<T>, fallback: T): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const gaveUp = new Promise<T>((done) => (timer = setTimeout(done, 2_000, fallback)));
+  return Promise.race([work.catch(() => fallback), gaveUp]).finally(() => clearTimeout(timer));
+}
+
 async function scan(root: string): Promise<string[]> {
   const found: string[] = [];
   let level = [root];
   for (let depth = 0; depth < maxDepth && level.length > 0; depth++) {
     const next: string[] = [];
     for (const dir of level) {
-      const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+      const entries = await within(readdir(dir, { withFileTypes: true }), []);
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name.startsWith(".") || skipped.has(entry.name)) continue;
         const path = join(dir, entry.name);
@@ -60,13 +67,11 @@ function score(path: string, terms: string[]): number | null {
   return total;
 }
 
-function isDirectory(path: string) {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    return false;
-  }
-}
+const isDirectory = (path: string) =>
+  within(
+    stat(path).then((found) => found.isDirectory()),
+    false,
+  );
 
 export function createFolders({ stateDir, home = homedir() }: { stateDir: string; home?: string }) {
   const recentFile = join(stateDir, "recent-folders.json");
@@ -99,7 +104,8 @@ export function createFolders({ stateDir, home = homedir() }: { stateDir: string
       if (!cached || Date.now() - cached.at > scanTtl) {
         cached = { at: Date.now(), folders: scan(home) };
       }
-      const all = new Set([...recent.filter(isDirectory), ...(await cached.folders)]);
+      const present = await Promise.all(recent.map(isDirectory));
+      const all = new Set([...recent.filter((_, i) => present[i]), ...(await cached.folders)]);
       const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
       const matches = [...all]
         .map((path) => ({ path: shorten(path), score: score(shorten(path), terms) }))
@@ -108,7 +114,7 @@ export function createFolders({ stateDir, home = homedir() }: { stateDir: string
       matches.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
       const paths = matches.map((match) => match.path);
       const typed = query.trim().replace(/(?<=.)\/+$/, "");
-      if (/^[~/]/.test(typed) && isDirectory(expand(typed))) {
+      if (/^[~/]/.test(typed) && (await isDirectory(expand(typed)))) {
         return [...new Set([shorten(expand(typed)), ...paths])].slice(0, maxResults);
       }
       return paths.slice(0, maxResults);

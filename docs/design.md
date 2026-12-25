@@ -74,7 +74,7 @@ Status rules (extension computes, broker stores):
 | pi event | status |
 |---|---|
 | `agent_start` | `working` |
-| `ui_prompt_start`, or a question is added | `waiting` |
+| `ui_prompt_start` (not `custom`), or a question is added | `waiting` |
 | `ui_prompt_end` and no question pending | back to `working` if a run is active, else `idle` |
 | `agent_settled` with outcome `done` / `aborted` | `idle` |
 | `agent_settled` with outcome `error` | `error` (until the next `agent_start`) |
@@ -99,7 +99,7 @@ type ChatItem = {
 
 ## Questions
 
-pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. Generic confirmations show equally emphasized Yes and No; a separate Cancel would also resolve false, so the phone omits it. Other answerable dialogs retain Cancel. `editor` and `custom` are reported as view-only questions (`answerable: false`). Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
+pi gives extensions no API to answer another extension's dialog. The extension therefore wraps the session's shared `ctx.ui` object's `select`, `confirm` and `input` (the approach PiRC uses, MIT, `extension/src/questions.ts` in github.com/pirc-dev/pirc). The terminal dialog still shows. An answer from the phone resolves the caller's promise and aborts the terminal dialog through the `signal` option pi's dialogs take. Whichever side answers first wins. Generic confirmations show equally emphasized Yes and No; a separate Cancel would also resolve false, so the phone omits it. Other answerable dialogs retain Cancel. `editor` and `custom` are reported as view-only questions (`answerable: false`), except a `custom` component that does not wait for an answer: a `BorderedLoader`, or an overlay, unless it declares `blocked`. Pi 1.7.0 gives keyboard-shortcut handlers a separate UI object; dialogs opened by those handlers remain terminal-only.
 
 `ask_user_question` (the local `pi-ask` extension in the setthemacup repo) draws its own `ctx.ui.custom` dialog. It joins through pi's shared event bus (`pi.events`), see ticket 11:
 
