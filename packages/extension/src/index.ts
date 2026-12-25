@@ -252,6 +252,8 @@ const cellpi: ExtensionFactory = (pi) => {
       const service = /^service\s+(install|uninstall)$/.exec(command)?.[1];
       if (service) {
         const run = await pi.exec(nodePath(), [bundle, service], { timeout: 20_000 });
+        // Otherwise this session would start the broker again.
+        if (service === "uninstall" && run.code === 0) link.close();
         const output = (run.code === 0 ? run.stdout : run.stderr || run.stdout).trim();
         ctx.ui.notify(`CellPi: ${output}`, run.code === 0 ? "info" : "error");
         return;
