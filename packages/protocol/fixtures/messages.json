@@ -2,6 +2,7 @@
   "valid": [
     { "t": "folders", "requestId": "1", "query": "cell" },
     { "t": "start", "requestId": "2", "path": "~/cellpi" },
+    { "t": "start", "requestId": "3", "path": "~/cellpi", "trust": true },
     {
       "t": "hello",
       "c": "AAECAwQFBgcICQoLDA0ODw==",

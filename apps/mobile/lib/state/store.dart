@@ -107,22 +107,28 @@ class CellPiStore {
     return reply is FoldersResultMessage ? reply.folders : null;
   }
 
-  Future<({String? sessionId, String? error})> startPi(
+  Future<({String? sessionId, String? error, bool needsTrust})> startPi(
     String hostId,
-    String path,
-  ) async {
+    String path, {
+    bool trust = false,
+  }) async {
     final reply = await _request(
       hostId,
       const Duration(seconds: 30),
-      (id) => StartMessage(id, path),
+      (id) => StartMessage(id, path, trust: trust),
     );
     if (reply is! StartResultMessage) {
       return (
         sessionId: null,
         error: "Couldn't confirm that pi started. Check the session list.",
+        needsTrust: false,
       );
     }
-    return (sessionId: reply.sessionId, error: reply.error);
+    return (
+      sessionId: reply.sessionId,
+      error: reply.error,
+      needsTrust: reply.needsTrust,
+    );
   }
 
   Future<BrokerMessage?> _request(

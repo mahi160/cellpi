@@ -17,8 +17,17 @@ import type { Registry } from "./registry.ts";
 
 export type Launcher = {
   folders: (query: string) => Promise<string[]>;
-  start: (path: string) => Promise<{ sessionId: string } | { error: string }>;
+  start: (
+    path: string,
+    trust: boolean,
+  ) => Promise<{ sessionId: string } | { error: string; needsTrust?: true }>;
 };
+
+// Four 1.5 MB images, sealed, stay under this.
+const maxFrame = 9 * 1024 * 1024;
+const maxHelloBytes = 8 * 1024;
+const maxPending = 32;
+const maxPendingPerAddress = 8;
 
 type Peer = {
   incomingKey: Uint8Array;
@@ -53,16 +62,39 @@ export async function startAppServer({
       ...(launcher ? { canStart: true } : {}),
     });
   }
-  const server = new WebSocketServer({ port, host, path: "/" });
-  server.on("connection", (socket) => {
-    console.info("app connected");
+  // Sockets that have not proven they hold the key, with their address.
+  const unproven = new Map<WebSocket, string>();
+  const server = new WebSocketServer({
+    port,
+    host,
+    path: "/",
+    maxPayload: maxFrame,
+    // Only browsers send Origin, and no web page has business here.
+    verifyClient: (info: { origin?: string }) => !info.origin,
+  });
+  server.on("connection", (socket, request) => {
+    socket.on("error", () => socket.terminate());
+    const address = request.socket.remoteAddress ?? "";
+    const sameAddress = [...unproven.values()].filter((other) => other === address).length;
+    if (unproven.size >= maxPending || sameAddress >= maxPendingPerAddress) {
+      socket.terminate();
+      return;
+    }
+    unproven.set(socket, address);
+    let received = 0;
+    const meter = (chunk: Buffer) => {
+      received += chunk.length;
+      if (received > maxHelloBytes) socket.terminate();
+    };
+    // Ahead of ws's own listener, so an oversized hello is dropped before it is parsed.
+    request.socket.prependListener("data", meter);
     let helloTimer: ReturnType<typeof setTimeout> | undefined;
     let peer: Peer | undefined;
-    socket.on("error", () => socket.terminate());
     socket.on("pong", () => awaitingPong.delete(socket));
     socket.once("close", () => {
-      console.info("app disconnected");
+      if (peer) console.info("app disconnected");
       clearTimeout(helloTimer);
+      unproven.delete(socket);
       awaitingPong.delete(socket);
       if (peer) peers.delete(peer);
     });
@@ -70,7 +102,11 @@ export async function startAppServer({
     const challenge = newChallenge();
     socket.send(JSON.stringify({ t: "challenge", v: 1, c: challenge }));
     const pairingKey = getKey();
-    const reject = () => socket.close(4001);
+    const reject = () => {
+      socket.close(4001);
+      // Do not wait ws's 30 s for a peer that will not answer.
+      setTimeout(() => socket.terminate(), 1_000).unref();
+    };
     if (!pairingKey || pairingKey.length !== 32) {
       reject();
       return;
@@ -93,13 +129,15 @@ export async function startAppServer({
       }
       lastIn = envelope.seq;
       const message = parseAppMessage(envelope.msg);
-      if (message) console.info("app message", message.t);
       if (!peer) {
         if (message?.t !== "hello" || message.c !== challenge) {
           reject();
           return;
         }
         clearTimeout(helloTimer);
+        unproven.delete(socket);
+        request.socket.off("data", meter);
+        console.info("app connected");
         const keys = deriveTrafficKeys(helloKey, frame);
         let lastOut = 0;
         const send = (msg: BrokerToApp) => {
@@ -122,6 +160,7 @@ export async function startAppServer({
         send({ t: "synced" });
         return;
       }
+      if (message) console.info("app message", message.t);
       const { opened, pending, send, visibleChat } = peer;
       const error = (message: string) => send({ t: "error", message });
       if (!message || message.t === "hello") {
@@ -203,7 +242,7 @@ export async function startAppServer({
         case "start": {
           const { requestId } = message;
           void launcher
-            ?.start(message.path)
+            ?.start(message.path, message.trust === true)
             .catch(() => ({ error: "Could not start pi." }))
             .then((result) => send({ t: "start_result", requestId, ...result }));
           break;

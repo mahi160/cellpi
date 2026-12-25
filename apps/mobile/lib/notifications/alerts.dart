@@ -39,12 +39,26 @@ AnswerValue? _actionAnswer(String? id) {
   }
 }
 
+const _deviceLock = MethodChannel('dev.cellpi/device_lock');
+
+/// Anyone can tap a lock screen; an unreadable lock state counts as locked.
+Future<bool> _locked() async {
+  try {
+    return await _deviceLock.invokeMethod<bool>('blockIfLocked') ?? true;
+  } on PlatformException {
+    return true;
+  } on MissingPluginException {
+    return true;
+  }
+}
+
 @pragma('vm:entry-point')
-void handleQuickAnswer(NotificationResponse response) {
+Future<void> handleQuickAnswer(NotificationResponse response) async {
   final target = ScopedAlertTarget.decode(response.payload);
   final value = _actionAnswer(response.actionId);
   final port = IsolateNameServer.lookupPortByName(taskPortName);
   if (target == null || value == null || port == null) return;
+  if (await _locked()) return;
   if (target.questionId case final questionId?) {
     port.send({
       'type': 'quickAnswer',

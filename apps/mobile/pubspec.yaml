@@ -8,6 +8,8 @@ environment:
 
 dependencies:
   crypto: 3.0.8
+  device_lock:
+    path: plugins/device_lock
   flutter:
     sdk: flutter
   flutter_foreground_task: 11.0.3
