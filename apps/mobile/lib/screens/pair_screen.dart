@@ -163,7 +163,7 @@ class _PairScreenState extends State<PairScreen> {
             Expanded(
               child: SelectableText(
                 command,
-                style: theme.textTheme.titleLarge?.copyWith(
+                style: theme.textTheme.titleMedium?.copyWith(
                   color: contrastInk(accent),
                   fontFamily: 'monospace',
                   fontWeight: FontWeight.w700,

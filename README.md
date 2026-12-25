@@ -7,6 +7,12 @@ Watch and nudge your [pi](https://github.com/earendil-works/pi) sessions from an
 - Read a session, send a prompt or a photo, stop a run, switch model or thinking level.
 - Start pi in any folder on your computer, without touching the computer.
 
+<p>
+  <img src="docs/screenshots/inbox.png" width="260" alt="Sessions inbox with two computers, a pending question with Yes and No buttons, and working sessions">
+  <img src="docs/screenshots/chat.png" width="260" alt="A session showing the prompt, pi's reply with a code block, tool calls and the message box">
+  <img src="docs/screenshots/pair.png" width="260" alt="First-run pairing screen with the setup commands, camera area for the QR code and a paste button">
+</p>
+
 There is no server and no account. The phone talks directly to your computer, over your home network or [Tailscale](https://tailscale.com), and everything after the connection starts is encrypted with a key that only the two of them hold.
 
 ## What you need
