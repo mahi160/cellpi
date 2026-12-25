@@ -40,7 +40,8 @@ function parsePairingPayload(input: unknown): PairingPayload | null {
     !("k" in input) ||
     typeof input.k !== "string" ||
     !("p" in input) ||
-    input.p !== 47821 ||
+    typeof input.p !== "number" ||
+    !Number.isInteger(input.p) ||
     !("h" in input) ||
     !Array.isArray(input.h) ||
     !input.h.every((host: unknown): host is string => typeof host === "string")
@@ -152,9 +153,10 @@ function parseAction(line: string): Action | null {
 
 export function createLink(
   path = join(homedir(), ".local", "state", "cellpi", "broker.sock"),
-  start: (stateDir: string) => void = startBroker,
+  start: (stateDir: string, report: (problem: string) => void) => void = startBroker,
 ) {
-  let started = false;
+  let startedAt = 0;
+  let problem: string | undefined;
   let socket: Socket | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let register: (() => void) | undefined;
@@ -167,9 +169,11 @@ export function createLink(
     const lines = createInterface({ input: conn, crlfDelay: Infinity });
     conn.on("error", (error: NodeJS.ErrnoException) => {
       // Nobody is listening: no socket file, or a stale one.
-      if (socket === conn && !started && /^(ENOENT|ECONNREFUSED)$/.test(error.code ?? "")) {
-        started = true;
-        start(dirname(path));
+      const nobody = /^(ENOENT|ECONNREFUSED)$/.test(error.code ?? "");
+      if (socket === conn && nobody && Date.now() - startedAt >= 60_000) {
+        startedAt = Date.now();
+        problem = undefined;
+        start(dirname(path), (reason) => (problem = reason));
       }
       conn.destroy();
     });
@@ -177,7 +181,8 @@ export function createLink(
     conn.on("connect", () => {
       if (socket !== conn) return;
       connected = true;
-      started = false;
+      startedAt = 0;
+      problem = undefined;
       register?.();
     });
     lines.on("line", (line) => {
@@ -189,13 +194,25 @@ export function createLink(
       if (socket !== conn) return;
       socket = undefined;
       connected = false;
-      retry = setTimeout(open, 5_000).unref();
+      // A broker just started is usually listening within a second.
+      retry = setTimeout(open, Date.now() - startedAt < 5_000 ? 250 : 5_000).unref();
     });
   }
 
   return {
     path,
     get connected() {
+      return connected;
+    },
+    /** Why the last attempt to start a broker failed. */
+    get problem() {
+      return problem;
+    },
+    async ready(timeout: number) {
+      const until = Date.now() + timeout;
+      while (!connected && !problem && Date.now() < until) {
+        await new Promise((done) => setTimeout(done, 100));
+      }
       return connected;
     },
     start(onConnect: () => void) {

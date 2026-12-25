@@ -69,7 +69,8 @@ test("validates pairing payloads", () => {
   expect(parsePairingPayload({ ...identified, id: "not-a-uuid" })).toBeNull();
   expect(parsePairingPayload({ ...identified, name: "" })).toBeNull();
   expect(parsePairingPayload({ ...payload, k: "AAAA" })).toBeNull();
-  expect(parsePairingPayload({ ...payload, p: 47822 })).toBeNull();
+  expect(parsePairingPayload({ ...payload, p: 47822 })).not.toBeNull();
+  expect(parsePairingPayload({ ...payload, p: 80 })).toBeNull();
 });
 
 test("bounds the images of a prompt", () => {

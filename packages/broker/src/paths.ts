@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, statSync, truncateSync } from "node:fs";
+import { lstatSync, mkdirSync, readFileSync, statSync, truncateSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +17,26 @@ export function capLog(stateDir: string, limit = 5 * 1024 * 1024) {
   } catch {
     // No log file, as under systemd.
   }
+}
+
+export const defaultPort = 47821;
+
+/** The port from `config.json`; a broken file is an error, not a silent default. */
+export function loadPort(configDir: string): number {
+  let text: string;
+  try {
+    text = readFileSync(join(configDir, "config.json"), "utf8");
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return defaultPort;
+    throw error;
+  }
+  const config: unknown = JSON.parse(text);
+  const port =
+    typeof config === "object" && config !== null && "port" in config ? config.port : defaultPort;
+  if (typeof port !== "number" || !Number.isInteger(port) || port < 1024 || port > 65_535) {
+    throw new Error("config.json: port must be a whole number from 1024 to 65535");
+  }
+  return port;
 }
 
 export function resolvePaths(home = homedir()) {

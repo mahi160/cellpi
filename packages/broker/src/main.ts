@@ -5,22 +5,27 @@ import { startBonjour } from "./bonjour.ts";
 import { startExtServer } from "./ext-server.ts";
 import { createFolders } from "./folders.ts";
 import { macIdleMs } from "./idle.ts";
-import { installBroker, printBrokerStatus, uninstallBroker } from "./launch-agent.ts";
 import { startNotifier } from "./notifier.ts";
 import { createPairing } from "./pairing.ts";
-import { capLog, resolvePaths } from "./paths.ts";
+import { capLog, loadPort, resolvePaths } from "./paths.ts";
 import { Registry } from "./registry.ts";
+import { canConnect, installService, printBrokerStatus, uninstallService } from "./service.ts";
 import { createTrust, findTmux, scrubEnv, startPi } from "./start.ts";
 
-const port = 47821;
 const isMac = process.platform === "darwin";
 
 async function runBroker() {
   scrubEnv(process.env);
-  const { stateDir } = resolvePaths();
+  const { stateDir, configDir, socketPath } = resolvePaths();
+  // Exit cleanly, so that a service does not restart into a broker that already runs.
+  if (await canConnect({ path: socketPath })) {
+    console.log("A CellPi broker is already running.");
+    return;
+  }
   capLog(stateDir);
+  const port = loadPort(configDir);
   const registry = new Registry();
-  const pairing = createPairing();
+  const pairing = createPairing({ port });
   const folders = createFolders({ stateDir });
   const trusted = createTrust(stateDir);
   registry.on("sessions", (sessionId) => {
@@ -48,6 +53,7 @@ async function runBroker() {
   await startExtServer({
     registry,
     onPair: (id) => pairing.handlePair(id, () => app.closeAll(4001)),
+    onExit: (code) => process.exit(code),
   });
 }
 
@@ -57,13 +63,13 @@ switch (process.argv[2]) {
     await runBroker();
     break;
   case "install":
-    installBroker(fileURLToPath(import.meta.url));
+    await installService(fileURLToPath(import.meta.url));
     break;
   case "uninstall":
-    uninstallBroker();
+    await uninstallService();
     break;
   case "status":
-    await printBrokerStatus(port);
+    await printBrokerStatus(loadPort(resolvePaths().configDir));
     break;
   default:
     console.error("Usage: cellpi-broker [run|install|uninstall|status]");

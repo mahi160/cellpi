@@ -45,7 +45,12 @@ const command = v.object({
   source: v.picklist(["extension", "prompt", "skill"]),
 });
 const message = v.variant("t", [
-  v.object({ t: v.literal("register"), session: sessionInfo }),
+  v.object({
+    t: v.literal("register"),
+    session: sessionInfo,
+    version: v.optional(v.string()),
+  }),
+  v.object({ t: v.literal("shutdown") }),
   v.object({
     t: v.literal("status"),
     status,

@@ -2,9 +2,6 @@
   "name": "@cellpi/broker",
   "version": "0.0.0",
   "private": true,
-  "bin": {
-    "cellpi-broker": "dist/broker.mjs"
-  },
   "type": "module",
   "scripts": {
     "build": "vp pack",

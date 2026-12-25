@@ -60,7 +60,7 @@ export const pairingHostIdPattern =
 const pairingPayload = v.object({
   v: v.literal(1),
   k: v.pipe(v.string(), v.regex(/^[A-Za-z0-9+/]{43}=$/)),
-  p: v.literal(47821),
+  p: v.pipe(v.number(), v.integer(), v.minValue(1024), v.maxValue(65_535)),
   h: v.array(v.string()),
   id: v.optional(v.pipe(v.string(), v.regex(pairingHostIdPattern))),
   name: v.optional(v.pipe(v.string(), v.regex(/^[a-zA-Z0-9_.-]{1,64}$/))),

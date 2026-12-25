@@ -55,7 +55,14 @@ export type QuestionnaireItem = {
 
 export type AnswerValue = string | boolean | { id: string; value: string; label: string }[] | null;
 
-export type PairingPayload = { v: 1; k: string; p: 47821; h: string[]; id?: string; name?: string };
+export type PairingPayload = {
+  v: 1;
+  k: string;
+  p: number;
+  h: string[];
+  id?: string;
+  name?: string;
+};
 
 export type SlashCommand = {
   name: string;
@@ -66,7 +73,8 @@ export type SlashCommand = {
 export type PromptOutcome = "accepted" | "rejected" | "unknown";
 
 export type ExtToBroker =
-  | { t: "register"; session: SessionInfo }
+  | { t: "register"; session: SessionInfo; version?: string }
+  | { t: "shutdown" }
   | { t: "status"; status: Status; lastLine?: string; context?: ContextUsage }
   | { t: "item"; item: ChatItem }
   | {

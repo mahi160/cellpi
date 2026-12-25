@@ -24,7 +24,7 @@ import {
 } from "@cellpi/protocol";
 import QRCode from "qrcode";
 import * as v from "valibot";
-import { resolvePaths } from "./paths.ts";
+import { defaultPort, resolvePaths } from "./paths.ts";
 
 type RunCommand = (command: string, args: string[]) => Promise<string>;
 type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
@@ -65,11 +65,13 @@ export function createPairing({
   run = runCommand,
   platform = process.platform,
   interfaces = networkInterfaces,
+  port = defaultPort,
 }: {
   paths?: ReturnType<typeof resolvePaths>;
   run?: RunCommand;
   platform?: NodeJS.Platform;
   interfaces?: typeof networkInterfaces;
+  port?: number;
 } = {}) {
   const keyPath = join(paths.configDir, "pairing.json");
   const hostIdPath = join(paths.configDir, "host-id");
@@ -175,7 +177,7 @@ export function createPairing({
       const payload: PairingPayload = {
         v: 1,
         k: Buffer.from(key).toString("base64"),
-        p: 47821,
+        p: port,
         h: await discoverHosts(),
         id,
         name:

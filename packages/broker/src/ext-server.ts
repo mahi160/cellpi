@@ -6,6 +6,7 @@ import type { BrokerToExt } from "@cellpi/protocol";
 import { parseExtensionLine } from "./ext-messages.ts";
 import { ensurePrivateStateDir, resolvePaths } from "./paths.ts";
 import type { Registry } from "./registry.ts";
+import { isNewer, version } from "./version.ts";
 
 async function removeStaleSocket(path: string) {
   const existing = lstatSync(path, { throwIfNoEntry: false });
@@ -34,10 +35,12 @@ export async function startExtServer({
   registry,
   paths = resolvePaths(),
   onPair,
+  onExit,
 }: {
   registry: Registry;
   paths?: ReturnType<typeof resolvePaths>;
   onPair?: (requestId: string) => Promise<Extract<BrokerToExt, { t: "pair_result" }>>;
+  onExit?: (code: number) => void;
 }) {
   ensurePrivateStateDir(paths.stateDir);
   await removeStaleSocket(paths.socketPath);
@@ -60,6 +63,15 @@ export async function startExtServer({
       // The rest of the chat stream would fill the log.
       if (message.t !== "item" && message.t !== "status") {
         console.info("extension message", message.t);
+      }
+      if (message.t === "shutdown") {
+        onExit?.(0);
+        return;
+      }
+      // Non-zero, so that a service restarts with the new bundle.
+      if (message.t === "register" && message.version && isNewer(message.version, version)) {
+        onExit?.(75);
+        return;
       }
       if (message.t === "pair" && onPair) {
         void onPair(message.requestId)
