@@ -17,7 +17,7 @@ import {
   toolEndToItem,
   toolStartToItem,
 } from "./map.ts";
-import { pairingOverlay } from "./pairing-overlay.ts";
+import { pairingOverlay, pairingTextOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
 import { bundle, nodePath, packageVersion } from "./start-broker.ts";
 
@@ -25,7 +25,7 @@ type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
-const usage = "Usage: /cellpi [pair|status|service install|service uninstall]";
+const usage = "Usage: /cellpi [pair [text]|status|service install|service uninstall]";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 const allThinkingLevels = [
   "off",
@@ -256,7 +256,8 @@ const cellpi: ExtensionFactory = (pi) => {
         ctx.ui.notify(`CellPi: ${output}`, run.code === 0 ? "info" : "error");
         return;
       }
-      if (command !== "pair") {
+      const asText = /^pair\s+text$/.test(command);
+      if (command !== "pair" && !asText) {
         ctx.ui.notify(usage, "warning");
         return;
       }
@@ -291,7 +292,9 @@ const cellpi: ExtensionFactory = (pi) => {
 
       await ctx.ui.custom<void>(
         (tui, _theme, _keys, done) =>
-          pairingOverlay(result.qr, result.payload.h, tui.terminal, done),
+          asText
+            ? pairingTextOverlay(result.payload, done)
+            : pairingOverlay(result.qr, result.payload.h, tui.terminal, done),
         { overlay: true, overlayOptions: { width: "100%" } },
       );
     },
