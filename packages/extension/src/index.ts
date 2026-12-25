@@ -18,11 +18,13 @@ import {
 } from "./map.ts";
 import { pairingOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
+import { bundle, nodePath, packageVersion } from "./start-broker.ts";
 
 type PairResult = Extract<BrokerToExt, { t: "pair_result" }>;
 
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
+const usage = "Usage: /cellpi [pair|status|service install|service uninstall]";
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
 const allThinkingLevels = [
   "off",
@@ -36,8 +38,16 @@ const allThinkingLevels = [
 
 const cellpi: ExtensionFactory = (pi) => {
   if (process.env.PI_CHILD) return;
+  if (process.platform === "win32") {
+    pi.registerCommand(pairingCommand, {
+      description: pairingDescription,
+      handler: async (_, ctx) => ctx.ui.notify("CellPi needs macOS or Linux.", "warning"),
+    });
+    return;
+  }
 
   const link = createLink();
+  const version = packageVersion();
   const questions = new Questions((message) => {
     link.send(message);
     sendStatus();
@@ -74,6 +84,7 @@ const cellpi: ExtensionFactory = (pi) => {
     const { sessionManager, cwd, model } = current;
     link.send({
       t: "register",
+      version,
       session: {
         id: sessionManager.getSessionId(),
         pid: process.pid,
@@ -226,16 +237,29 @@ const cellpi: ExtensionFactory = (pi) => {
       if (command === "status") {
         const state = link.connected ? "connected" : "disconnected";
         ctx.ui.notify(
-          `CellPi: ${state} · ${link.path} · session ${ctx.sessionManager.getSessionId()}`,
+          [
+            `CellPi ${version}: ${state}`,
+            link.path,
+            `session ${ctx.sessionManager.getSessionId()}`,
+            ...(link.problem ? [link.problem] : []),
+          ].join(" · "),
         );
         return;
       }
-      if (command !== "pair") {
-        ctx.ui.notify("Usage: /cellpi [pair|status]", "warning");
+      const service = /^service\s+(install|uninstall)$/.exec(command)?.[1];
+      if (service) {
+        const run = await pi.exec(nodePath(), [bundle, service], { timeout: 20_000 });
+        const output = (run.code === 0 ? run.stdout : run.stderr || run.stdout).trim();
+        ctx.ui.notify(`CellPi: ${output}`, run.code === 0 ? "info" : "error");
         return;
       }
-      if (!link.connected) {
-        ctx.ui.notify("CellPi: broker not running or still connecting.", "error");
+      if (command !== "pair") {
+        ctx.ui.notify(usage, "warning");
+        return;
+      }
+      if (!(await link.ready(5_000))) {
+        const reason = link.problem ?? "no broker answered";
+        ctx.ui.notify(`CellPi: not connected: ${reason}.`, "error");
         return;
       }
       if (pendingPair) {

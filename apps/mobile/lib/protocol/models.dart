@@ -287,10 +287,15 @@ final class Question {
 }
 
 final class PairingPayload {
-  PairingPayload._(this.key, List<String> hosts, this.hostId, this.name)
-    : hosts = List.unmodifiable(hosts);
+  PairingPayload._(
+    this.key,
+    this.port,
+    List<String> hosts,
+    this.hostId,
+    this.name,
+  ) : hosts = List.unmodifiable(hosts);
   final String key;
-  final int port = 47821;
+  final int port;
   final List<String> hosts;
   final String? hostId;
   final String? name;
@@ -301,7 +306,8 @@ final class PairingPayload {
   static final _namePattern = RegExp(r'^[a-zA-Z0-9_.-]{1,64}$');
 
   factory PairingPayload.fromJson(JsonMap json) {
-    if (json.read<int>('v') != 1 || json.read<int>('p') != 47821) {
+    final port = json.read<int>('p');
+    if (json.read<int>('v') != 1 || port < 1024 || port > 65535) {
       throw const FormatException('Unsupported pairing version or port');
     }
     final key = json.read<String>('k');
@@ -316,7 +322,13 @@ final class PairingPayload {
     if (name != null && !_namePattern.hasMatch(name)) {
       throw const FormatException('Invalid pairing host name');
     }
-    return PairingPayload._(key, json.readList('h', jsonString), hostId, name);
+    return PairingPayload._(
+      key,
+      port,
+      json.readList('h', jsonString),
+      hostId,
+      name,
+    );
   }
 
   JsonMap toJson() => {

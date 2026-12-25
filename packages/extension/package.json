@@ -1,12 +1,28 @@
 {
-  "name": "@cellpi/extension",
+  "name": "pi-cellpi",
   "version": "0.0.0",
-  "private": true,
+  "description": "Watch and nudge your pi sessions from an Android phone.",
   "keywords": [
-    "pi-package"
+    "android",
+    "pi",
+    "pi-package",
+    "remote"
+  ],
+  "homepage": "https://github.com/mahi160/cellpi#readme",
+  "license": "MIT",
+  "author": "mahi160",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mahi160/cellpi.git",
+    "directory": "packages/extension"
+  },
+  "files": [
+    "src",
+    "dist"
   ],
   "type": "module",
   "scripts": {
+    "prepack": "pnpm --filter @cellpi/broker run build",
     "test": "vp test",
     "check": "vp check"
   },
@@ -21,6 +37,9 @@
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*",
     "@earendil-works/pi-tui": "*"
+  },
+  "engines": {
+    "node": ">=22.19.0"
   },
   "pi": {
     "extensions": [

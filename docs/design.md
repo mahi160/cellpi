@@ -13,15 +13,15 @@ Out of scope for v1: model/thinking switching, Pi's built-in interactive command
 ```
 pi + extension ─┐  NDJSON over Unix socket        WebSocket, NaCl-sealed frames
 pi + extension ─┼──────────────────────────► broker ◄──────────────────────────── Android app (Flutter)
-pi + extension ─┘  ~/.local/state/cellpi/     (started by pi)     ws://<host>:47821/   foreground service
+pi + extension ─┘  ~/.local/state/cellpi/     (started by pi)     ws://<host>:<port>/  foreground service
                    broker.sock
 ```
 
 | Path | Language | Role |
 |---|---|---|
 | `packages/protocol` | TypeScript | Message types, validators for app→broker messages, NaCl seal/open, shared JSON fixtures |
-| `packages/extension` | TypeScript | pi extension. One per pi process. Reports its session to the broker, carries phone actions back into pi. No runtime dependencies (type-only imports from protocol) |
-| `packages/broker` | TypeScript (Node 24) | Per-user process, started by the extension when none is running; optionally a launchd or systemd service. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
+| `packages/extension` | TypeScript | pi extension, published to npm as `pi-cellpi` with the built broker in `dist/`. One per pi process. Reports its session to the broker, carries phone actions back into pi. No runtime dependencies (type-only imports from protocol) |
+| `packages/broker` | TypeScript (Node 22.19+, as pi) | Per-user process, started by the extension when none is running; optionally a launchd or systemd service. Owns the host identity, pairing key, session registry, phone connections and notification decisions. Bundled with `vp pack` to one file |
 | `apps/mobile` | Dart (Flutter) | Android app. A foreground-service isolate owns the host connections and notifications; the UI isolate renders the inbox, chat, host management and pairing screens |
 
 The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter project in the same repo, with its own `flutter` commands.
@@ -30,12 +30,13 @@ The JS packages live in a Vite+ (`vp`) pnpm monorepo. `apps/mobile` is a Flutter
 
 | Name | Value |
 |---|---|
-| Broker WebSocket port | `47821`, bound to `0.0.0.0` |
+| Broker WebSocket port | `47821` by default, bound to `0.0.0.0` |
+| Broker settings | `~/.config/cellpi/config.json`, optional: `{"port": 1024–65535}` |
 | Extension socket | `~/.local/state/cellpi/broker.sock` (dir mode `0700`) |
 | Pairing file | `~/.config/cellpi/pairing.json` (mode `0600`): `{"v":1,"key":"<base64 32 bytes>","createdAt":"<ISO>"}` |
 | Host identity file | `~/.config/cellpi/host-id` (mode `0600`), one UUID retained across broker restarts and re-pairing |
 | LaunchAgent label | `dev.cellpi.broker` |
-| Bonjour service | `cellpi._cellpi._tcp.local.`, port `47821` |
+| Bonjour service | `cellpi._cellpi._tcp.local.`, the broker's port |
 | Discovery window | 5 s per connection attempt |
 | History sent on open / mobile chat retention | 50 chat items per session |
 | Mac "active" threshold | HID idle time < 120 000 ms |
@@ -179,7 +180,7 @@ Extension → broker:
 
 | `t` | Fields |
 |---|---|
-| `register` | `session: SessionInfo` |
+| `register` | `session: SessionInfo`, `version?` (the extension package's) |
 | `status` | `status`, `lastLine?`, `context?` |
 | `item` | `item: ChatItem` |
 | `history` | `requestId`, `items: ChatItem[]`, `commands` (slash command list), `models?` |
@@ -187,6 +188,7 @@ Extension → broker:
 | `question_closed` | `questionId` |
 | `settled` | `outcome: "done" \| "error" \| "aborted"`, `preview`, `durationMs` |
 | `pair` | `requestId` |
+| `shutdown` | — (the broker exits; sent by `service install` and `uninstall`) |
 | `prompt_result` | `requestId`, `error?` (only for a `prompt` that had a `requestId`; see Prompt delivery) |
 
 Broker → extension:
@@ -202,7 +204,7 @@ Broker → extension:
 
 ## Broker ↔ app protocol
 
-WebSocket at `ws://<host>:47821/`. Text frames only.
+WebSocket at `ws://<host>:<port>/`, the port from the pairing payload. Text frames only.
 
 **Handshake**
 
@@ -273,25 +275,27 @@ The app shows a notification for each `notify`, labeled with the source host. No
 
 ## Host setup and pairing
 
-No setup step is needed: when the extension finds nothing listening on the broker socket (missing, or refusing connections), it starts `packages/broker/dist/broker.mjs run` with pi's own Node, detached in its own session so it outlives the terminal or SSH login that ran pi, appending to `~/.local/state/cellpi/broker.log`. It tries once per outage and keeps reconnecting; a second broker exits because the port is taken. It does nothing when the bundle is not built. A running broker survives a rebuild, so stop it to pick up new code.
+Install with `pi install npm:pi-cellpi`; macOS and Linux only (on Windows the extension says so and does nothing). No other step is needed: when the extension finds nothing listening on the broker socket (missing, or refusing connections), it starts `dist/broker.mjs run` from its own package, detached in its own session so it outlives the terminal or SSH login that ran pi, appending to `~/.local/state/cellpi/broker.log`. It runs it with pi's own `node`; when pi is a compiled binary, it uses `node` from `PATH`, never the pi executable. It reconnects every 250 ms for 5 s after starting it, then every 5 s, and starts it again at most once a minute. `/cellpi status` and `/cellpi pair` say why when it cannot: the bundle is not built, there is no `node`, or the broker exited. A broker that finds another one on its socket exits successfully.
+
+**Updates.** A broker that receives `register` with a newer `version` than its own exits with status 75, and the extension or service starts the new bundle. An older extension never replaces a newer broker.
 
 Whatever starts it, the broker keeps only `HOME`, `USER`, `LOGNAME`, `SHELL`, `PATH`, `LANG`, `LANGUAGE`, `LC_*`, `TERM`, `TMPDIR`, `TMUX_TMPDIR`, `SSH_AUTH_SOCK`, `DBUS_SESSION_BUS_ADDRESS` and `XDG_*` from its environment, so one project's secrets do not reach pi started from the phone.
 
-A service is optional, for a host that must be reachable after a reboot before any pi runs: the LaunchAgent on macOS, a [systemd user service](../packages/broker/README.md#optional-start-at-boot) with lingering on Linux. A service and Pi must use the same non-root account and home.
+A service is optional, for a host that must be reachable after a reboot before any pi runs. `/cellpi service install` writes and starts the LaunchAgent on macOS or the `cellpi-broker` systemd user unit on Linux (which also needs lingering), first asking a running broker to `shutdown`; both restart the broker only after a failure. `/cellpi service uninstall` removes it and stops the broker. A service and pi must use the same non-root account and home. One account per host can use the default port; another sets `port` in its settings.
 
 The broker keeps a session only while its pi process lives. CellPi does not keep pi alive: to outlast an SSH disconnect, run pi inside tmux or similar.
 
 On macOS the broker uses Bonjour. Do not run macOS helpers on Linux. No distro package, Linux LAN discovery service, or Tailscale install automation is required.
 
-CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach TCP `47821` under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
+CellPi does not detect or manage Tailscale on Android. The phone connects to the QR's endpoints using ordinary name resolution and WebSockets. When the phone can resolve the MagicDNS name and reach the broker's TCP port under tailnet policy, that name works like any other endpoint. LAN endpoints still work; do not forward the port publicly.
 
 `/cellpi pair` in Pi asks the broker (`pair`). It is not listed or executed remotely. The broker:
 
 1. generates a new 32-byte key, writes `pairing.json` (`0600`), and closes all app connections to that broker (the old key stops working);
-2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": 47821, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
+2. builds `PairingPayload` `{ "v": 1, "k": "<base64 key>", "p": <port>, "h": [hosts…], "id": "<host UUID>", "name": "<host display name>" }`. The lowercase v4 UUID belongs to the broker, not the key; the suggested name defaults to the machine hostname, limited to 1–64 ASCII letters, digits, dots, underscores and hyphens. CellPi accepts legacy v1 codes without `id` and `name`. Hosts, in this order: Tailscale MagicDNS name (`tailscale status --json` → `Self.DNSName`, trailing dot removed; skipped when unavailable), every non-internal IPv4 from `os.networkInterfaces()` (including Tailscale IPv4), and on macOS `<scutil --get LocalHostName>.local`;
 3. returns `qr` (the payload JSON rendered as a terminal QR with the `qrcode` package, `type: "utf8"`) and the payload. The extension shows the QR and instructions together only when both fit the terminal; otherwise it shows resize guidance. Resizing restores the full display, and any key dismisses it.
 
-While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local 47821`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. A LaunchAgent, when installed, owns the broker, not the advertiser separately.
+While running, the broker advertises itself over Bonjour with `/usr/bin/dns-sd -R cellpi _cellpi._tcp local <port>`, so the Mac stays findable after it joins a new network and gets a new IP. If the advertiser fails to spawn or exits unexpectedly, the broker logs a generic failure and retries after 5 s without changing existing connections. It owns at most one advertiser and one pending restart. On shutdown it cancels the restart and terminates the child. A LaunchAgent, when installed, owns the broker, not the advertiser separately.
 
 Store a collection of pairings in `flutter_secure_storage`. Each has a stable app-local ID, editable display name, credentials, and broker UUID when known. Migrate the old single record idempotently; do not delete it until the new collection is stored. **Add Host** never replaces credentials: a known UUID or matching saved key is a duplicate. **Re-pair** targets one saved entry, preserves its app-local ID and user-edited name, and rejects a conflicting UUID or credentials already assigned elsewhere. When a legacy entry has no known UUID, require explicit confirmation to adopt the scanned identity. Do not replace a known UUID with a legacy code that cannot establish identity. Cancel leaves the entry and connection untouched. **Remove** forgets just that host on the phone; it does not revoke the broker key.
 
@@ -330,7 +334,7 @@ The app is **CellPi** everywhere: visible name, Android application ID `dev.cell
 
 ## App updates
 
-Releases are published on GitHub (`mahi160/cellpi`, public) as tag `vX.Y.Z` with one asset named `cellpi.apk`, signed with the upload keystore. The APK carries `arm64-v8a` native code only, so 32-bit and x86 Android devices cannot install it; the workflow refuses to publish any other set. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
+Releases are published on GitHub (`mahi160/cellpi`, public) as tag `vX.Y.Z`. The same tag publishes `pi-cellpi` `X.Y.Z` to npm with provenance, through npm trusted publishing (no token), and creates the release with one asset named `cellpi.apk`, signed with the upload keystore. The APK carries `arm64-v8a` native code only, so 32-bit and x86 Android devices cannot install it; the workflow refuses to publish any other set. `scripts/release.sh X.Y.Z` tags the pushed `main` commit and pushes the tag. The `Release` GitHub Actions workflow (`.github/workflows/release.yml`) runs on that tag, builds with `--build-name X.Y.Z --build-number X*10000+Y*100+Z`, and runs `gh release create`. The keystore lives only in repository secrets: `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`.
 
 Versions use three canonical ASCII decimal components (`0` or a nonzero digit followed by digits). Minor and patch are 0–99. The encoded build number must be 1–2,100,000,000 inclusive (Android release tooling’s supported range for this project). The local tag script and CI use the same validator before creating a tag or accessing signing credentials. The updater validates both versions and compares these encoded numbers.
 
@@ -342,7 +346,7 @@ On launch the Sessions screen fetches `https://api.github.com/repos/mahi160/cell
 
 - A paired phone can list folder names under your home and start pi in any folder. It can grant project trust to a new folder, so the lock on the phone matters as much as the key.
 - Prompts and extension commands from the phone run with your user's permissions. The pairing key is the only gate, so treat it like an SSH key. Re-pair to revoke.
-- Nothing listens publicly unless your router forwards `47821`; don't forward it.
+- Nothing listens publicly unless your router forwards the broker's port; don't forward it.
 - The broker logs message types from authenticated peers, never message bodies or the key, and not the high-volume `item` and `status`. At startup it empties `broker.log` once it passes 5 MB.
 - Assistant Markdown is selectable, including code without fences. Tapping a link shows the actual destination; the app only offers to copy web URLs and never opens a destination or fetches remote images from the conversation.
 - Updates come over HTTPS from GitHub. Android only installs an update signed with the same key as the installed app, so a tampered APK cannot replace it.

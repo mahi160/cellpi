@@ -100,6 +100,8 @@ void main() {
       () => PairingPayload.fromJson({...json, 'p': 80}),
       throwsFormatException,
     );
+    // A second account on one computer uses another port.
+    expect(PairingPayload.fromJson({...json, 'p': 47822}).toJson()['p'], 47822);
   });
 
   test(
