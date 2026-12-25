@@ -1,4 +1,6 @@
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, vi } from "vite-plus/test";
@@ -19,6 +21,26 @@ test("starts a broker once when nothing is listening, and reports why it failed"
     expect(start.mock.calls[0][0]).toBe(dir);
   } finally {
     link.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("passes the whole pairing payload on, as the QR carries it", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "cellpi-link-"));
+  const payload = { v: 1, k: "key", p: 47821, h: ["cellpi.local"], id: "host", name: "mac" };
+  const broker = createServer((socket) => {
+    socket.write(JSON.stringify({ t: "pair_result", requestId: "one", qr: "█", payload }) + "\n");
+  });
+  const link = createLink(join(dir, "broker.sock"), () => {});
+  try {
+    broker.listen(join(dir, "broker.sock"));
+    await once(broker, "listening");
+    const received = new Promise((resolve) => link.onMessage(resolve));
+    link.start(() => {});
+    expect(await received).toMatchObject({ payload });
+  } finally {
+    link.close();
+    broker.close();
     rmSync(dir, { recursive: true, force: true });
   }
 });
