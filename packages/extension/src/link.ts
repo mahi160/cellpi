@@ -48,7 +48,14 @@ function parsePairingPayload(input: unknown): PairingPayload | null {
   ) {
     return null;
   }
-  return { v: input.v, k: input.k, p: input.p, h: input.h };
+  return {
+    v: input.v,
+    k: input.k,
+    p: input.p,
+    h: input.h,
+    ...("id" in input && typeof input.id === "string" ? { id: input.id } : {}),
+    ...("name" in input && typeof input.name === "string" ? { name: input.name } : {}),
+  };
 }
 
 function isAnswer(value: unknown): value is AnswerValue {

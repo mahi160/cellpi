@@ -1,0 +1,26 @@
+name: Bug
+description: Something does not work
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: CellPi app, pi, operating system, Android
+    validations:
+      required: true
+  - type: textarea
+    id: status
+    attributes:
+      label: Output of /cellpi status
+      description: Remove anything private. Never paste a pairing code.
+  - type: textarea
+    id: log
+    attributes:
+      label: Last lines of ~/.local/state/cellpi/broker.log
+      render: text

@@ -61,7 +61,8 @@ jobs:
         run: |
           node -e 'const fs=require("fs"),f="packages/extension/package.json",p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2))' "${GITHUB_REF_NAME#v}"
           vp pm pack --filter pi-cellpi --pack-destination "$RUNNER_TEMP/pkg"
-          npx --yes npm@11 publish "$RUNNER_TEMP"/pkg/*.tgz --access public
+          # From inside the repository npm refuses, because of the pnpm devEngines entry.
+          cd "$RUNNER_TEMP" && npx --yes npm@11 publish ./pkg/*.tgz --access public
 
   apk:
     needs: verify
