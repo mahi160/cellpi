@@ -71,10 +71,15 @@ jobs:
         env:
           VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          node -e 'const fs=require("fs"),f="packages/extension/package.json",p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2))' "$VERSION"
-          vp pm pack --filter pi-cellpi --pack-destination "$RUNNER_TEMP/pkg"
+          bash scripts/npm-pack.sh "$VERSION" "$RUNNER_TEMP/pkg"
           # From inside the repository npm refuses, because of the pnpm devEngines entry.
-          cd "$RUNNER_TEMP" && npx --yes npm@11 publish ./pkg/*.tgz --access public
+          cd "$RUNNER_TEMP"
+          # So that a release can be re-run after npm already has this version.
+          if [[ "$(npm view "pi-cellpi@$VERSION" version 2>/dev/null)" == "$VERSION" ]]; then
+            echo "pi-cellpi@$VERSION is already published."
+            exit 0
+          fi
+          npx --yes npm@11 publish ./pkg/*.tgz --access public
 
   apk:
     needs: verify

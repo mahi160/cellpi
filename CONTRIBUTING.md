@@ -56,6 +56,15 @@ A debug build of the app is signed differently from a release, so uninstall one 
 Once, before the first npm release:
 
 1. Keep an offline copy of the Android upload keystore and its passwords. Without them no installed app can ever be updated.
-2. Publish the first version by hand, because npm lets you add a trusted publisher only to an existing package: `vp pm pack --filter pi-cellpi --pack-destination /tmp/pkg`, then from `/tmp`: `npm login && npm publish ./pkg/*.tgz --access public`.
-3. On npmjs.com, add a trusted publisher to `pi-cellpi`: repository `mahi160/cellpi`, workflow `release.yml`.
+2. Publish a first version by hand from `main`, because npm lets you add a trusted publisher only to an existing package. Use a number below your next release:
+
+   ```sh
+   bash scripts/npm-pack.sh 0.0.1 /tmp/pkg
+   cd /tmp && npm login && npm publish ./pkg/pi-cellpi-0.0.1.tgz --access public
+   ```
+
+3. On npmjs.com, add a trusted publisher to `pi-cellpi`: GitHub Actions, user `mahi160`, repository `cellpi`, workflow `release.yml`, no environment, and allow `npm publish`.
 4. In the repository settings, add the Actions variable `NPM_PUBLISH` = `true`.
+5. Release within two days, or npm expires the unused trusted publisher.
+
+Tokens are not needed: CI signs in to npm through GitHub. Re-running a release skips a version npm already has.
