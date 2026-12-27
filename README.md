@@ -41,9 +41,9 @@ Restart any pi that is already running.
 /cellpi pair
 ```
 
-Scan the code with the app. If the phone cannot scan the screen (you are using pi over SSH from that phone), run `/cellpi pair text` and use **Paste pairing code**.
+In the app, tap **Scan QR code** and point the camera at it. If the phone cannot scan the screen (you are using pi over SSH from that phone), run `/cellpi pair text` and use **Paste code**, which needs no camera.
 
-The code works once, for 10 minutes, so the phone must be able to reach the computer then. Anyone who uses it first can run things on your computer. Each phone gets its own key: `/cellpi devices` lists them and `/cellpi revoke <name>` removes one.
+The code works once, for 10 minutes, so the phone must be able to reach the computer then. Anyone who uses it first can run things on your computer. Each phone gets its own key: `/cellpi devices` lists them and `/cellpi revoke <name>` removes one. **Remove** in the app does not revoke anything on the computer, and re-pairing can leave the old entry there (the new one gets a number added, such as `Pixel-8-2`), so revoke entries you no longer use.
 
 Allow notifications and the battery exemption when Android asks, or alerts arrive late or not at all.
 
@@ -66,10 +66,11 @@ This adds a launchd agent on macOS or a systemd user service on Linux. On Linux 
 
 ## Settings
 
-| Setting                                                     | How                                                                                       |
-| ----------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Another port (for example a second account on one computer) | `~/.config/cellpi/config.json`: `{"port": 47822}`, then restart the broker and pair again |
-| Keep one pi out of CellPi                                   | Start it with `CELLPI_DISABLE=1`                                                          |
+| Setting                                                     | How                                                                                                                                                                                               |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Another port (for example a second account on one computer) | `~/.config/cellpi/config.json`: `{"port": 47822}`, then restart the broker and pair again                                                                                                         |
+| Permissions of `~/.config/cellpi`                           | The directory must be mode `0700`, and `pairing.json` and `host-id` in it `0600`: `chmod 700 ~/.config/cellpi`. If you make it yourself, for example for `config.json`, set this or pairing fails |
+| Keep one pi out of CellPi                                   | Start it with `CELLPI_DISABLE=1`                                                                                                                                                                  |
 
 ## Update
 

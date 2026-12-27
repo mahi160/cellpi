@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cellpi/connection/connector.dart';
 import 'package:cellpi/connection/discovery.dart';
 import 'package:cellpi/connection/host_session.dart';
+import 'package:cellpi/connection/local_flags.dart';
 import 'package:cellpi/connection/saved_hosts.dart';
 import 'package:cellpi/connection/service.dart';
 import 'package:cellpi/connection/task.dart';
@@ -18,6 +19,10 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/in_memory_shared_preferences_async.dart';
+// ignore: depend_on_referenced_packages
+import 'package:shared_preferences_platform_interface/shared_preferences_async_platform_interface.dart';
 
 class _Connection extends BrokerConnector {
   _Connection()
@@ -69,6 +74,8 @@ void main() {
   late List<String> calls;
 
   setUp(() {
+    SharedPreferencesAsyncPlatform.instance =
+        InMemorySharedPreferencesAsync.empty();
     FlutterSecureStorage.setMockInitialValues({});
     calls = [];
     messenger.setMockMethodCallHandler(service, (call) async {
@@ -121,11 +128,93 @@ void main() {
     await tester.pump();
   });
 
-  test('the service starts again after a reboot or an app update', () {
+  // Only what Android is asked for; a real reboot is in CONTRIBUTING's checklist.
+  test('the service asks Android to restart it after boot or update', () async {
+    Object? started;
+    messenger.setMockMethodCallHandler(service, (call) async {
+      if (call.method == 'startService') started = call.arguments;
+      return call.method == 'isRunningService' ? false : null;
+    });
     initializeConnectionService();
-    final options = FlutterForegroundTask.foregroundTaskOptions!;
-    expect(options.autoRunOnBoot, isTrue);
-    expect(options.autoRunOnMyPackageReplaced, isTrue);
+    expect(await startService(), isA<ServiceRequestSuccess>());
+    expect(started, containsPair('autoRunOnBoot', true));
+    expect(started, containsPair('autoRunOnMyPackageReplaced', true));
+    // Without it a restarted service has no task to run.
+    expect(started, containsPair('callbackHandle', isNotNull));
+  });
+
+  testWidgets('a damaged entry is reported while the other hosts connect', (
+    tester,
+  ) async {
+    final good = {
+      'id': 'mac',
+      'revision': 'mac',
+      'device': base64Encode(List.filled(32, 2)),
+      'model': 'Phone',
+      'payload': {
+        'v': 2,
+        'k': base64Encode(List.filled(32, 1)),
+        'p': 47821,
+        'h': ['mac.local'],
+        'id': 'b6f535e4-ce71-40b3-ae66-06b102aeeb28',
+        'name': 'mac.local',
+      },
+    };
+    void stored(List<Object?> hosts) =>
+        FlutterSecureStorage.setMockInitialValues({
+          'savedHosts': jsonEncode({'version': 1, 'hosts': hosts}),
+        });
+    const broken = {'id': 'linux', 'revision': 'linux'};
+    stored([good, broken]);
+    final store = CellPiStore();
+    addTearDown(store.dispose);
+    final connections = <_Connection>[];
+    final task = CellPiTask(
+      hostStore: SavedHostStore(),
+      connect: (_, _, _) {
+        connections.add(_Connection());
+        return connections.last;
+      },
+    );
+    // The task reports over a real port.
+    Future<void> settle(Future<void> Function() action) async {
+      await tester.runAsync(() async {
+        await action();
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      });
+      await tester.pump();
+    }
+
+    Future<void> reload() =>
+        settle(() async => task.onReceiveData(reloadHosts));
+
+    await settle(() async {
+      FlutterForegroundTask.initCommunicationPort();
+      await task.onStart(DateTime.now(), TaskStarter.values.first);
+    });
+    expect(store.hosts.keys, ['mac']);
+    expect(store.storageFailed.value, isTrue);
+    expect(connections, hasLength(1));
+
+    // Damaged since it connected: not removed, so it stays up.
+    stored([
+      {'id': 'mac', 'revision': 'mac'},
+    ]);
+    await reload();
+    expect(store.hosts.keys, ['mac']);
+
+    // Really removed, with only the damaged entry left.
+    stored([broken]);
+    await reload();
+    expect(store.hosts, isEmpty);
+    expect(store.storageFailed.value, isTrue);
+    expect(calls, isNot(contains('stopService')));
+
+    stored([good]);
+    await reload();
+    expect(store.hosts.keys, ['mac']);
+    expect(store.storageFailed.value, isFalse);
+    await task.onDestroy(DateTime.now(), false);
   });
 
   test('the service stops when no host is saved', () async {
@@ -135,6 +224,39 @@ void main() {
     expect(calls, contains('stopService'));
     expect(calls, isNot(contains('updateService')));
     await task.onDestroy(DateTime.now(), false);
+  });
+
+  test('the notification button keeps the service stopped after a reboot', () async {
+    final hosts = SavedHostStore();
+    await hosts.add(
+      PairingPayload.fromJson({
+        'v': 2,
+        'p': 47821,
+        'k': base64Encode(List.filled(32, 1)),
+        'h': ['mac.local'],
+        'id': 'b6f535e4-ce71-40b3-ae66-06b102aeeb28',
+        'name': 'mac',
+      }),
+    );
+    var connections = 0;
+    CellPiTask task() => CellPiTask(
+      hostStore: hosts,
+      connect: (_, _, _) {
+        connections++;
+        return _Connection();
+      },
+    );
+    task().onNotificationButtonPressed(disconnectButton);
+    await pumpEventQueue();
+    expect(await isDisconnected(), isTrue);
+    calls.clear();
+
+    final rebooted = task();
+    await rebooted.onStart(DateTime.now(), TaskStarter.system);
+    await pumpEventQueue();
+    expect(calls, contains('stopService'));
+    expect(connections, 0);
+    await rebooted.onDestroy(DateTime.now(), false);
   });
 
   test('removing the last host stops the service', () async {
@@ -278,6 +400,14 @@ void main() {
           update,
           (_) async => throw PlatformException(code: 'unavailable'),
         );
+        final answers = <Object?>[];
+        const service = MethodChannel('flutter_foreground_task/methods');
+        messenger.setMockMethodCallHandler(service, (call) async {
+          if (call.arguments case {'message': {'t': 'answer'}}) {
+            answers.add(call.arguments);
+          }
+          return call.method == 'isRunningService' ? true : null;
+        });
         final store = CellPiStore();
         addTearDown(() {
           store.dispose();
@@ -331,7 +461,18 @@ void main() {
         await tester.pump(const Duration(seconds: 1));
 
         expect(find.text('Not connected. Not sent.'), findsOneWidget);
-        expect(find.text('typed answer'), findsOneWidget);
+        expect(answers, isEmpty);
+        if (chat) {
+          expect(find.text('typed answer'), findsOneWidget);
+        } else {
+          // The offline host's card waits; its session is listed under Earlier.
+          expect(find.text('typed answer'), findsNothing);
+          expect(find.text('Needs you'), findsOneWidget); // only the filter
+          expect(find.text('Offline'), findsOneWidget);
+          _host('connected');
+          await tester.pump();
+          expect(find.text('typed answer'), findsOneWidget);
+        }
         await tester.pumpWidget(const SizedBox.shrink());
       },
     );

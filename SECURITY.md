@@ -19,6 +19,8 @@ So the lock on the phone matters as much as the key. Quick answers from a notifi
 - **Do not forward the port** from your router to the internet. Use Tailscale or another VPN from outside.
 - The computer keeps the phones' keys in `~/.config/cellpi/pairing.json`, readable only by you. Other programs running as you can read it and can talk to the broker.
 
+Removing a computer in the app only makes the phone forget it; the computer still accepts that phone's key until you revoke it. Re-pairing enrols the phone again and can leave the old entry behind. `/cellpi devices` lists the entries: they are named after the phone model, with a number added for repeats (`Pixel-8`, `Pixel-8-2`), so use the added and last-seen dates to tell them apart, and `/cellpi revoke <name>` only the one you mean.
+
 Lost a phone? Run `/cellpi devices`, then `/cellpi revoke <name>`. It cannot undo what was already done with the phone: whoever used it could have copied keys or added a phone, so check the list. Shared a code by mistake? Run `/cellpi pair` again to replace it, and check the list for a phone you do not know.
 
 ## Reporting a problem

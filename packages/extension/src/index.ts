@@ -10,13 +10,15 @@ import type {
   BrokerToExt,
   ChatItem,
   ExtToBroker,
+  PairingFailure,
   SessionInfo,
   Status,
   ThinkingLevel,
 } from "@cellpi/protocol";
 import { connectAskBridge } from "./ask-bridge.ts";
-import { createLink } from "./link.ts";
+import { createLink, thinkingLevels } from "./link.ts";
 import {
+  clipText,
   entriesToItems,
   messageErrorToItem,
   messageToItem,
@@ -28,23 +30,27 @@ import { pairingOverlay, pairingTextOverlay } from "./pairing-overlay.ts";
 import { Questions } from "./questions.ts";
 import { bundle, nodePath, packageVersion } from "./start-broker.ts";
 
-type Reply = Extract<BrokerToExt, { t: "pair_result" | "devices_result" | "revoke_result" }>;
+type Reply = Extract<
+  BrokerToExt,
+  { t: "pair_result" | "devices_result" | "revoke_result" | "pairing_error" }
+>;
 type PairingRequest = Extract<ExtToBroker, { t: "pair" | "devices" | "revoke" }>;
 
 const pairingCommand = "cellpi";
 const pairingDescription = "Pair a phone with CellPi or check the broker connection";
 const usage =
-  "Usage: /cellpi [pair [text]|devices|revoke <name>|all|status|service install|service uninstall]";
+  "Usage: /cellpi [pair [text]|devices|revoke <name>|revoke all|status|service install|service uninstall]";
+const pairingFailures: Record<PairingFailure, string> = {
+  permissions:
+    "~/.config/cellpi must be your own directory with mode 0700, and pairing.json and host-id in it regular files with mode 0600. Fix them and try again.",
+  pairing_file:
+    "pairing.json or host-id in ~/.config/cellpi is damaged or from a newer version, and was left unchanged. Update pi-cellpi, or move that file aside and pair again.",
+  no_address:
+    "No reachable address found. Connect this computer to Wi-Fi or Tailscale and try again.",
+  failed:
+    "The broker couldn't do that. Check that ~/.config/cellpi is writable and the disk has space; see ~/.local/state/cellpi/broker.log.",
+};
 const commandPriority = { extension: 0, skill: 1, prompt: 2 };
-const allThinkingLevels = [
-  "off",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] satisfies ThinkingLevel[];
 
 const cellpi: ExtensionFactory = (pi) => {
   if (process.env.PI_CHILD || process.env.CELLPI_DISABLE === "1") return;
@@ -114,7 +120,7 @@ const cellpi: ExtensionFactory = (pi) => {
   function notice(text: string) {
     link.send({
       t: "item",
-      item: { id: randomUUID(), role: "notice", text: text.slice(0, 4_000), ts: Date.now() },
+      item: { id: randomUUID(), role: "notice", ...clipText(text), ts: Date.now() },
     });
   }
 
@@ -129,7 +135,7 @@ const cellpi: ExtensionFactory = (pi) => {
       name: model.name,
       // Mirrors pi-ai's getSupportedThinkingLevels, which this package does not depend on.
       levels: model.reasoning
-        ? allThinkingLevels.filter((level) => {
+        ? thinkingLevels.filter((level) => {
             const mapped = model.thinkingLevelMap?.[level];
             if (mapped === null) return false;
             return mapped !== undefined || (level !== "xhigh" && level !== "max");
@@ -178,7 +184,7 @@ const cellpi: ExtensionFactory = (pi) => {
         link.send({
           t: "history",
           requestId: message.requestId,
-          items: entriesToItems(current.sessionManager.buildContextEntries()),
+          ...entriesToItems(current.sessionManager.buildContextEntries()),
           models: modelOptions(current),
           commands: [...catalog().values()]
             .filter((command) => !isLocalCommand(command.name, command))
@@ -257,6 +263,7 @@ const cellpi: ExtensionFactory = (pi) => {
       case "pair_result":
       case "devices_result":
       case "revoke_result":
+      case "pairing_error":
         if (pending?.id === message.requestId) pending.finish(message);
         break;
       case "paired":
@@ -333,6 +340,10 @@ const cellpi: ExtensionFactory = (pi) => {
         ctx.ui.notify("CellPi: no response from the broker. Is it up to date?", "error");
         return;
       }
+      if (result.t === "pairing_error") {
+        ctx.ui.notify(`CellPi: ${pairingFailures[result.reason]}`, "error");
+        return;
+      }
       if (result.t === "devices_result") {
         const when = (iso: string) => new Date(iso).toLocaleString();
         ctx.ui.notify(
@@ -345,11 +356,12 @@ const cellpi: ExtensionFactory = (pi) => {
         return;
       }
       if (result.t === "revoke_result") {
-        ctx.ui.notify(
-          result.removed.length
-            ? `CellPi: removed ${result.removed.join(", ")}.`
-            : `CellPi: no paired phone called ${revoke}.`,
-        );
+        const removed = result.removed.join(", ");
+        const all = removed
+          ? `removed ${removed} and any unused code`
+          : "no paired phones; any unused code is cancelled";
+        const one = removed ? `removed ${removed}` : `no paired phone called ${revoke}`;
+        ctx.ui.notify(`CellPi: ${revoke === "all" ? all : one}.`);
         return;
       }
 

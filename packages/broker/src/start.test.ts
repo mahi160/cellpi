@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "vite-plus/test";
 import { Registry } from "./registry.ts";
-import { createTrust, scrubEnv, startPi } from "./start.ts";
+import { createTrust, quote, scrubEnv, startPi } from "./start.ts";
 
 // Logs each call, and reports the pane as being in whatever "cwd" holds.
 function fakeTmux(dir: string) {
@@ -54,9 +55,32 @@ test("starts pi only in a confirmed folder that tmux really opened", async () =>
     // The folder stays confirmed, so the next start needs no flag.
     writeFileSync(join(home, "cwd"), project);
     await startPi({ ...options, trust: false });
-    expect(calls()).toContain("send-keys -t %7 pi --approve Enter");
+    expect(calls()).toContain(
+      `send-keys -t %7 test "$(pwd -P)" = '${project}' && pi --approve || `,
+    );
+
+    // What was typed runs pi in that folder and nowhere else.
+    const line = calls().match(/^send-keys -t %7 (.*) Enter$/m)?.[1];
+    const typedIn = (cwd: string) =>
+      execFileSync("sh", ["-c", `pi() { echo "ran $*"; }\n${line}`], { cwd, encoding: "utf8" });
+    expect(typedIn(project)).toBe("ran --approve\n");
+    expect(typedIn(home)).toBe(
+      "CellPi did not start pi: this shell is not in the approved folder.\n",
+    );
+
+    const unsafe = join(home, "two\nlines");
+    mkdirSync(unsafe);
+    expect(await startPi({ ...options, dir: unsafe, trust: true })).toEqual({
+      error: "pi can't be started in a folder with that name.",
+    });
   } finally {
     rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("quotes a folder name so the shell reads it literally", () => {
+  for (const name of ["with space", "it's", "back\\slash\\", "'", "$(id) `id`; #x", 'a "b" && c']) {
+    expect(execFileSync("sh", ["-c", `printf %s ${quote(name)}`], { encoding: "utf8" })).toBe(name);
   }
 });
 

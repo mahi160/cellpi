@@ -189,6 +189,40 @@ void main() {
     expect(find.text('Ship first?'), findsOneWidget);
   });
 
+  testWidgets('an offline host\'s question waits and returns with its answer', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(800, 900);
+    addTearDown(tester.view.reset);
+    _host('mac', 'mbp', 0);
+    _host('linux', 'devbox', 1);
+    _sessions('mac', {'phone': 'waiting'});
+    _sessions('linux', {'site': 'waiting'});
+    _ask('mac', 'phone', 'Name the build', kind: 'input');
+    _ask('linux', 'site', 'Deploy?');
+    await show(tester);
+    await tester.enterText(find.byType(TextField), 'Preview');
+    Finder chip(String label) => find.widgetWithText(FilterChip, label);
+    expect(chip('Needs you · 2'), findsOneWidget);
+
+    _host('mac', 'mbp', 0, state: 'retrying');
+    await tester.pumpAndSettle();
+    expect(find.text('Name the build'), findsNothing);
+    expect(find.text('Deploy?'), findsOneWidget);
+    expect(chip('Needs you · 1'), findsOneWidget);
+    expect(heading('Earlier'), findsOneWidget);
+    expect(find.text('Offline'), findsOneWidget);
+
+    _host('mac', 'mbp', 0);
+    _sessions('mac', {'phone': 'waiting'});
+    _ask('mac', 'phone', 'Name the build', kind: 'input');
+    await tester.pumpAndSettle();
+    expect(chip('Needs you · 2'), findsOneWidget);
+    expect(find.text('Preview'), findsOneWidget);
+    expect(sent, isEmpty);
+  });
+
   testWidgets('the device segment filters without losing answers or counts', (
     tester,
   ) async {

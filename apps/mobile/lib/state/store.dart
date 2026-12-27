@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart' show WidgetsBinding;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../connection/connector.dart';
@@ -23,6 +24,7 @@ typedef HostConnection = ({
   String revision,
   int color,
   BrokerStatus status,
+  bool paired,
 });
 
 class _Changes extends ChangeNotifier {
@@ -41,6 +43,7 @@ class CellPiStore {
 
   final _connection = ValueNotifier<BrokerStatus>(_searching);
   final _directory = _Changes();
+  final _storageFailed = ValueNotifier(false);
   final _hostChanges = ValueNotifier<Map<String, HostConnection>>(const {});
   final _hostSessions = <String, List<SessionSummary>>{};
   final _authoritativeHosts = <String>{};
@@ -53,7 +56,6 @@ class CellPiStore {
   final _chatChanges = <String, _Changes>{};
   bool _isPaired = false;
   bool _hasDirectory = false;
-  bool _visibleChatSupported = false;
   Object? _visibleChatOwner;
   String? _visibleChat;
   int _nextHistoryId = 0;
@@ -62,16 +64,27 @@ class CellPiStore {
   List<SessionSummary> _sessions = const [];
   Map<String, SessionSummary> _sessionsById = const {};
   final _items = <String, Map<String, ChatItem>>{};
+  final _earlier = <String>{};
   final _questions = <String, Map<String, Question>>{};
   final _commands = <String, List<SlashCommand>>{};
   final _models = <String, List<ModelOption>>{};
   final _questionnaireDrafts = <(String, String), QuestionnaireDraft>{};
   final _prompts = <String, PromptDraft>{};
   var _nextPromptId = 0;
+  /// Answers the service has not reported on, by session and question.
+  final _answers =
+      <(String, String), ({Timer timeout, void Function(String) failed})>{};
+  /// Pending questions in the order they were first received.
+  final _asked = <(String, String)>{};
+  Iterable<(String, String)> get askedQuestions => _asked;
+  final _modelPicks = <String, ({String model, Timer timeout})>{};
 
   BrokerStatus get connection => _connection.value;
   ValueListenable<BrokerStatus> get connectionChanges => _connection;
   Listenable get directoryChanges => _directory;
+  /// The service could not read saved hosts, so it may be using old ones.
+  ValueListenable<bool> get storageFailed => _storageFailed;
+  void retryStorage() => FlutterForegroundTask.sendDataToTask(reloadHosts);
   bool get isPaired => _isPaired;
   Map<String, HostConnection> get hosts => _hostChanges.value;
   ValueListenable<Map<String, HostConnection>> get hostChanges => _hostChanges;
@@ -83,9 +96,7 @@ class CellPiStore {
       hosts[splitSessionId(sessionId)?.hostId]?.color;
 
   BrokerStatus connectionFor(String sessionId) {
-    final scope = splitSessionId(sessionId);
-    if (scope == null) return connection;
-    return hosts[scope.hostId]?.status ??
+    return hosts[splitSessionId(sessionId)?.hostId]?.status ??
         (state: BrokerState.disconnected, host: null);
   }
 
@@ -180,23 +191,41 @@ class CellPiStore {
     if (changes.watched || _chatChanges[sessionId] != changes) return;
     _chatChanges.remove(sessionId);
     changes.dispose();
+    _releaseDraft(sessionId);
   }
 
   ChatHistoryState historyState(String sessionId) {
     final scope = splitSessionId(sessionId);
-    if (scope != null && !hosts.containsKey(scope.hostId)) {
+    if (scope == null || !hosts.containsKey(scope.hostId)) {
       return ChatHistoryState.ended;
     }
     if (connectionFor(sessionId).state != BrokerState.connected) {
       return ChatHistoryState.reconnecting;
     }
-    if (scope == null
-        ? !_hasDirectory
-        : !_authoritativeHosts.contains(scope.hostId)) {
+    if (!_authoritativeHosts.contains(scope.hostId)) {
       return ChatHistoryState.waiting;
     }
     if (!_sessionsById.containsKey(sessionId)) return ChatHistoryState.ended;
     return _historyResults[sessionId] ?? ChatHistoryState.loading;
+  }
+
+  /// False from a reconnect until the host has listed this session again.
+  bool isCurrent(String sessionId) {
+    final scope = splitSessionId(sessionId);
+    return connectionFor(sessionId).state == BrokerState.connected &&
+        _authoritativeHosts.contains(scope?.hostId) &&
+        _sessionsById.containsKey(sessionId);
+  }
+
+  /// A cached question is not answerable until the host has sent it again.
+  bool canAnswer(String sessionId, String questionId) {
+    return isCurrent(sessionId) &&
+        _questions[sessionId]?.containsKey(questionId) == true &&
+        _questionReplay[splitSessionId(sessionId)?.hostId]?.contains((
+              sessionId,
+              questionId,
+            )) !=
+            false;
   }
 
   List<SessionSummary> get sessions => _sessions;
@@ -206,6 +235,9 @@ class CellPiStore {
     final items = _items[sessionId];
     return items == null ? const [] : List.unmodifiable(items.values);
   }
+
+  /// Whether the conversation starts before [itemsFor].
+  bool earlierOmitted(String sessionId) => _earlier.contains(sessionId);
 
   List<Question> questionsFor(String sessionId) {
     final questions = _questions[sessionId];
@@ -222,11 +254,18 @@ class CellPiStore {
   QuestionnaireDraft questionnaireDraftFor(String sessionId, Question question) {
     final key = (sessionId, question.id);
     final items = question.items ?? const <QuestionnaireItem>[];
+    final prompt = _inputPrompt(question);
     final draft = _questionnaireDrafts[key];
-    if (draft != null && draft.matches(items)) return draft;
+    if (draft != null && draft.matches(items, prompt)) return draft;
     draft?.dispose();
-    return _questionnaireDrafts[key] = QuestionnaireDraft(items);
+    return _questionnaireDrafts[key] = QuestionnaireDraft(items, prompt);
   }
+
+  // A plain input has no items, so its wording identifies what was typed for.
+  static String _inputPrompt(Question question) =>
+      question.kind == QuestionKind.input
+      ? jsonEncode([question.title, question.message, question.placeholder])
+      : '';
 
   void _discardDraftsWhere(
     bool Function((String, String), QuestionnaireDraft) test,
@@ -246,8 +285,9 @@ class CellPiStore {
       }
       final question = _questions[sessionId]?[key.$2];
       return question == null ||
-          question.kind != QuestionKind.questionnaire ||
-          !draft.matches(question.items ?? const []);
+          (question.kind != QuestionKind.questionnaire &&
+              question.kind != QuestionKind.input) ||
+          !draft.matches(question.items ?? const [], _inputPrompt(question));
     });
   }
 
@@ -257,41 +297,41 @@ class CellPiStore {
       switch (data['type']) {
         case 'host':
           _applyHost(data);
+        case 'storage':
+          _storageFailed.value = data.read<bool>('failed');
+        case 'dispatched':
+          final hostId = data.read<String>('hostId');
+          if (hosts[hostId]?.revision != data['revision']) return;
+          final key = (
+            localSessionId(hostId, data.read<String>('sessionId')),
+            data.read<String>('questionId'),
+          );
+          final answer = _answers.remove(key);
+          if (answer == null) return;
+          answer.timeout.cancel();
+          if (!data.read<bool>('sent')) {
+            _answerFailed(key, answer.failed, 'Not connected. Not sent.');
+          }
         case 'hostRemoved':
           removeHost(
             data.read<String>('hostId'),
             data.read<String>('revision'),
           );
         case 'connection':
+          // Without a host: not paired, or the service stopped.
           final status = (
             state: data.readEnum('state', BrokerState.values),
             host: data.read<String?>('host'),
           );
           if (status == connection) return;
-          if (status.state != BrokerState.connected) {
-            _abandonPrompts((id) => splitSessionId(id) == null);
-          }
-          if (hosts.isNotEmpty) {
-            _connection.value = status;
-            return;
-          }
-          _clearHistoryRequests();
-          if (status.state == BrokerState.connected) {
-            // The broker replays every pending question after connecting.
-            _questions.clear();
-          }
+          if (hosts.isEmpty) _clearHistoryRequests();
           _connection.value = status;
         case 'broker':
           final raw = data.read<JsonMap>('message');
-          final hostId = data.readOptional<String>('hostId');
-          if (hostId != null && hosts[hostId]?.revision != data['revision']) {
-            return;
-          }
-          final message = BrokerMessage.fromJson(
-            hostId == null ? raw : _scopeMessage(hostId, raw),
-          );
-          if (message == null) return;
-          if (hostId != null && _applyHostMessage(hostId, message)) return;
+          final hostId = data.read<String>('hostId');
+          if (hosts[hostId]?.revision != data['revision']) return;
+          final message = BrokerMessage.fromJson(_scopeMessage(hostId, raw));
+          if (message == null || _applyHostMessage(hostId, message)) return;
           switch (message) {
             case HistoryMessage(:final sessionId, :final requestId):
               if (!_takeHistoryRequest(sessionId, requestId)) return;
@@ -305,7 +345,7 @@ class CellPiStore {
             default:
               break;
           }
-          apply(message);
+          _apply(message);
       }
     } on FormatException {
       return;
@@ -324,6 +364,9 @@ class CellPiStore {
       revision: revision,
       color: data.readOptional<int>('color') ?? 0,
       status: status,
+      paired:
+          data.readOptional<bool>('paired') != false ||
+          status.state == BrokerState.connected,
     );
     final previous = hosts[hostId];
     if (previous == next) return;
@@ -359,11 +402,7 @@ class CellPiStore {
       if (value.hostId == hostId) _finishRequest(key, null);
     }
     _questionReplay.remove(hostId);
-    _pendingHistory.removeWhere((id, request) {
-      if (splitSessionId(id)?.hostId != hostId) return false;
-      request.timer.cancel();
-      return true;
-    });
+    _cancelHistoryWhere((id) => splitSessionId(id)?.hostId == hostId);
     _historyResults.removeWhere(
       (id, _) => splitSessionId(id)?.hostId == hostId,
     );
@@ -431,17 +470,13 @@ class CellPiStore {
           _finishRequest(requestId, message);
         }
         return true;
-      case QuestionMessage(:final sessionId, :final question):
-        _questionReplay[hostId]?.add((sessionId, question.id));
-      case QuestionClosedMessage(:final sessionId, :final questionId):
-        _questionReplay[hostId]?.remove((sessionId, questionId));
       case SyncedMessage():
         if (_questionReplay.remove(hostId) case final seen?) {
           for (final id in _questions.keys.toList()) {
             if (splitSessionId(id)?.hostId != hostId) continue;
             for (final question in questionsFor(id)) {
               if (!seen.contains((id, question.id))) {
-                apply(QuestionClosedMessage(id, question.id));
+                _apply(QuestionClosedMessage(id, question.id));
               }
             }
           }
@@ -465,47 +500,68 @@ class CellPiStore {
   }
 
   // Apply an authoritative event after any wire-level correlation checks.
-  void apply(BrokerMessage message) {
+  void _apply(BrokerMessage message) {
     switch (message) {
-      case SessionsMessage(:final sessions, :final visibleChat):
-        _visibleChatSupported = visibleChat;
-        _applyDirectory(sessions);
       case HistoryMessage(
         :final sessionId,
         :final items,
         :final questions,
         :final commands,
         :final models,
+        :final earlier,
       ):
         _pendingHistory.remove(sessionId)?.timer.cancel();
         _historyResults[sessionId] = ChatHistoryState.loaded;
         _commands[sessionId] = commands;
         _models[sessionId] = models;
         final retained = <String, ChatItem>{};
+        var omitted = earlier;
         for (final item in items) {
-          _retainItem(retained, item);
+          if (_retainItem(retained, item)) omitted = true;
         }
+        omitted ? _earlier.add(sessionId) : _earlier.remove(sessionId);
         _items[sessionId] = retained;
         final hadQuestions = _questions[sessionId]?.isNotEmpty ?? false;
         _questions[sessionId] = {
           for (final question in questions) question.id: question,
         };
         _reconcileDrafts(sessionId);
+        _questionReplay[splitSessionId(sessionId)?.hostId]?.addAll([
+          for (final question in questions) (sessionId, question.id),
+        ]);
+        _asked.removeWhere(
+          (key) =>
+              key.$1 == sessionId && !_questions[sessionId]!.containsKey(key.$2),
+        );
+        _asked.addAll([
+          for (final question in questions) (sessionId, question.id),
+        ]);
         _notifyChat(sessionId);
         if (hadQuestions || questions.isNotEmpty) _directory.publish();
       case HistoryErrorMessage(:final sessionId):
         _historyResults[sessionId] = ChatHistoryState.failed;
         _notifyChat(sessionId);
       case ItemMessage(:final sessionId, :final item):
-        _retainItem(_items[sessionId] ??= {}, item);
+        if (_retainItem(_items[sessionId] ??= {}, item)) {
+          _earlier.add(sessionId);
+        }
         _notifyChat(sessionId);
       case QuestionMessage(:final sessionId, :final question):
         (_questions[sessionId] ??= {})[question.id] = question;
+        _asked.add((sessionId, question.id));
+        _questionReplay[splitSessionId(sessionId)?.hostId]?.add(
+          (sessionId, question.id),
+        );
         _reconcileDrafts(sessionId, questionId: question.id);
         _notifyChat(sessionId);
         _directory.publish();
       case QuestionClosedMessage(:final sessionId, :final questionId):
         final closed = _questions[sessionId]?.remove(questionId);
+        _asked.remove((sessionId, questionId));
+        _questionReplay[splitSessionId(sessionId)?.hostId]?.remove(
+          (sessionId, questionId),
+        );
+        _answers.remove((sessionId, questionId))?.timeout.cancel();
         _discardDraftsWhere((key, _) => key == (sessionId, questionId));
         _notifyChat(sessionId);
         if (closed != null) _directory.publish();
@@ -516,7 +572,9 @@ class CellPiStore {
         :final error,
       ):
         _settlePrompt(sessionId, requestId, outcome, error);
-      case ChallengeMessage() ||
+      // A directory is applied with its host, before this.
+      case SessionsMessage() ||
+          ChallengeMessage() ||
           EnrolledMessage() ||
           FoldersResultMessage() ||
           StartResultMessage() ||
@@ -536,16 +594,20 @@ class CellPiStore {
     };
     _hasDirectory = true;
     _historyResults.removeWhere((id, _) => !live.containsKey(id));
-    _pendingHistory.removeWhere((id, request) {
-      if (live.containsKey(id)) return false;
-      request.timer.cancel();
-      return true;
-    });
+    _cancelHistoryWhere((id) => !live.containsKey(id));
     _items.removeWhere((id, _) => !live.containsKey(id));
+    _earlier.removeWhere((id) => !live.containsKey(id));
     _questions.removeWhere((id, _) => !live.containsKey(id));
     _commands.removeWhere((id, _) => !live.containsKey(id));
     _models.removeWhere((id, _) => !live.containsKey(id));
     _discardDraftsWhere((key, _) => !live.containsKey(key.$1));
+    _asked.removeWhere((key) => !live.containsKey(key.$1));
+    _modelPicks.removeWhere((id, pick) {
+      if (live[id] != null && live[id]!.model != pick.model) return false;
+      pick.timeout.cancel();
+      return true;
+    });
+    _prompts.keys.toList().forEach(_releaseDraft);
     if (_visibleChat case final id?) open(id);
     for (final id in _chatChanges.keys.toList()) {
       if (first || _chatHeader(previous[id]) != _chatHeader(live[id])) {
@@ -564,34 +626,25 @@ class CellPiStore {
           session.model,
           session.thinking,
           session.contextUsage,
+          session.control,
+          session.images,
         );
 
-  void _retainItem(Map<String, ChatItem> items, ChatItem item) {
+  /// True when an older item was dropped to make room.
+  bool _retainItem(Map<String, ChatItem> items, ChatItem item) {
     items[item.id] = item;
-    if (items.length > _chatItemLimit) items.remove(items.keys.first);
+    if (items.length <= _chatItemLimit) return false;
+    items.remove(items.keys.first);
+    return true;
   }
 
   void markPaired() => _isPaired = true;
 
-  void resetPairing() {
-    _isPaired = false;
-    _sessions = const [];
-    _sessionsById = const {};
-    _clearHistoryRequests();
-    _items.clear();
-    _questions.clear();
-    _commands.clear();
-    _models.clear();
-    _discardDraftsWhere((_, _) => true);
-    _discardPromptsWhere((_) => true);
-    if (connection == _searching) {
-      for (final id in _chatChanges.keys.toList()) {
-        _notifyChat(id);
-      }
-    } else {
-      _connection.value = _searching;
+  /// No service runs to say so after a launch that stayed disconnected.
+  void showDisconnected() {
+    if (hosts.isEmpty) {
+      _connection.value = (state: BrokerState.disconnected, host: null);
     }
-    _directory.publish();
   }
 
   bool isVisibleChat(Object owner) => identical(_visibleChatOwner, owner);
@@ -621,11 +674,9 @@ class CellPiStore {
     final sessionId = _visibleChat;
     _visibleChatOwner = null;
     _visibleChat = null;
-    _pendingHistory.remove(sessionId)?.timer.cancel();
-    final host = sessionId == null ? null : splitSessionId(sessionId)?.hostId;
-    if (host == null
-        ? _visibleChatSupported
-        : _hostSupportsClose[host] == true) {
+    _cancelHistoryWhere((id) => id == sessionId);
+    if (sessionId != null &&
+        _hostSupportsClose[splitSessionId(sessionId)?.hostId] == true) {
       _send(const CloseMessage(), sessionId: sessionId);
     }
   }
@@ -642,13 +693,22 @@ class CellPiStore {
     final id = '${++_nextHistoryId}';
     final timer = Timer(const Duration(seconds: 10), () {
       if (_takeHistoryRequest(sessionId, id)) {
-        apply(HistoryErrorMessage(sessionId, id));
+        _apply(HistoryErrorMessage(sessionId, id));
       }
     });
     _historyResults.remove(sessionId);
     _pendingHistory[sessionId] = (id: id, timer: timer);
     _send(OpenMessage(sessionId, id));
     if (retry) _notifyChat(sessionId);
+  }
+
+  /// A cancelled request no longer matches its id, so a late reply does nothing.
+  void _cancelHistoryWhere(bool Function(String sessionId) test) {
+    _pendingHistory.removeWhere((id, request) {
+      if (!test(id)) return false;
+      request.timer.cancel();
+      return true;
+    });
   }
 
   bool _takeHistoryRequest(String sessionId, String? id) {
@@ -661,16 +721,23 @@ class CellPiStore {
 
   void _clearHistoryRequests() {
     _hasDirectory = false;
-    _visibleChatSupported = false;
-    for (final request in _pendingHistory.values) {
-      request.timer.cancel();
-    }
-    _pendingHistory.clear();
+    _cancelHistoryWhere((_) => true);
     _historyResults.clear();
   }
 
   PromptDraft promptDraftFor(String sessionId) =>
-      _prompts[sessionId] ??= PromptDraft();
+      _prompts[sessionId] ??= _newPromptDraft(sessionId);
+
+  PromptDraft _newPromptDraft(String sessionId) {
+    final draft = PromptDraft();
+    draft.text.addListener(() {
+      final refused = draft.refused;
+      if (refused == null || draft.text.text.trim() == refused) return;
+      draft.refused = draft.error = null;
+      _notifyChat(sessionId);
+    });
+    return draft;
+  }
 
   /// Sends one prompt per session at a time; the draft keeps the text until
   /// the host answers.
@@ -678,23 +745,27 @@ class CellPiStore {
     final draft = promptDraftFor(sessionId);
     if (draft.sending) return;
     final id = '${DateTime.now().microsecondsSinceEpoch}-${++_nextPromptId}';
-    final images = _sessionsById[sessionId]?.images == true
-        ? draft.images.value
-        : const <Uint8List>[];
-    final sent = _send(
-      PromptMessage(
-        sessionId,
-        text,
-        deliverAs: deliverAs,
-        requestId: id,
-        images: [for (final image in images) base64Encode(image)],
-      ),
-    );
+    final images = draft.images.value;
+    // Never send the text without its images; the composer says why.
+    if (images.isNotEmpty && _sessionsById[sessionId]?.images != true) return;
+    final typed = draft.text.text;
+    final sent =
+        isCurrent(sessionId) &&
+        _send(
+          PromptMessage(
+            sessionId,
+            text,
+            deliverAs: deliverAs,
+            requestId: id,
+            images: [for (final image in images) base64Encode(image)],
+          ),
+        );
     draft.error = sent ? null : 'Not connected. Not sent.';
+    draft.refused = sent ? null : typed.trim();
     if (sent) {
       draft.pending = (
         id: id,
-        text: text,
+        typed: typed,
         images: images,
         timeout: Timer(
           Duration(seconds: images.isEmpty ? 10 : 30),
@@ -718,17 +789,23 @@ class CellPiStore {
     draft.pending = null;
     switch (outcome) {
       case PromptOutcome.accepted:
-        if (draft.text.text.trim() == pending.text) draft.text.clear();
+        if (draft.text.text == pending.typed) draft.text.clear();
         draft.images.value = [
           for (final image in draft.images.value)
             if (!pending.images.contains(image)) image,
         ];
       case PromptOutcome.rejected:
-        draft.error = error ?? 'Pi rejected this prompt.';
+        final refused = pending.typed.trim();
+        if (draft.text.text.trim() == refused) {
+          draft.error = error ?? 'Pi rejected this prompt.';
+          draft.refused = refused;
+        }
       case PromptOutcome.unknown:
         draft.error = _unconfirmed;
+        draft.refused = null;
     }
     _notifyChat(sessionId);
+    _releaseDraft(sessionId);
   }
 
   void _abandonPrompts(bool Function(String sessionId) test) {
@@ -742,16 +819,45 @@ class CellPiStore {
   void _discardPromptsWhere(bool Function(String sessionId) test) {
     _prompts.removeWhere((sessionId, draft) {
       if (!test(sessionId)) return false;
-      draft.pending?.timeout.cancel();
+      _disposeDraft(sessionId, draft);
       return true;
     });
   }
 
-  void abort(String sessionId) => _send(AbortMessage(sessionId));
+  /// Drops an ended session's draft once it is empty, settled and off screen.
+  void _releaseDraft(String sessionId) {
+    final draft = _prompts[sessionId];
+    if (draft == null ||
+        _sessionsById.containsKey(sessionId) ||
+        _chatChanges.containsKey(sessionId) ||
+        draft.sending ||
+        draft.text.text.isNotEmpty ||
+        draft.images.value.isNotEmpty) {
+      return;
+    }
+    _prompts.remove(sessionId);
+    _disposeDraft(sessionId, draft);
+  }
 
-  /// Both are false when the host is not connected, so nothing was sent.
-  bool newSession(String sessionId) => _send(NewSessionMessage(sessionId));
-  bool endSession(String sessionId) => _send(EndSessionMessage(sessionId));
+  void _disposeDraft(String sessionId, PromptDraft draft) {
+    draft.pending?.timeout.cancel();
+    if (!_chatChanges.containsKey(sessionId)) return draft.dispose();
+    // A mounted composer lets go of the controller in the next frame.
+    WidgetsBinding.instance
+      ..addPostFrameCallback((_) => draft.dispose())
+      ..ensureVisualUpdate();
+  }
+
+  void abort(String sessionId) {
+    if (isCurrent(sessionId)) _send(AbortMessage(sessionId));
+  }
+
+  /// Both are false when the host has not listed the session, so nothing was
+  /// sent.
+  bool newSession(String sessionId) =>
+      isCurrent(sessionId) && _send(NewSessionMessage(sessionId));
+  bool endSession(String sessionId) =>
+      isCurrent(sessionId) && _send(EndSessionMessage(sessionId));
 
   /// The session that replaced [sessionId] in the pi process [pid].
   String? successorOf(String sessionId, int pid) {
@@ -766,24 +872,96 @@ class CellPiStore {
     return null;
   }
 
-  void configure(String sessionId, {String? model, String? thinking}) => _send(
-    ConfigureMessage(sessionId, model: model, thinking: thinking),
-  );
+  /// False when nothing was sent. [onUnconfirmed] gets the session's model if it
+  /// is not [model] 10 s later.
+  bool configure(
+    String sessionId, {
+    String? model,
+    String? thinking,
+    void Function(String? current)? onUnconfirmed,
+  }) {
+    if (!isCurrent(sessionId) ||
+        !_send(
+          ConfigureMessage(sessionId, model: model, thinking: thinking),
+        )) {
+      return false;
+    }
+    if (model == null) return true;
+    _modelPicks.remove(sessionId)?.timeout.cancel();
+    if (onUnconfirmed != null && _sessionsById[sessionId]?.model != model) {
+      _modelPicks[sessionId] = (
+        model: model,
+        timeout: Timer(const Duration(seconds: 10), () {
+          _modelPicks.remove(sessionId);
+          final session = _sessionsById[sessionId];
+          if (session != null) onUnconfirmed(session.model);
+        }),
+      );
+    }
+    return true;
+  }
 
-  /// False when the host is not connected, so nothing was sent.
-  bool answer(String sessionId, String questionId, AnswerValue value) =>
-      _send(AnswerMessage(sessionId, questionId, value));
+  /// False when the host is not connected, so nothing was sent. [onFailure]
+  /// reports what the service could not do with it later.
+  bool answer(
+    String sessionId,
+    String questionId,
+    AnswerValue value, {
+    void Function(String message)? onFailure,
+  }) {
+    final sent =
+        canAnswer(sessionId, questionId) &&
+        _send(AnswerMessage(sessionId, questionId, value));
+    if (sent && onFailure != null) {
+      final key = (sessionId, questionId);
+      _answers.remove(key)?.timeout.cancel();
+      _answers[key] = (
+        failed: onFailure,
+        timeout: Timer(const Duration(seconds: 5), () {
+          _answers.remove(key);
+          _answerFailed(
+            key,
+            onFailure,
+            "Couldn't confirm that your answer was sent.",
+          );
+        }),
+      );
+    }
+    return sent;
+  }
+
+  void _answerFailed(
+    (String, String) question,
+    void Function(String) failed,
+    String message,
+  ) {
+    if (_questions[question.$1]?.containsKey(question.$2) == true) {
+      failed(message);
+    }
+  }
+
+  void _forgetModelPicks() {
+    for (final pick in _modelPicks.values) {
+      pick.timeout.cancel();
+    }
+    _modelPicks.clear();
+  }
+
+  void _forgetAnswers() {
+    for (final answer in _answers.values) {
+      answer.timeout.cancel();
+    }
+    _answers.clear();
+  }
 
   bool _send(AppMessage message, {String? sessionId}) {
     final data = message.toJson();
     final localId = sessionId ?? data['sessionId'];
     final scope = localId is String ? splitSessionId(localId) : null;
-    if (scope == null) {
-      FlutterForegroundTask.sendDataToTask(data);
-      return true;
-    }
-    final host = hosts[scope.hostId];
-    if (host == null || host.status.state != BrokerState.connected) {
+    final host = hosts[scope?.hostId];
+    if (scope == null ||
+        host == null ||
+        host.status.state != BrokerState.connected) {
       return false;
     }
     FlutterForegroundTask.sendDataToTask({
@@ -804,9 +982,12 @@ class CellPiStore {
     }
     _clearHistoryRequests();
     _discardPromptsWhere((_) => true);
+    _forgetAnswers();
+    _forgetModelPicks();
     _connection.dispose();
     _hostChanges.dispose();
     _directory.dispose();
+    _storageFailed.dispose();
     for (final changes in _chatChanges.values) {
       changes.dispose();
     }

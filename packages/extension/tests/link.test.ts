@@ -7,20 +7,37 @@ import { expect, test, vi } from "vite-plus/test";
 import { createLink } from "../src/link.ts";
 import { nodePath } from "../src/start-broker.ts";
 
-test("starts a broker once when nothing is listening, and reports why it failed", async () => {
+test("starts a broker once a minute while nothing is listening, and reports why it failed", async () => {
+  // Only the clock is faked; the socket errors are real.
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
   const dir = mkdtempSync(join(tmpdir(), "cellpi-link-"));
   const start = vi.fn((_: string, report: (problem: string) => void) => report("no node"));
   const link = createLink(join(dir, "broker.sock"), start);
+  // A failed connection ends by scheduling the next one.
+  const failed = async () => {
+    while (vi.getTimerCount() === 0) await new Promise((done) => setImmediate(done));
+  };
   try {
     link.start(() => {});
+    await failed();
     expect(await link.ready(1_000)).toBe(false);
     expect(link.problem).toBe("no node");
-    // Retries within the minute connect again without starting another.
-    await new Promise((done) => setTimeout(done, 600));
     expect(start).toHaveBeenCalledTimes(1);
     expect(start.mock.calls[0][0]).toBe(dir);
+
+    const began = Date.now();
+    while (Date.now() - began < 55_000) {
+      await vi.advanceTimersToNextTimerAsync();
+      await failed();
+    }
+    expect(start).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersToNextTimerAsync();
+    await failed();
+    expect(Date.now() - began).toBe(60_000);
+    expect(start).toHaveBeenCalledTimes(2);
   } finally {
     link.close();
+    vi.useRealTimers();
     rmSync(dir, { recursive: true, force: true });
   }
 });

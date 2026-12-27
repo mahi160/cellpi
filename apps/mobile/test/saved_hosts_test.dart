@@ -53,6 +53,63 @@ void main() {
     expect(other.pairing?.deviceKey, isNot(repaired.pairing?.deviceKey));
   });
 
+  test('the code already saved for a host keeps its device key', () async {
+    final store = SavedHostStore();
+    final added = await store.add(_payload(1));
+    await store.rename(added.id, 'Studio');
+    final again = await SavedHostStore().repair(added.id, _payload(1));
+    expect(again.pairing?.deviceKey, added.pairing?.deviceKey);
+    expect(again.pairingRevision, added.pairingRevision);
+    final stored = (await store.load()).single;
+    expect(stored.pairing?.deviceKey, added.pairing?.deviceKey);
+    expect(stored.pairingRevision, added.pairingRevision);
+    expect(stored.name, 'Studio');
+    await expectLater(store.add(_payload(1)), throwsA(SavedHostIssue.duplicate));
+  });
+
+  test('a damaged entry is kept as stored while the others work', () async {
+    final damaged = <Object?>[
+      {'id': 'broken', 'revision': 'r2', 'payload': 'garbled'},
+      'not an entry',
+    ];
+    FlutterSecureStorage.setMockInitialValues({
+      'savedHosts': jsonEncode({
+        'version': 1,
+        'hosts': [
+          damaged.first,
+          {'id': 'good', 'revision': 'r1', 'payload': _payload(1).toJson()},
+          damaged.last,
+        ],
+      }),
+    });
+    final store = SavedHostStore();
+    Future<List<Object?>> raw() async {
+      final json = await const FlutterSecureStorage().read(key: 'savedHosts');
+      return (jsonDecode(json!) as Map)['hosts'] as List<Object?>;
+    }
+
+    Future<void> expectKept() async =>
+        expect(await raw(), containsAll(damaged));
+
+    final read = await store.read();
+    expect(read.hosts.map((host) => host.id), ['good']);
+    expect(read.damaged, [
+      (id: 'broken', revision: 'r2'),
+      (id: null, revision: null),
+    ]);
+    final added = await store.add(_payload(2));
+    await expectKept();
+    await store.rename('good', 'Studio');
+    await expectKept();
+    await store.repair('good', _payload(3, id: _id(1)));
+    await expectKept();
+    await expectLater(store.remove('broken'), throwsA(SavedHostIssue.notFound));
+    await store.remove(added.id);
+    await store.remove('good');
+    await expectKept();
+    expect(await raw(), hasLength(2));
+  });
+
   test(
     'an entry from before device keys needs pairing and keeps its identity',
     () async {

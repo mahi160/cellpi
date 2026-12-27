@@ -7,6 +7,7 @@ import type {
   BrokerToExt,
   ExtToBroker,
   PairedDevice,
+  PairingFailure,
   PairingPayload,
   PromptImage,
   ThinkingLevel,
@@ -27,11 +28,12 @@ type Action = Extract<
       | "pair_result"
       | "paired"
       | "devices_result"
-      | "revoke_result";
+      | "revoke_result"
+      | "pairing_error";
   }
 >;
 
-const thinkingLevels: readonly unknown[] = [
+export const thinkingLevels = [
   "off",
   "minimal",
   "low",
@@ -39,10 +41,21 @@ const thinkingLevels: readonly unknown[] = [
   "high",
   "xhigh",
   "max",
-] satisfies ThinkingLevel[];
+] as const satisfies readonly ThinkingLevel[];
+
+const pairingFailures: readonly unknown[] = [
+  "permissions",
+  "pairing_file",
+  "no_address",
+  "failed",
+] satisfies PairingFailure[];
+
+function isPairingFailure(value: unknown): value is PairingFailure {
+  return pairingFailures.includes(value);
+}
 
 function isThinkingLevel(value: unknown): value is ThinkingLevel {
-  return thinkingLevels.includes(value);
+  return (thinkingLevels as readonly unknown[]).includes(value);
 }
 
 function parsePairingPayload(input: unknown): PairingPayload | null {
@@ -118,7 +131,9 @@ function isImage(value: unknown): value is PromptImage {
   );
 }
 
-function parseAction(line: string): Action | null {
+type Rejection = Extract<ExtToBroker, { t: "prompt_result" }>;
+
+function parseAction(line: string): Action | Rejection | null {
   let value: unknown;
   try {
     value = JSON.parse(line);
@@ -139,6 +154,15 @@ function parseAction(line: string): Action | null {
         "deliverAs" in value &&
         (value.deliverAs === "steer" || value.deliverAs === "followUp")
       ) {
+        if ("images" in value && !(Array.isArray(value.images) && value.images.every(isImage))) {
+          return "requestId" in value && typeof value.requestId === "string"
+            ? {
+                t: "prompt_result",
+                requestId: value.requestId,
+                error: "Pi couldn't read the images; nothing was sent.",
+              }
+            : null;
+        }
         return {
           t: "prompt",
           text: value.text,
@@ -158,6 +182,13 @@ function parseAction(line: string): Action | null {
     case "end_session":
       return { t: value.t };
     case "configure":
+      // Applying only the valid half would leave a choice nobody made.
+      if (
+        ("model" in value && typeof value.model !== "string") ||
+        ("thinking" in value && !isThinkingLevel(value.thinking))
+      ) {
+        break;
+      }
       return {
         t: "configure",
         ...("model" in value && typeof value.model === "string" ? { model: value.model } : {}),
@@ -189,6 +220,12 @@ function parseAction(line: string): Action | null {
         value.devices.every(isDevice)
       ) {
         return { t: "devices_result", requestId: value.requestId, devices: value.devices };
+      }
+      break;
+    case "pairing_error":
+      if ("requestId" in value && typeof value.requestId === "string" && "reason" in value) {
+        const reason = isPairingFailure(value.reason) ? value.reason : "failed";
+        return { t: "pairing_error", requestId: value.requestId, reason };
       }
       break;
     case "revoke_result":
@@ -256,7 +293,9 @@ export function createLink(
     lines.on("line", (line) => {
       const message = parseAction(line);
       try {
-        if (socket === conn && message) onAction?.(message);
+        if (socket !== conn || !message) return;
+        if (message.t === "prompt_result") conn.write(JSON.stringify(message) + "\n");
+        else onAction?.(message);
       } catch {
         // A throw in a socket callback would end pi.
       }

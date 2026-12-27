@@ -4,9 +4,10 @@ import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 Question questionnaire({String secondPrompt = 'Anything else?'}) => Question(
   id: 'form',
@@ -45,47 +46,36 @@ SessionSummary session(String id) => SessionSummary(
 
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
-  const taskChannel = MethodChannel('flutter_foreground_task/methods');
   const updateChannel = MethodChannel('dev.cellpi/update');
   late CellPiStore store;
-  late List<Object?> sent;
+  late List<Map<Object?, Object?>> sent;
 
   setUp(() {
-    sent = [];
-    binding.defaultBinaryMessenger.setMockMethodCallHandler(taskChannel, (
-      call,
-    ) async {
-      if (call.method == 'sendData') sent.add(call.arguments);
-      return null;
-    });
+    sent = mockTask(binding.defaultBinaryMessenger);
     binding.defaultBinaryMessenger.setMockMethodCallHandler(
       updateChannel,
       (_) async => throw PlatformException(code: 'unavailable'),
     );
     store = CellPiStore();
+    hostState('connected');
   });
   tearDown(() {
     store.dispose();
-    for (final channel in [taskChannel, updateChannel]) {
-      binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
-    }
+    binding.defaultBinaryMessenger.setMockMethodCallHandler(updateChannel, null);
   });
 
   testWidgets('questionnaire progress is shared by inbox and chat until closure', (
     tester,
   ) async {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
-    store.apply(SessionsMessage([session('project')]));
-    store.apply(QuestionMessage('project', questionnaire()));
+    fromBroker(SessionsMessage([session('project')]));
+    fromBroker(QuestionMessage('project', questionnaire()));
     final other = Question(
       id: 'other',
       kind: QuestionKind.confirm,
       title: 'Another question',
       answerable: true,
     );
-    store.apply(QuestionMessage('project', other));
+    fromBroker(QuestionMessage('project', other));
     await tester.pumpWidget(
       MaterialApp(
         home: SessionsScreen(store: store),
@@ -117,7 +107,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('2 of 2: Details'), findsOneWidget);
     expect(find.text('Keep my custom details'), findsOneWidget);
-    store.apply(
+    fromBroker(
       HistoryMessage(
         'project',
         [],
@@ -167,15 +157,15 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(source);
     await tester.pumpAndSettle();
-    store.apply(HistoryMessage('project', [], [questionnaire(), other], []));
-    store.apply(const QuestionClosedMessage('project', 'form'));
+    fromBroker(HistoryMessage('project', [], [questionnaire(), other], []));
+    fromBroker(const QuestionClosedMessage('project', 'form'));
     await tester.pumpAndSettle();
     expect(find.text('Another question'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Another question'), findsOneWidget);
-    store.apply(const QuestionClosedMessage('project', 'other'));
-    store.apply(QuestionMessage('project', questionnaire()));
+    fromBroker(const QuestionClosedMessage('project', 'other'));
+    fromBroker(QuestionMessage('project', questionnaire()));
     await tester.pumpAndSettle();
     expect(find.text('1 of 2: Direction'), findsOneWidget);
     expect(tester.widget<ChoiceChip>(find.byType(ChoiceChip)).selected, isFalse);
@@ -186,9 +176,6 @@ void main() {
   testWidgets('Back restores and replaces option and custom answers in order', (
     tester,
   ) async {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
     final question = Question(
       id: 'revision',
       kind: QuestionKind.questionnaire,
@@ -208,9 +195,10 @@ void main() {
           ),
       ],
     );
-    store.apply(QuestionMessage('project', question));
+    fromBroker(SessionsMessage([session('project')]));
+    fromBroker(QuestionMessage('project', question));
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'project', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('project'), store: store)),
     );
     Future<void> tap(String label) async {
       await tester.ensureVisible(find.text(label));
@@ -278,6 +266,9 @@ void main() {
         },
       ],
     );
+    // Closed, so the answer's delivery timer reports nothing.
+    fromBroker(const QuestionClosedMessage('project', 'revision'));
+    await tester.pump(const Duration(seconds: 5));
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -289,14 +280,12 @@ void main() {
     tester.platformDispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(tester.view.reset);
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
     const firstPrompt = 'How should Pi deploy?';
     const rollout = 'Roll out to one region at a time';
     const detail = 'Keep the previous version ready and check error rates before each new region.';
     const longChoice = 'Wait for the morning shift to review all remaining release notes';
-    store.apply(QuestionMessage('project', Question(
+    fromBroker(SessionsMessage([session('project')]));
+    fromBroker(QuestionMessage('project', Question(
       id: 'release',
       kind: QuestionKind.questionnaire,
       title: firstPrompt,
@@ -317,7 +306,7 @@ void main() {
         ),
       ],
     )));
-    await tester.pumpWidget(MaterialApp(home: ChatScreen(sessionId: 'project', store: store)));
+    await tester.pumpWidget(MaterialApp(home: ChatScreen(sessionId: sid('project'), store: store)));
 
     Future<void> tap(Finder target) async {
       await tester.ensureVisible(target);
@@ -358,21 +347,29 @@ void main() {
       },
     ]);
     expect(tester.takeException(), isNull);
+    // Closed, so the answer's delivery timer reports nothing.
+    fromBroker(const QuestionClosedMessage('project', 'release'));
+    await tester.pump(const Duration(seconds: 5));
   });
 
   final resets = <String, void Function()>{
     'authoritative closure': () =>
-        store.apply(const QuestionClosedMessage('project', 'form')),
-    'history omission': () =>
-        store.apply(HistoryMessage('project', [], [], [])),
-    'session removal': () => store.apply(SessionsMessage([])),
-    'pairing reset': () => store.resetPairing(),
-    'changed item prompt': () => store.apply(
+        fromBroker(const QuestionClosedMessage('project', 'form')),
+    'history omission': () {
+      store.showChat(store, sid('project'));
+      fromBroker(HistoryMessage('project', [], [], []));
+    },
+    'session removal': () => fromBroker(SessionsMessage([])),
+    'pairing reset': () {
+      removeHost();
+      hostState('connected');
+    },
+    'changed item prompt': () => fromBroker(
       QuestionMessage('project', questionnaire(secondPrompt: 'New question?')),
     ),
     'changed item order': () {
       final original = questionnaire();
-      store.apply(
+      fromBroker(
         QuestionMessage(
           'project',
           Question(
@@ -385,7 +382,7 @@ void main() {
         ),
       );
     },
-    'changed question kind': () => store.apply(
+    'changed question kind': () => fromBroker(
       QuestionMessage(
         'project',
         Question(
@@ -400,17 +397,17 @@ void main() {
   for (final entry in resets.entries) {
     test('draft restarts after ${entry.key}', () {
       final question = questionnaire();
-      store.apply(SessionsMessage([session('project')]));
-      store.apply(QuestionMessage('project', question));
-      final draft = store.questionnaireDraftFor('project', question);
+      fromBroker(SessionsMessage([session('project')]));
+      fromBroker(QuestionMessage('project', question));
+      final draft = store.questionnaireDraftFor(sid('project'), question);
       draft.select(question.items?.first.options.first);
       draft.advance();
       draft.other.text = 'Unsent details';
 
       entry.value();
-      store.apply(SessionsMessage([session('project')]));
-      store.apply(QuestionMessage('project', question));
-      final restarted = store.questionnaireDraftFor('project', question);
+      fromBroker(SessionsMessage([session('project')]));
+      fromBroker(QuestionMessage('project', question));
+      final restarted = store.questionnaireDraftFor(sid('project'), question);
       expect(restarted.step, 0);
       expect(restarted.selection, isNull);
       expect(restarted.other.text, isEmpty);
@@ -419,14 +416,7 @@ void main() {
   }
 
   test('same-schema replay preserves drafts and isolates session/question pairs', () {
-    void connection(String state) {
-      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-        callback({'type': 'connection', 'state': state, 'host': 'mac'});
-      }
-    }
-
-    connection('connected');
-    store.apply(SessionsMessage([session('project'), session('other-project')]));
+    fromBroker(SessionsMessage([session('project'), session('other-project')]));
     final form = questionnaire();
     final another = Question(
       id: 'another-form',
@@ -441,30 +431,31 @@ void main() {
       ('other-project', form, 'Other session draft'),
     ];
     for (final (id, question, text) in forms) {
-      store.apply(QuestionMessage(id, question));
-      final draft = store.questionnaireDraftFor(id, question);
+      fromBroker(QuestionMessage(id, question));
+      final draft = store.questionnaireDraftFor(sid(id), question);
       draft.select(question.items?.first.options.first);
       draft.advance();
       draft.other.text = text;
     }
-    connection('disconnected');
-    connection('connected');
+    hostState('disconnected');
+    hostState('connected');
     for (final (id, question, _) in forms) {
-      store.apply(QuestionMessage(id, Question.fromJson(question.toJson())));
+      fromBroker(QuestionMessage(id, Question.fromJson(question.toJson())));
     }
-    store.apply(HistoryMessage('project', [], [form, another], []));
+    store.showChat(store, sid('project'));
+    fromBroker(HistoryMessage('project', [], [form, another], []));
     for (final (id, question, text) in forms) {
-      final draft = store.questionnaireDraftFor(id, question);
+      final draft = store.questionnaireDraftFor(sid(id), question);
       expect(draft.step, 1);
       expect(draft.other.text, text);
     }
-    store.apply(const QuestionClosedMessage('project', 'form'));
+    fromBroker(const QuestionClosedMessage('project', 'form'));
     expect(
-      store.questionnaireDraftFor('project', another).other.text,
+      store.questionnaireDraftFor(sid('project'), another).other.text,
       'Second draft',
     );
     expect(
-      store.questionnaireDraftFor('other-project', form).other.text,
+      store.questionnaireDraftFor(sid('other-project'), form).other.text,
       'Other session draft',
     );
   });

@@ -2,34 +2,19 @@ import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   testWidgets('chat navigates questions, preserves identity and routes answers', (
     tester,
   ) async {
-    const channel = MethodChannel('flutter_foreground_task/methods');
-    final sent = <Object?>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'sendData') sent.add(call.arguments);
-      return null;
-    });
-    addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      );
-    });
+    final sent = mockTask(tester.binding.defaultBinaryMessenger);
     final store = CellPiStore();
     addTearDown(store.dispose);
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
+    hostState('connected');
     final view = Question(
       id: 'view',
       kind: QuestionKind.view,
@@ -48,10 +33,41 @@ void main() {
       title: 'Another terminal dialog',
       answerable: false,
     );
-    store.apply(HistoryMessage('session', [], [view, confirm], []));
-    await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+    fromBroker(
+      SessionsMessage([
+        const SessionSummary(
+          id: 'session',
+          pid: 1,
+          cwd: '/work',
+          project: 'project',
+          tmux: null,
+          model: null,
+          status: SessionStatus.waiting,
+          lastLine: '',
+          updatedAt: 0,
+        ),
+      ]),
     );
+    await tester.pumpWidget(
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
+    );
+    await tester.pump();
+    fromBroker(HistoryMessage('session', [], [view, confirm], []));
+    await tester.pumpAndSettle();
+    // Going to the background and back asks for history again.
+    Future<void> reopen(List<Question> questions) async {
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+      await tester.pump();
+      fromBroker(HistoryMessage('session', [], questions, []));
+    }
     expect(find.text('Terminal dialog'), findsOneWidget);
     expect(find.text('Answer in the terminal'), findsOneWidget);
     expect(find.text('Yes'), findsNothing);
@@ -69,11 +85,11 @@ void main() {
     await tester.tap(find.byTooltip('Next question'));
     await tester.pumpAndSettle();
 
-    store.apply(HistoryMessage('session', [], [confirm, view], []));
+    await reopen([confirm, view]);
     await tester.pumpAndSettle();
     expect(find.text('Continue?'), findsOneWidget);
     expect(find.text('pi is asking, 1 of 2'), findsOneWidget);
-    store.apply(HistoryMessage('session', [], [inserted, confirm, view], []));
+    await reopen([inserted, confirm, view]);
     await tester.pumpAndSettle();
     expect(find.text('Continue?'), findsOneWidget);
     expect(find.text('pi is asking, 2 of 3'), findsOneWidget);
@@ -90,16 +106,16 @@ void main() {
         },
       ],
     );
-    store.apply(const QuestionClosedMessage('session', 'confirm'));
+    fromBroker(const QuestionClosedMessage('session', 'confirm'));
     await tester.pumpAndSettle();
     expect(find.text('Terminal dialog'), findsOneWidget);
-    store.apply(const QuestionClosedMessage('session', 'view'));
+    fromBroker(const QuestionClosedMessage('session', 'view'));
     await tester.pumpAndSettle();
     expect(find.text('Another terminal dialog'), findsOneWidget);
     expect(find.byTooltip('Previous question'), findsNothing);
     expect(find.byTooltip('Next question'), findsNothing);
     expect(find.text('pi is asking'), findsOneWidget);
-    store.apply(const QuestionClosedMessage('session', 'inserted'));
+    fromBroker(const QuestionClosedMessage('session', 'inserted'));
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsOneWidget);
     expect(find.text('Write to pi instead'), findsNothing);

@@ -107,6 +107,17 @@ function servicePaths() {
 
 const domain = () => `gui/${process.getuid?.()}`;
 
+/** A manager with its own XDG_CONFIG_HOME never reads a unit written under `~/.config`. */
+function checkUnitDir(dir: string) {
+  const args = ["--user", "show", "--property=UnitPath", "--value"];
+  const searched = execFileSync("systemctl", args, { encoding: "utf8" }).trim();
+  if (!` ${searched} `.includes(` ${dir} `)) {
+    throw new Error(
+      `The systemd user manager does not read units from ${dir}. Unset its XDG_CONFIG_HOME to install the service; nothing was changed.`,
+    );
+  }
+}
+
 function stopService() {
   if (process.platform === "darwin") quietly("launchctl", ["bootout", `${domain()}/${label}`]);
   else quietly("systemctl", ["--user", "disable", "--now", unit]);
@@ -114,6 +125,7 @@ function stopService() {
 
 export async function installService(bundle: string) {
   const file = servicePaths();
+  if (process.platform === "linux") checkUnitDir(dirname(file));
   const { stateDir } = resolvePaths();
   ensurePrivateStateDir(stateDir);
   stopService();
@@ -136,11 +148,19 @@ export async function installService(bundle: string) {
 
 export async function uninstallService() {
   const file = servicePaths();
+  const installed = existsSync(file);
   stopService();
   rmSync(file, { force: true });
   if (process.platform === "linux") quietly("systemctl", ["--user", "daemon-reload"]);
-  await stopRunning();
-  console.log("Removed the CellPi service and stopped the broker.");
+  const removed = installed ? "Removed the CellPi service" : "No CellPi service was installed";
+  if (!(await stopRunning())) {
+    console.error(
+      `${removed}, but the broker is still running. End its "broker.mjs run" process, then run uninstall again.`,
+    );
+    process.exitCode = 1;
+    return;
+  }
+  console.log(`${removed}; no broker is running.`);
 }
 
 export async function printBrokerStatus(port: number) {

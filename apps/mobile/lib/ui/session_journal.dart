@@ -1,6 +1,39 @@
 import '../connection/host_session.dart';
 import '../protocol/models.dart';
 
+/// [needing] covers every host; the three sections only what [shown] allows.
+typedef Inbox = ({
+  List<SessionSummary> needing,
+  List<SessionSummary> needRows,
+  List<SessionSummary> working,
+  List<SessionSummary> earlier,
+});
+
+/// A session with a question card is needing, but gets no row.
+Inbox groupInbox(
+  List<SessionSummary> sessions, {
+  required Set<String> carded,
+  required bool Function(SessionSummary) connected,
+  required bool Function(SessionSummary) shown,
+}) {
+  final Inbox inbox = (needing: [], needRows: [], working: [], earlier: []);
+  for (final session in sessions) {
+    final waiting =
+        connected(session) && session.status == SessionStatus.waiting;
+    final card = carded.contains(session.id);
+    if (card || waiting) inbox.needing.add(session);
+    if (card || !shown(session)) continue;
+    if (waiting) {
+      inbox.needRows.add(session);
+    } else if (connected(session) && session.status == SessionStatus.working) {
+      inbox.working.add(session);
+    } else {
+      inbox.earlier.add(session);
+    }
+  }
+  return inbox;
+}
+
 typedef JournalEntry = ({String? workspace, List<SessionSummary> sessions});
 
 final _tmuxLabel = RegExp(r'^([^:]+):\d+ ');

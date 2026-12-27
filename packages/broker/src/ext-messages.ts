@@ -18,6 +18,7 @@ const item = v.object({
   id: v.string(),
   role: v.picklist(["user", "assistant", "tool", "notice"]),
   text: v.string(),
+  clipped: v.optional(v.literal(true)),
   ts: v.number(),
   tool: v.optional(v.object({ name: v.string(), status: v.picklist(["running", "ok", "error"]) })),
 });
@@ -67,6 +68,7 @@ const message = v.variant("t", [
     models: v.optional(
       v.array(v.object({ ref: v.string(), name: v.string(), levels: v.array(thinking) })),
     ),
+    earlier: v.optional(v.literal(true)),
   }),
   v.object({ t: v.literal("question"), question }),
   v.object({ t: v.literal("question_closed"), questionId: v.string() }),

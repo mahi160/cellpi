@@ -11,6 +11,7 @@ import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import 'connector.dart';
 import 'discovery.dart';
+import 'local_flags.dart';
 import 'pairing_store.dart';
 import 'saved_hosts.dart';
 
@@ -53,6 +54,8 @@ class _Peer {
   BrokerStatus status = (state: BrokerState.connecting, host: null);
   JsonMap? sessions;
   bool synced = false;
+  /// The host has listed sessions for this pairing at least once.
+  bool confirmed = false;
   final questions = <(String, String), JsonMap>{};
 
   String get id => host.id;
@@ -79,10 +82,16 @@ class CellPiTask extends TaskHandler {
   ReceivePort? _port;
   bool _destroyed = false;
   int _reload = 0;
+  bool _storageFailed = false;
   ({_Peer peer, String sessionId})? _visible;
 
   @override
   Future<void> onStart(DateTime timestamp, TaskStarter starter) async {
+    // Boot, update or an OS restart must not undo Disconnect.
+    if (starter == TaskStarter.system && await isDisconnected()) {
+      unawaited(FlutterForegroundTask.stopService());
+      return;
+    }
     final port = _port = ReceivePort();
     IsolateNameServer.removePortNameMapping(taskPortName);
     IsolateNameServer.registerPortWithName(port.sendPort, taskPortName);
@@ -97,10 +106,24 @@ class CellPiTask extends TaskHandler {
   Future<void> _refreshHosts() async {
     final request = ++_reload;
     try {
-      final hosts = await _hostStore.load();
+      final (:hosts, :damaged) = await _hostStore.read();
+      final confirmed = {
+        for (final host in hosts)
+          if (await isPairingConfirmed(host.pairingRevision))
+            host.pairingRevision,
+      };
       if (_destroyed || request != _reload) return;
+      if (_storageFailed || damaged.isNotEmpty) {
+        _storageFailed = damaged.isNotEmpty;
+        _sendStorage();
+      }
       final current = {for (final host in hosts) host.id: host};
+      final unreadable = {for (final entry in damaged) entry.id};
       for (final peer in _peers.values.toList()) {
+        // Unreadable is not removed.
+        if (!current.containsKey(peer.id) && unreadable.contains(peer.id)) {
+          continue;
+        }
         if (current[peer.id]?.pairingRevision != peer.revision) {
           _peers.remove(peer.id);
           if (_visible?.peer == peer) _visible = null;
@@ -112,20 +135,21 @@ class CellPiTask extends TaskHandler {
           });
         }
       }
-      if (canShowAlerts) {
-        unawaited(
-          scopedAlerts.retainHosts({
-            for (final host in hosts) (host.id, host.pairingRevision),
-          }),
-        );
-      }
+      final cleanup = canShowAlerts
+          ? scopedAlerts.retainHosts({
+              for (final host in hosts) (host.id, host.pairingRevision),
+              for (final (:id, :revision) in damaged)
+                if (id != null && revision != null) (id, revision),
+            })
+          : null;
       for (final host in hosts) {
         if (_peers[host.id] case final peer?) {
           peer.host = host;
           _sendStatus(peer);
           continue;
         }
-        final peer = _peers[host.id] = _Peer(host);
+        final peer = _peers[host.id] = _Peer(host)
+          ..confirmed = confirmed.contains(host.pairingRevision);
         final connector = peer.connector = _connectHost(
           host,
           (status) {
@@ -151,21 +175,48 @@ class CellPiTask extends TaskHandler {
         _sendStatus(peer);
         if (connector != null) unawaited(connector.run());
       }
+      if (_peers.isEmpty && damaged.isNotEmpty) {
+        // Kept running so that Retry has something to ask.
+        _showUnreadable();
+        return;
+      }
       if (_peers.isEmpty) {
         _emitEmpty(BrokerState.notPaired);
+        // Stopping would cut the cleanup off; a stuck plugin must not block it.
+        await cleanup?.timeout(const Duration(seconds: 5), onTimeout: () {});
+        if (_destroyed || request != _reload) return;
         // A deliberate stop, so the next boot leaves it stopped.
         unawaited(FlutterForegroundTask.stopService());
         return;
       }
       _serviceStatus();
     } on PlatformException {
-      if (!_destroyed && _peers.isEmpty) _emitEmpty(BrokerState.notPaired);
+      _loadFailed(request);
     } on MissingPluginException {
-      if (!_destroyed && _peers.isEmpty) _emitEmpty(BrokerState.notPaired);
+      _loadFailed(request);
     } on FormatException {
-      if (!_destroyed && _peers.isEmpty) _emitEmpty(BrokerState.notPaired);
+      _loadFailed(request);
     }
   }
+
+  /// Peers already connected keep running: unreadable is not removed.
+  void _loadFailed(int request) {
+    if (_destroyed || request != _reload) return;
+    _storageFailed = true;
+    _sendStorage();
+    if (_peers.isEmpty) _showUnreadable();
+  }
+
+  void _showUnreadable() => unawaited(
+    FlutterForegroundTask.updateService(
+      notificationText: 'Could not read saved hosts',
+    ),
+  );
+
+  void _sendStorage() => FlutterForegroundTask.sendDataToMain({
+    'type': 'storage',
+    'failed': _storageFailed,
+  });
 
   void _serviceStatus() {
     final online = _peers.values.where((peer) => peer.connected).length;
@@ -199,18 +250,37 @@ class CellPiTask extends TaskHandler {
       'color': peer.host.color,
       'state': value.state.name,
       'host': value.host,
+      'paired': peer.confirmed || value.state == BrokerState.connected,
     });
   }
 
   void _forward(_Peer peer, JsonMap message) {
     switch (message['t']) {
       case 'sessions':
+        final previous = peer.sessions?['sessions'];
         peer.sessions = message;
+        if (!peer.confirmed) {
+          peer.confirmed = true;
+          unawaited(confirmPairing(peer.revision));
+        }
         if (message['sessions'] case final List<Object?> sessions) {
           final live = {
             for (final session in sessions)
               if (session case {'id': final String id}) id,
           };
+          // The first snapshot and removals only, not every preview.
+          if (canShowAlerts &&
+              (previous is! List<Object?> ||
+                  previous.any(
+                    (session) =>
+                        session is Map && !live.contains(session['id']),
+                  ))) {
+            unawaited(
+              scopedAlerts.retainSessions(peer.id, peer.revision, {
+                ...live.whereType<String>(),
+              }),
+            );
+          }
           peer.questions.removeWhere((key, _) {
             if (live.contains(key.$1)) return false;
             if (canShowAlerts) {
@@ -288,11 +358,16 @@ class CellPiTask extends TaskHandler {
       for (final peer in _peers.values) {
         peer.connector?.retryNow();
       }
+      if (_storageFailed) unawaited(_refreshHosts());
       if (data == retryHosts) return;
     }
     if (data == requestSnapshot || data == attachUi) {
       if (data == attachUi) _closeVisible();
-      if (_peers.isEmpty) _emitEmpty(BrokerState.notPaired);
+      if (_storageFailed) {
+        _sendStorage();
+      } else if (_peers.isEmpty) {
+        _emitEmpty(BrokerState.notPaired);
+      }
       for (final peer in _peers.values) {
         _sendStatus(peer);
         if (peer.sessions case final sessions?) _sendMessage(peer, sessions);
@@ -310,7 +385,10 @@ class CellPiTask extends TaskHandler {
         return;
       }
       final peer = _peers[data.read<String>('hostId')];
-      if (peer == null || peer.revision != data['revision']) return;
+      if (peer == null || peer.revision != data['revision']) {
+        _dispatched(data, false);
+        return;
+      }
       if (data['type'] == 'markRead') {
         if (canShowAlerts) {
           unawaited(
@@ -319,7 +397,10 @@ class CellPiTask extends TaskHandler {
         }
         return;
       }
-      if (!peer.connected) return;
+      if (!peer.connected) {
+        _dispatched(data, false);
+        return;
+      }
       switch (AppMessage.fromJson(data.read<JsonMap>('message'))) {
         case final OpenMessage message:
           if (_visible?.peer != peer) _closeVisible();
@@ -327,27 +408,41 @@ class CellPiTask extends TaskHandler {
           peer.connector?.send(message);
         case CloseMessage():
           if (_visible?.peer == peer) _closeVisible();
-        case final PromptMessage message:
-          peer.connector?.send(message);
-        case final AbortMessage message:
-          peer.connector?.send(message);
-        case final NewSessionMessage message:
-          peer.connector?.send(message);
-        case final EndSessionMessage message:
-          peer.connector?.send(message);
-        case final ConfigureMessage message:
+        case final AppMessage message
+            && (PromptMessage() ||
+                AbortMessage() ||
+                NewSessionMessage() ||
+                EndSessionMessage() ||
+                ConfigureMessage() ||
+                FoldersMessage() ||
+                StartMessage()):
           peer.connector?.send(message);
         case final AnswerMessage message:
           peer.connector?.send(message);
-        case final FoldersMessage message:
-          peer.connector?.send(message);
-        case final StartMessage message:
-          peer.connector?.send(message);
+          _dispatched(data, peer.connector?.open == true);
         default:
           break;
       }
     } on FormatException {
       return;
+    }
+  }
+
+  /// Tells the UI whether the socket took an answer; not that Pi did.
+  void _dispatched(JsonMap data, bool sent) {
+    if (data['message'] case {
+      't': 'answer',
+      'sessionId': final String session,
+      'questionId': final String question,
+    }) {
+      FlutterForegroundTask.sendDataToMain({
+        'type': 'dispatched',
+        'hostId': data['hostId'],
+        'revision': data['revision'],
+        'sessionId': session,
+        'questionId': question,
+        'sent': sent,
+      });
     }
   }
 
@@ -395,7 +490,12 @@ class CellPiTask extends TaskHandler {
 
   @override
   void onNotificationButtonPressed(String id) {
-    if (id == disconnectButton) unawaited(FlutterForegroundTask.stopService());
+    if (id == disconnectButton) unawaited(_disconnect());
+  }
+
+  Future<void> _disconnect() async {
+    await setDisconnected(true);
+    await FlutterForegroundTask.stopService();
   }
 
   @override
@@ -404,6 +504,11 @@ class CellPiTask extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _destroyed = true;
+    // Retrying needs a running service.
+    if (_storageFailed) {
+      _storageFailed = false;
+      _sendStorage();
+    }
     for (final peer in _peers.values) {
       peer.connector?.stop();
       _sendStatus(

@@ -11,14 +11,18 @@ function textParts(content: Content): string[] {
   return content.flatMap((part) => (part.type === "text" ? [part.text] : []));
 }
 
+export function clipText(text: string): Pick<ChatItem, "text" | "clipped"> {
+  return text.length > 4_000 ? { text: text.slice(0, 4_000), clipped: true } : { text };
+}
+
 export function messageToItem(id: string, message: Message): ChatItem | null {
   if (message.role !== "assistant" && message.role !== "user") return null;
   const parts = textParts(message.content);
   if (message.role === "user" && typeof message.content !== "string") {
     for (const part of message.content) if (part.type === "image") parts.push("[Image]");
   }
-  const text = parts.join("\n").slice(0, 4_000);
-  return text ? { id, role: message.role, text, ts: message.timestamp } : null;
+  const text = parts.join("\n");
+  return text ? { id, role: message.role, ...clipText(text), ts: message.timestamp } : null;
 }
 
 export function messageErrorToItem(id: string, message: Message): ChatItem | null {
@@ -28,7 +32,7 @@ export function messageErrorToItem(id: string, message: Message): ChatItem | nul
   return {
     id: `${id}:error`,
     role: "notice",
-    text: message.errorMessage.slice(0, 4_000),
+    ...clipText(message.errorMessage),
     ts: message.timestamp,
   };
 }
@@ -66,7 +70,7 @@ export function toolEndToItem(
   };
 }
 
-export function entriesToItems(entries: SessionEntry[]): ChatItem[] {
+export function entriesToItems(entries: SessionEntry[]): { items: ChatItem[]; earlier?: true } {
   const items = new Map<string, ChatItem>();
   const seen = new Set<string>();
   function retain(item: ChatItem | null) {
@@ -82,7 +86,9 @@ export function entriesToItems(entries: SessionEntry[]): ChatItem[] {
     }
     items.set(item.id, item);
   }
+  let compacted = false;
   for (const entry of entries) {
+    compacted ||= entry.type === "compaction";
     if (entry.type !== "message") continue;
     const { message } = entry;
     retain(messageToItem(entry.id, message));
@@ -101,7 +107,8 @@ export function entriesToItems(entries: SessionEntry[]): ChatItem[] {
       retain(toolEndToItem(message, message.timestamp, items.get(message.toolCallId)));
     }
   }
-  return [...items.values()];
+  const omitted = compacted || seen.size > items.size;
+  return { items: [...items.values()], ...(omitted ? { earlier: true as const } : {}) };
 }
 
 export function outcomeOf(messages: Message[]): Outcome {

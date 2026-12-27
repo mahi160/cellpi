@@ -12,6 +12,9 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -20,6 +23,13 @@ jobs:
       - name: Require a release tag on main
         if: github.ref_type == 'tag'
         run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - name: Validate release version
+        if: github.ref_type == 'tag'
+        id: version
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          build=$(bash scripts/android-version.sh "$version")
+          printf 'version=%s\nbuild=%s\n' "$version" "$build" >> "$GITHUB_OUTPUT"
       - uses: voidzero-dev/setup-vp@68f39c78aaf39be468cabd2afb09c162574c84af # v1.21.2
         with:
           node-version: "24"
@@ -58,11 +68,18 @@ jobs:
           run-install: false
       - run: vp install --frozen-lockfile
       - name: Pack and publish
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
         run: |
-          node -e 'const fs=require("fs"),f="packages/extension/package.json",p=JSON.parse(fs.readFileSync(f));p.version=process.argv[1];fs.writeFileSync(f,JSON.stringify(p,null,2))' "${GITHUB_REF_NAME#v}"
-          vp pm pack --filter pi-cellpi --pack-destination "$RUNNER_TEMP/pkg"
+          bash scripts/npm-pack.sh "$VERSION" "$RUNNER_TEMP/pkg"
           # From inside the repository npm refuses, because of the pnpm devEngines entry.
-          cd "$RUNNER_TEMP" && npx --yes npm@11 publish ./pkg/*.tgz --access public
+          cd "$RUNNER_TEMP"
+          # So that a release can be re-run after npm already has this version.
+          if [[ "$(npm view "pi-cellpi@$VERSION" version 2>/dev/null)" == "$VERSION" ]]; then
+            echo "pi-cellpi@$VERSION is already published."
+            exit 0
+          fi
+          npx --yes npm@11 publish ./pkg/*.tgz --access public
 
   apk:
     needs: verify
@@ -77,11 +94,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Validate release version
-        id: version
-        run: |
-          build=$(bash ../../scripts/android-version.sh "${GITHUB_REF_NAME#v}")
-          printf 'build=%s\n' "$build" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         with:
           distribution: temurin
@@ -106,9 +118,10 @@ jobs:
       - name: Build and publish
         env:
           GH_TOKEN: ${{ github.token }}
-          BUILD_NUMBER: ${{ steps.version.outputs.build }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          BUILD_NUMBER: ${{ needs.verify.outputs.build }}
         run: |
-          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "${GITHUB_REF_NAME#v}" --build-number "$BUILD_NUMBER" --dart-define=CELLPI_VERSION="${GITHUB_REF_NAME#v}"
+          flutter build apk --release --no-pub --target-platform android-arm64 --build-name "$VERSION" --build-number "$BUILD_NUMBER" --dart-define=CELLPI_VERSION="$VERSION"
           cp build/app/outputs/flutter-apk/app-release.apk cellpi.apk
           abis=$(unzip -Z1 cellpi.apk 'lib/*.so' | cut -d/ -f2 | sort -u)
           [[ "$abis" == arm64-v8a ]] || { echo "Unexpected ABIs: $abis" >&2; exit 1; }

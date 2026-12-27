@@ -8,9 +8,9 @@ import '../protocol/models.dart';
 typedef _StepDraft = ({QuestionOption? selection, TextEditingValue other});
 
 class QuestionnaireDraft extends ChangeNotifier {
-  QuestionnaireDraft(List<QuestionnaireItem> items)
+  QuestionnaireDraft(List<QuestionnaireItem> items, [String prompt = ''])
     : items = List.unmodifiable(items),
-      _schema = _schemaFor(items),
+      _schema = _schemaFor(items, prompt),
       _steps = List.filled(
         items.length,
         const (selection: null, other: TextEditingValue()),
@@ -40,10 +40,11 @@ class QuestionnaireDraft extends ChangeNotifier {
       (_selection != null ||
           (item?.allowOther == true && other.text.trim().isNotEmpty));
 
-  static String _schemaFor(List<QuestionnaireItem> items) =>
-      jsonEncode(items.map((item) => item.toJson()).toList());
+  static String _schemaFor(List<QuestionnaireItem> items, String prompt) =>
+      jsonEncode([prompt, ...items.map((item) => item.toJson())]);
 
-  bool matches(List<QuestionnaireItem> items) => _schema == _schemaFor(items);
+  bool matches(List<QuestionnaireItem> items, [String prompt = '']) =>
+      _schema == _schemaFor(items, prompt);
 
   void _otherChanged() {
     // Cursor-only updates must not clear a selected option.

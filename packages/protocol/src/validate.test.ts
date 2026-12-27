@@ -1,25 +1,53 @@
-import { parseAppMessage, parsePairingPayload } from "@cellpi/protocol";
+import {
+  type AppToBroker,
+  type BrokerToApp,
+  parseAppMessage,
+  parsePairingPayload,
+} from "@cellpi/protocol";
 import { expect, test } from "vite-plus/test";
 import messages from "../fixtures/messages.json" with { type: "json" };
 
-const appMessageTypes = new Set<string>([
-  "hello",
-  "enrol",
-  "open",
-  "close",
-  "prompt",
-  "abort",
-  "new_session",
-  "end_session",
-  "answer",
-  "folders",
-  "start",
-]);
+// A tag added to a union, or removed from it, fails the type check here.
+const appMessageTypes = Object.keys({
+  hello: true,
+  enrol: true,
+  open: true,
+  close: true,
+  prompt: true,
+  abort: true,
+  new_session: true,
+  end_session: true,
+  configure: true,
+  answer: true,
+  folders: true,
+  start: true,
+} satisfies Record<AppToBroker["t"], true>);
+
+const brokerMessageTypes = Object.keys({
+  challenge: true,
+  enrolled: true,
+  sessions: true,
+  folders_result: true,
+  start_result: true,
+  history: true,
+  history_error: true,
+  prompt_result: true,
+  item: true,
+  question: true,
+  question_closed: true,
+  synced: true,
+  notify: true,
+  error: true,
+} satisfies Record<BrokerToApp["t"], true>);
+
+test("has a valid fixture for every message type, and no other", () => {
+  expect(new Set(messages.valid.map(({ t }) => t))).toEqual(
+    new Set([...appMessageTypes, ...brokerMessageTypes]),
+  );
+});
 
 test("accepts every valid app message fixture unchanged", () => {
-  const appMessages = messages.valid.filter(({ t }) => appMessageTypes.has(t));
-  expect(new Set(appMessages.map(({ t }) => t))).toEqual(appMessageTypes);
-  for (const message of appMessages) {
+  for (const message of messages.valid.filter(({ t }) => appMessageTypes.includes(t))) {
     expect(parseAppMessage(message)).toEqual(message);
   }
 });

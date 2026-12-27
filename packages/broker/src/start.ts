@@ -10,6 +10,9 @@ const execute = promisify(execFile);
 const exec = (file: string, args: string[]) => execute(file, args, { timeout: 5_000 });
 const candidates = ["tmux", "/opt/homebrew/bin/tmux", "/usr/local/bin/tmux"];
 const startTimeout = 20_000;
+// The phone gives up after 30 s: nothing is typed after 15 s, and the answer is due by 25 s.
+const launchTimeout = 15_000;
+const registrationGrace = 10_000;
 
 const keptEnv = new Set([
   "HOME",
@@ -65,16 +68,34 @@ export async function findTmux(): Promise<string | undefined> {
 // tmux expands formats in names and paths, and reads a trailing ";" as a command separator.
 const literal = (value: string) => value.replace(/#/g, "##").replace(/;$/, "\\;");
 
+// Single quotes, with "'" and "\" outside them: bash, zsh and fish all read that the same way.
+export const quote = (value: string) =>
+  value
+    .split(/(['\\])/)
+    .map((part) => (part === "'" || part === "\\" ? `\\${part}` : part && `'${part}'`))
+    .join("");
+
+// Checked by the pane's own shell, so a startup file that changed directory cannot move pi.
+function launchLine(dir: string, command: string) {
+  const inside = `test "$(pwd -P)" = ${quote(dir)}`;
+  const refusal = "CellPi did not start pi: this shell is not in the approved folder.";
+  return `${inside} && ${command} || ${inside} || echo '${refusal}'`;
+}
+
 let opening: Promise<unknown> = Promise.resolve();
 
 /** One at a time: two starts for one folder would race to create its session. */
-function openPane(tmux: string, dir: string): Promise<string> {
-  const pane = opening.then(() => createPane(tmux, dir));
+function openPane(tmux: string, dir: string, late: () => boolean): Promise<string> {
+  const pane = opening.then(() => createPane(tmux, dir, late));
   opening = pane.catch(() => {});
   return pane;
 }
 
-async function createPane(tmux: string, dir: string): Promise<string> {
+async function createPane(tmux: string, dir: string, late: () => boolean): Promise<string> {
+  const inTime = () => {
+    if (late()) throw new Error("Too late to open a pane");
+  };
+  inTime();
   const run = async (args: string[]) => (await exec(tmux, args)).stdout.trim();
   const name = basename(dir).replace(/[.:#;\s]+/g, "_") || "pi";
   const exists = await run(["has-session", "-t", `=${name}`]).then(
@@ -89,6 +110,7 @@ async function createPane(tmux: string, dir: string): Promise<string> {
     "-F",
     "#{pane_id}",
   ];
+  inTime();
   // In its own scope, so a tmux server started here outlives a broker service.
   const scoped =
     process.platform === "linux"
@@ -96,7 +118,9 @@ async function createPane(tmux: string, dir: string): Promise<string> {
           .then(({ stdout }) => stdout.trim())
           .catch(() => undefined)
       : undefined;
-  return scoped ?? run(args);
+  if (scoped !== undefined) return scoped;
+  inTime();
+  return run(args);
 }
 
 async function paneIsIn(tmux: string, pane: string, dir: string) {
@@ -127,30 +151,64 @@ export async function startPi({
   timeout?: number;
 }): Promise<{ sessionId: string } | { error: string; needsTrust?: true }> {
   const path = resolve(dir);
-  let real: string;
-  try {
-    if (!(await stat(path)).isDirectory()) return { error: "That is not a folder." };
-    real = await realpath(path);
-  } catch {
-    return { error: "That folder does not exist." };
-  }
-  if (!trusted.has(real)) {
-    if (!trust) {
-      return { needsTrust: true, error: "Update the CellPi app to start pi in a new folder." };
+  const cutoff = Date.now() + launchTimeout;
+  let abandoned = false;
+  const late = () => abandoned || Date.now() >= cutoff;
+  const tooSlow = { error: "The host was too slow, so pi was not started. Try again." };
+
+  type Refusal = { error: string; needsTrust?: true };
+  async function prepare(): Promise<Refusal | { pane: string; before: Set<string>; line: string }> {
+    let real: string;
+    try {
+      if (!(await stat(path)).isDirectory()) return { error: "That is not a folder." };
+      real = await realpath(path);
+    } catch {
+      return { error: "That folder does not exist." };
     }
-    trusted.add(real);
-  }
-  const before = new Set(registry.list().map((session) => session.id));
-  let pane: string;
-  try {
-    pane = await openPane(tmux, path);
-    if (!(await paneIsIn(tmux, pane, real))) {
-      await exec(tmux, ["kill-pane", "-t", pane]);
-      return { error: "tmux could not open that folder." };
+    // A terminal acts on these instead of typing them.
+    if (/\p{Cc}/u.test(real)) return { error: "pi can't be started in a folder with that name." };
+    if (late()) return tooSlow;
+    if (!trusted.has(real)) {
+      if (!trust) {
+        return {
+          needsTrust: true,
+          error: "Update the CellPi app to start pi in a new folder.",
+        };
+      }
+      trusted.add(real);
     }
-    await exec(tmux, ["send-keys", "-t", pane, command, "Enter"]);
+    const before = new Set(registry.list().map((session) => session.id));
+    try {
+      const pane = await openPane(tmux, path, late);
+      const inside = await paneIsIn(tmux, pane, real);
+      if (late() || !inside) {
+        await exec(tmux, ["kill-pane", "-t", pane]);
+        return late() ? tooSlow : { error: "tmux could not open that folder." };
+      }
+      return { pane, before, line: launchLine(real, command) };
+    } catch {
+      return late() ? tooSlow : { error: "tmux could not open the folder." };
+    }
+  }
+
+  let deadline: NodeJS.Timeout | undefined;
+  const ready = await Promise.race([
+    prepare(),
+    new Promise<Refusal>((done) => {
+      deadline = setTimeout(() => {
+        abandoned = true;
+        done(tooSlow);
+      }, launchTimeout);
+    }),
+  ]).finally(() => clearTimeout(deadline));
+  if (!("pane" in ready)) return ready;
+  const { pane, before, line } = ready;
+  try {
+    await exec(tmux, ["send-keys", "-t", pane, line, "Enter"]);
   } catch {
-    return { error: "tmux could not open the folder." };
+    return {
+      error: `Couldn't confirm that pi started. Look in tmux session "${basename(path)}" on the host.`,
+    };
   }
   return new Promise((done) => {
     const check = () => {
@@ -169,7 +227,7 @@ export async function startPi({
         finish({
           error: `pi did not connect. Look in tmux session "${basename(path)}" on the host, and check that the CellPi extension is installed.`,
         }),
-      timeout,
+      Math.min(timeout, cutoff + registrationGrace - Date.now()),
     );
     registry.on("sessions", check);
     check();

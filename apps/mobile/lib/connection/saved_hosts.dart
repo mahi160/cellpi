@@ -118,6 +118,13 @@ class SavedHost {
   };
 }
 
+/// An entry that cannot be parsed, with whatever still identifies it.
+typedef DamagedHost = ({String? id, String? revision});
+
+typedef SavedHosts = ({List<SavedHost> hosts, List<DamagedHost> damaged});
+
+typedef _Stored = ({List<SavedHost> hosts, List<Object?> unreadable});
+
 enum SavedHostIssue implements Exception {
   duplicate,
   notFound,
@@ -134,18 +141,46 @@ class SavedHostStore {
   final _random = Random.secure();
   Future<void>? _pending;
 
-  Future<List<SavedHost>> load() async {
+  Future<List<SavedHost>> load() async => (await read()).hosts;
+
+  /// Throws when nothing can be read at all.
+  Future<SavedHosts> read() async {
+    final (:hosts, :unreadable) = await _read();
+    return (
+      hosts: List<SavedHost>.unmodifiable(hosts),
+      damaged: [
+        for (final entry in unreadable)
+          (
+            id: switch (entry) {
+              {'id': final String id} => id,
+              _ => null,
+            },
+            revision: switch (entry) {
+              {'revision': final String revision} => revision,
+              _ => null,
+            },
+          ),
+      ],
+    );
+  }
+
+  Future<_Stored> _read() async {
     final raw = await _storage.read(key: _key);
-    if (raw == null) return const [];
+    if (raw == null) return (hosts: <SavedHost>[], unreadable: <Object?>[]);
     final json = jsonObject(jsonDecode(raw));
     if (json.read<int>('version') != 1) {
       throw const FormatException('Unsupported saved-host version');
     }
-    final hosts = json.readList(
-      'hosts',
-      (entry) => SavedHost._fromJson(jsonObject(entry)),
-    );
-    return List.unmodifiable(_colored(hosts));
+    final hosts = <SavedHost>[];
+    final unreadable = <Object?>[];
+    for (final entry in json.read<List<Object?>>('hosts')) {
+      try {
+        hosts.add(SavedHost._fromJson(jsonObject(entry)));
+      } on FormatException {
+        unreadable.add(entry);
+      }
+    }
+    return (hosts: _colored(hosts), unreadable: unreadable);
   }
 
   Future<SavedHost> add(PairingPayload payload) async {
@@ -183,6 +218,8 @@ class SavedHostStore {
       if (knownId != null && knownId != payload.hostId) {
         throw SavedHostIssue.wrongHost;
       }
+      // A rotated key would be refused if the code is already used up.
+      if (current.pairing?.payload.key == payload.key) return current;
       return hosts[index] = SavedHost._(
         id: current.id,
         pairingRevision: _newId(),
@@ -200,9 +237,9 @@ class SavedHostStore {
 
   Future<T> _change<T>(T Function(List<SavedHost>) update) =>
       _serialize(() async {
-        final hosts = [...await load()];
+        final (:hosts, :unreadable) = await _read();
         final result = update(hosts);
-        await _write(hosts);
+        await _write(hosts, unreadable);
         return result;
       });
 
@@ -240,13 +277,14 @@ class SavedHostStore {
     return used.indexOf(used.reduce(min));
   }
 
-  Future<void> _write(List<SavedHost> hosts) => _storage.write(
-    key: _key,
-    value: jsonEncode({
-      'version': 1,
-      'hosts': hosts.map((host) => host._toJson()).toList(),
-    }),
-  );
+  Future<void> _write(List<SavedHost> hosts, List<Object?> unreadable) =>
+      _storage.write(
+        key: _key,
+        value: jsonEncode({
+          'version': 1,
+          'hosts': [...hosts.map((host) => host._toJson()), ...unreadable],
+        }),
+      );
 
   static int _index(List<SavedHost> hosts, String id) {
     final index = hosts.indexWhere((host) => host.id == id);

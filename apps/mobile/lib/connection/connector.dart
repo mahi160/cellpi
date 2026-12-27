@@ -150,7 +150,10 @@ class BrokerConnector {
     _attempts = [];
     return (
       winner,
-      outdated
+      // A winner makes what the other endpoints said irrelevant.
+      winner != null
+          ? BrokerState.retrying
+          : outdated
           ? BrokerState.outdated
           : handshakeFailed
           ? BrokerState.retryingHandshake
@@ -184,6 +187,8 @@ class BrokerConnector {
     _retryTimer?.cancel();
     if (_retryWait case final wait? when !wait.isCompleted) wait.complete();
   }
+
+  bool get open => _live?._socket?.readyState == WebSocket.open;
 
   void send(AppMessage message) {
     if (message is! HelloMessage && message is! EnrolMessage) {

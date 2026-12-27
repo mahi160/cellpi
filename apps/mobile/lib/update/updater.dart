@@ -25,13 +25,27 @@ int? _versionCode(String value) {
 
 /// Returns the release when it is newer than [installed] and has `cellpi.apk`.
 Release? newerRelease(JsonMap json, String installed) {
+  try {
+    return _newer(json, installed);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// Null means nothing newer; unusable data throws, so it never reads as that.
+Release? _newer(JsonMap json, String installed) {
   final tag = json['tag_name'];
   final assets = json['assets'];
-  if (tag is! String || !tag.startsWith('v') || assets is! List) return null;
+  if (tag is! String || !tag.startsWith('v') || assets is! List) {
+    throw const FormatException('Release has no tag or assets');
+  }
   final version = tag.substring(1);
   final next = _versionCode(version);
   final current = _versionCode(installed);
-  if (next == null || current == null || next <= current) return null;
+  if (next == null || current == null) {
+    throw const FormatException('Version is not X.Y.Z');
+  }
+  if (next <= current) return null;
   for (final asset in assets) {
     if (asset case {
       'name': 'cellpi.apk',
@@ -40,7 +54,7 @@ Release? newerRelease(JsonMap json, String installed) {
       return (version: version, apk: Uri.parse(url));
     }
   }
-  return null;
+  throw const FormatException('Release has no cellpi.apk');
 }
 
 Future<Release?> checkForUpdate({
@@ -67,7 +81,7 @@ Future<Release?> checkForUpdate({
     if (response.statusCode != HttpStatus.ok || installed == null) {
       throw HttpException('Release check failed: ${response.statusCode}');
     }
-    return newerRelease(jsonObject(jsonDecode(body)), installed);
+    return _newer(jsonObject(jsonDecode(body)), installed);
   } finally {
     client.close(force: true);
   }
@@ -106,15 +120,16 @@ Future<bool> _install(
     final total = response.contentLength;
     var received = 0;
     final sink = partial.openWrite();
-    try {
-      await for (final chunk in response.timeout(patience)) {
-        sink.add(chunk);
+    // addStream pauses the download while storage catches up; add would buffer it.
+    await sink.addStream(
+      response.timeout(patience).map((chunk) {
         received += chunk.length;
         onProgress(total > 0 ? received / total : null);
-      }
-    } finally {
-      await sink.close();
-    }
+        return chunk;
+      }),
+    );
+    // Only on success: a failed addStream has closed the file, and close would hide why.
+    await sink.close();
     if (total >= 0 && received != total) {
       throw const HttpException('Download ended early');
     }

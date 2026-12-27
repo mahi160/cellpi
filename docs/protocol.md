@@ -27,6 +27,7 @@ type ChatItem = {
   id: string;                       // stable; the same id again means "replace" (streaming)
   role: "user" | "assistant" | "tool" | "notice";
   text: string;                     // markdown for assistant; one-line summary for tool
+  clipped?: true;                   // text was cut at 4,000 characters (never set on tool summaries)
   ts: number;                       // epoch ms
   tool?: { name: string; status: "running" | "ok" | "error" };
 };
@@ -81,7 +82,7 @@ Extension → broker:
 | `register` | `session: SessionInfo`, `version?` (the extension package's) |
 | `status` | `status`, `lastLine?`, `context?` |
 | `item` | `item: ChatItem` |
-| `history` | `requestId`, `items: ChatItem[]`, `commands` (slash command list), `models?` |
+| `history` | `requestId`, `items: ChatItem[]`, `commands` (slash command list), `models?`, `earlier?: true` |
 | `question` | `question: Question` |
 | `question_closed` | `questionId` |
 | `settled` | `outcome: "done" \| "error" \| "aborted"`, `preview`, `durationMs` |
@@ -106,6 +107,9 @@ Broker → extension:
 | `paired` | `name` (to the pi that asked for the code, when a phone uses it) |
 | `devices_result` | `requestId`, `devices: { name, addedAt, lastSeen }[]` |
 | `revoke_result` | `requestId`, `removed: string[]` |
+| `pairing_error` | `requestId`, `reason` (instead of the result of a failed `pair`, `devices` or `revoke`) |
+
+`reason` is one of `"permissions"` (a config file or directory has the wrong mode, type or access), `"pairing_file"` (`pairing.json` or `host-id` is damaged or newer), `"no_address"` (nothing to put in the payload's `h`) or `"failed"` (anything else). It carries no paths, keys or error text. An older extension ignores the message and times out; an extension reads an unknown reason as `"failed"`, and gets no reply from an older broker.
 
 ## Broker ↔ app protocol
 
@@ -120,13 +124,15 @@ WebSocket at `ws://<host>:<port>/`, the port from the pairing payload. Text fram
 5. The broker closes with code `4001` when a frame does not open, `hello.c` does not match, `hello` is missing after 10 s, or `seq` is not exactly the previous `seq + 1`. Each direction starts at `seq: 1` per connection. Connection-specific keys prevent replay across connections, and the sequence check prevents replay within a connection.
 6. After `hello` (or `enrol`, below), the broker sends `sessions`, then one `question` per pending question, then `synced`, so the app knows every open question without opening each session. A question absent at `synced` is no longer pending for that connection's host.
 
-**Enrolment.** On a connection opened with the code, the broker accepts only `enrol` `{ t: "enrol", key: "<base64 32-byte device key>", name }` as the next frame (`seq: 2`; the app may send it right after `hello`). It stores the phone, deletes the code, replies `enrolled`, and continues as in step 6. The app makes the device key when it saves the pairing, so a lost reply needs no repair: it tries the device key first and the code second.
+**Enrolment.** On a connection opened with the code, the broker accepts only `enrol` `{ t: "enrol", key: "<base64 32-byte device key>", name }` as the next frame (`seq: 2`; the app may send it right after `hello`). It stores the phone, deletes the code, replies `enrolled`, and continues as in step 6. The app makes the device key when it saves the pairing, so a lost reply needs no repair: it tries the device key first and the code second. Scanning or pasting the code already saved for that computer keeps the stored device key, whether or not enrolment finished.
 
 Limits, so that a peer without the key cannot exhaust the broker: it refuses requests that carry an `Origin` header (browsers), holds at most 32 unauthenticated connections and 8 per address, drops one that sends more than 8 KiB before authenticating, accepts frames of at most 9 MiB, and destroys a connection 1 s after closing it if the peer does not answer.
 
 Opening a frame authenticates it and checks the envelope has an integer `seq` and a `msg` field. The message remains untrusted until validated. The broker checks the sequence before validating the app message. Invalid messages are dropped with an `error` reply; the connection stays open.
 
 Text limits: the broker accepts at most 20,000 UTF-16 code units per prompt, string answer, or questionnaire answer `value` and `label`; IDs keep their existing bounds. Count each transmitted string using JS/Dart string length (an emoji such as 😀 uses two units). The broker neither trims nor truncates text. The mobile app trims leading/trailing whitespace from prompts and questionnaire custom answers before counting and sending; plain input answers, select options and questionnaire preset values/labels are sent unchanged. Empty trimmed prompts and custom answers cannot be submitted; empty plain input answers remain allowed. Over-limit input stays editable with a visible reason, never silently truncated; buttons and keyboard submission share validation. Broker validation remains authoritative.
+
+`earlier: true` means the conversation has items before the first one in `items`: they fell outside the 50-item window or were compacted. The broker keeps it, and sets it if it drops items itself. `earlier` and `clipped` are optional: a peer that does not know them ignores them, and a peer that does not send them shows no marker.
 
 Chat history: after the first `sessions` snapshot on a connection, the app sends `open` for a live session with a fresh `requestId` (at most 128 characters), including on Retry. The broker uses a separate extension request ID, waits up to 5 s, and echoes the app ID in `history` (even when empty) or `history_error`. Send history before live items. Session removal invalidates requests and subscriptions. The app accepts only the current pending result for that session and connection, invalidates it on removal or disconnect, and offers Retry if no result arrives within 10 s. A missing session is ended only after an authoritative directory snapshot.
 
@@ -156,7 +162,7 @@ Broker → app:
 | `challenge` | plaintext, see above |
 | `enrolled` | — (the phone's device key is stored) |
 | `sessions` | `sessions: SessionSummary[]`, `visibleChat?: true` (negotiated), `canStart?: true`; full directory sorted by `updatedAt` desc; item-driven updates are coalesced |
-| `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list), `models?` |
+| `history` | `sessionId`, `requestId` (when supplied), `items: ChatItem[]`, `questions: Question[]` (pending), `commands` (slash command list), `models?`, `earlier?: true` |
 | `history_error` | `sessionId`, `requestId` |
 | `prompt_result` | `sessionId`, `requestId`, `outcome: "accepted" \| "rejected" \| "unknown"`, `error?` (only to the connection that sent the prompt) |
 | `item` | `sessionId`, `item: ChatItem` (only for sessions this connection has `open`ed) |

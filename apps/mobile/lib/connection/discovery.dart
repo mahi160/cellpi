@@ -16,7 +16,8 @@ Stream<String> discoverBrokers({Duration window = const Duration(seconds: 5)}) {
     timer?.cancel();
     final running = discovery;
     discovery = null;
-    if (running != null) await stopDiscovery(running).catchError((_) {});
+    // A stalled native stop must not hold up reconnecting.
+    if (running != null) unawaited(stopDiscovery(running).catchError((_) {}));
     await controller.close();
   }
 
