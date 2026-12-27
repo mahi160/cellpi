@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../connection/connector.dart';
+import '../connection/local_flags.dart';
 import '../connection/host_session.dart';
 import '../connection/pairing_store.dart';
+import '../connection/saved_hosts.dart';
 import '../connection/service.dart';
 import '../notifications/alerts.dart';
 import '../protocol/models.dart';
@@ -50,14 +53,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
   Release? _update;
   bool _alertsOff = false;
   bool _downloading = false;
+  /// Nothing is saved, as opposed to hosts that are not connected.
+  bool _noHosts = false;
   final _progress = ValueNotifier<double?>(null);
   /// The host the inbox is filtered to; null shows all.
   String? _device;
   /// The one section shown; null for every section.
   _State? _state;
 
-  /// Pending questions in the order they arrived, so a new one never moves a card.
-  final _asked = <(String, String)>{};
   late final ValueNotifier<DateTime> _ageClock;
   late final AppLifecycleListener _ageLifecycle;
   Timer? _ageTimer;
@@ -73,6 +76,21 @@ class _SessionsScreenState extends State<SessionsScreen> {
     );
     unawaited(_checkAlerts());
     unawaited(_checkUpdate(manual: false));
+    store.hostChanges.addListener(_hostsChanged);
+  }
+
+  void _hostsChanged() => unawaited(_checkHosts());
+
+  Future<void> _checkHosts() async {
+    bool none;
+    try {
+      final saved = await savedHosts.read();
+      none = saved.hosts.isEmpty && saved.damaged.isEmpty;
+    } catch (_) {
+      // Unreadable is not the same as empty.
+      none = false;
+    }
+    if (mounted && none != _noHosts) setState(() => _noHosts = none);
   }
 
   Future<void> _checkAlerts() async {
@@ -91,6 +109,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
     super.didChangeDependencies();
     _current = ModalRoute.isCurrentOf(context) ?? true;
     _syncAgeClock(WidgetsBinding.instance.lifecycleState);
+    if (_current) _hostsChanged();
   }
 
   void _syncAgeClock(AppLifecycleState? state) {
@@ -110,6 +129,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
   @override
   void dispose() {
+    store.hostChanges.removeListener(_hostsChanged);
     _ageLifecycle.dispose();
     _ageTimer?.cancel();
     _ageClock.dispose();
@@ -124,9 +144,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
     }
   }
 
+  Future<Release?>? _checking;
+
   Future<void> _checkUpdate({required bool manual}) async {
     try {
-      final release = await widget.checkRelease();
+      // A check asked for while one runs shares its answer, so none arrives late.
+      final release = await (_checking ??= widget.checkRelease().whenComplete(
+        () => _checking = null,
+      ));
       if (!mounted) return;
       setState(() => _update = release);
       if (manual && release == null) _say('CellPi is up to date.');
@@ -143,6 +168,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
         if (mounted) _progress.value = progress;
       });
       if (!opened) _say('Allow installs from CellPi, then tap Update again.');
+    } on PlatformException {
+      _say('Could not open the installer.');
     } catch (_) {
       _say('Could not download the update.');
     } finally {
@@ -155,7 +182,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
     if (action == _Menu.update) return _checkUpdate(manual: true);
     if (action == _Menu.pair) return _repair(context);
     try {
-      if (await stopService() is! ServiceRequestSuccess) {
+      final saved = await setDisconnected(true);
+      if (await stopService() is! ServiceRequestSuccess || !saved) {
         throw StateError('Could not stop the connection');
       }
     } catch (_) {
@@ -193,11 +221,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
 
   // Nothing changes here: the Pair screen replaces the pairing once it has one.
   Future<void> _repair(BuildContext context) async {
+    final SavedHost host;
     try {
-      if ((await savedHosts.load()).length > 1) {
+      final hosts = await savedHosts.load();
+      if (hosts.length != 1) {
         if (context.mounted) _openHosts(context);
         return;
       }
+      host = hosts.single;
     } catch (_) {
       if (context.mounted) _say('Could not load saved hosts.');
       return;
@@ -207,9 +238,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: const Text('Pair again?'),
-        content: const Text(
-          'Run /cellpi pair on the host and scan the new code. This phone '
-          'keeps the current pairing until then.',
+        content: Text(
+          'Run /cellpi pair on ${host.name} and scan the new code. It '
+          'replaces the pairing for ${host.name}, which this phone keeps '
+          'until then.',
         ),
         actions: [
           TextButton(
@@ -223,12 +255,25 @@ class _SessionsScreenState extends State<SessionsScreen> {
         ],
       ),
     );
-    if (confirmed == true && context.mounted) {
-      unawaited(Navigator.pushNamed<void>(context, PairScreen.route));
-    }
+    if (confirmed == true && context.mounted) _pair(context, host);
   }
 
+  /// Adds a host, or replaces the pairing of [host].
+  void _pair(BuildContext context, [SavedHost? host]) => unawaited(
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => PairScreen(
+          manageHost: true,
+          host: host,
+          onPaired: store.markPaired,
+        ),
+      ),
+    ),
+  );
+
   Future<void> _connect(BuildContext context) async {
+    await setDisconnected(false);
     if (await startService() is ServiceRequestSuccess || !context.mounted) {
       return;
     }
@@ -243,6 +288,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
       store.directoryChanges,
       store.connectionChanges,
       store.hostChanges,
+      store.storageFailed,
     ]),
     builder: (context, _) {
       final colors = Theme.of(context).colorScheme;
@@ -282,9 +328,14 @@ class _SessionsScreenState extends State<SessionsScreen> {
       final online = status.state == BrokerState.connected;
       final hostCount = store.hosts.length;
       // With several hosts, the one header line cannot say which is stuck.
+      final unpaired = [
+        for (final host in store.hosts.values)
+          if (!host.paired && host.status.state != BrokerState.needsPairing)
+            '${host.name}: ${unpairedHint(host.status.state)}',
+      ];
       final stuck = [
         if (hostCount > 1)
-          for (final host in store.hosts.values)
+          for (final host in store.hosts.values.where((host) => host.paired))
             if (switch (host.status.state) {
                   BrokerState.needsPairing => 'pair again to connect',
                   BrokerState.outdated => 'update pi-cellpi on that computer',
@@ -301,6 +352,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
           status.state == BrokerState.disconnected ||
           status.state == BrokerState.notPaired;
       final sessions = store.sessions;
+      final storageFailed = store.storageFailed.value;
+      final noHosts =
+          _noHosts && hostCount == 0 && sessions.isEmpty && !storageFailed;
       final devices = hostCount > 1
           ? (store.hosts.entries.toList()..sort((a, b) {
               final slot = a.value.color.compareTo(b.value.color);
@@ -314,36 +368,21 @@ class _SessionsScreenState extends State<SessionsScreen> {
           device == null || hostOf(session) == device;
       bool connected(SessionSummary session) =>
           store.connectionFor(session.id).state == BrokerState.connected;
+      // An offline host's questions wait in the store until it is back.
       final pending = <(String, String), PendingQuestion>{
         for (final session in sessions)
-          for (final question in store.questionsFor(session.id))
-            (session.id, question.id): (session: session, question: question),
+          if (connected(session))
+            for (final question in store.questionsFor(session.id))
+              (session.id, question.id): (session: session, question: question),
       };
-      _asked
-        ..removeWhere((key) => !pending.containsKey(key))
-        ..addAll(pending.keys);
       final carded = {for (final key in pending.keys) key.$1};
-      bool waiting(SessionSummary session) =>
-          connected(session) && session.status == SessionStatus.waiting;
-      final needing = [
-        for (final session in sessions)
-          if (carded.contains(session.id) || waiting(session)) session,
-      ];
       bool shows(_State state) => _state == null || _state == state;
-      final needRows = <SessionSummary>[];
-      final working = <SessionSummary>[];
-      final earlier = <SessionSummary>[];
-      for (final session in sessions) {
-        if (carded.contains(session.id) || !onDevice(session)) continue;
-        if (waiting(session)) {
-          needRows.add(session);
-        } else if (connected(session) &&
-            session.status == SessionStatus.working) {
-          working.add(session);
-        } else {
-          earlier.add(session);
-        }
-      }
+      final (:needing, :needRows, :working, :earlier) = groupInbox(
+        sessions,
+        carded: carded,
+        connected: connected,
+        shown: onDevice,
+      );
       final header = Column(
         children: [
           if (_alertsOff)
@@ -368,6 +407,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 ),
               ),
             ),
+          if (storageFailed) StorageNotice(onRetry: store.retryStorage),
           if (_update case final release?)
             Card(
               margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
@@ -412,7 +452,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    hostCount > 1 && !stopped
+                    noHosts || (storageFailed && hostCount == 0)
+                        ? 'Not connected'
+                        : hostCount > 1 && !stopped
                         ? '$connectedCount of $hostCount hosts connected'
                         : online && status.host != null
                         ? 'Connected to ${status.host}'
@@ -420,7 +462,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
                 ),
-                if (stopped)
+                if (noHosts)
+                  const SizedBox.shrink()
+                else if (stopped)
                   TextButton(
                     onPressed: () => unawaited(_connect(context)),
                     child: const Text('Connect'),
@@ -436,11 +480,13 @@ class _SessionsScreenState extends State<SessionsScreen> {
           ),
           for (final line in [
             if (guidance != null &&
+                (hostCount > 1 || unpaired.isEmpty) &&
                 (hostCount <= 1 ||
                     (status.state != BrokerState.needsPairing &&
                         status.state != BrokerState.outdated)))
               guidance,
             ...stuck,
+            ...unpaired,
           ])
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 0, 8, 8),
@@ -462,7 +508,8 @@ class _SessionsScreenState extends State<SessionsScreen> {
               (needRows.isNotEmpty ||
                   pending.values.any((entry) => onDevice(entry.session))))
             _heading(context, 'Needs you'),
-          for (final key in _asked)
+          // Receipt order, so a new question never moves a card.
+          for (final key in store.askedQuestions)
             if (pending[key] case final entry?)
               Visibility(
                 key: ValueKey(key),
@@ -470,12 +517,21 @@ class _SessionsScreenState extends State<SessionsScreen> {
                 maintainState: true,
                 child: QuestionCard(
                   pending: entry,
-                  enabled: connected(entry.session),
+                  enabled: store.canAnswer(entry.session.id, entry.question.id),
                   hostName: store.hostNameFor(entry.session.id),
                   hostColor: store.hostColorFor(entry.session.id),
                   answer: (value) {
-                    if (!store.answer(key.$1, key.$2, value)) {
-                      _say('Not connected. Not sent.');
+                    final messenger = ScaffoldMessenger.of(context);
+                    void failed(String message) => messenger.showSnackBar(
+                      SnackBar(content: Text(message)),
+                    );
+                    if (!store.answer(
+                      key.$1,
+                      key.$2,
+                      value,
+                      onFailure: failed,
+                    )) {
+                      failed('Not connected. Not sent.');
                     }
                   },
                   questionnaireDraft: (question) =>
@@ -491,6 +547,10 @@ class _SessionsScreenState extends State<SessionsScreen> {
         if (shows(_State.earlier)) ..._section(context, 'Earlier', earlier),
       ];
       final needingHere = needing.where(onDevice).length;
+      // Only All may start on a host the user has not picked.
+      final canStart = device == null
+          ? store.startHosts.isNotEmpty
+          : store.startHosts.contains(device);
       final nothingShown = switch (_state) {
         _ when !sessions.any(onDevice) => null,
         _State.needsYou when needingHere == 0 => 'Nothing needs you',
@@ -500,7 +560,20 @@ class _SessionsScreenState extends State<SessionsScreen> {
       };
       final items = <Widget>[
         header,
-        if (sessions.isEmpty)
+        if (noHosts) ...[
+          _empty(
+            context,
+            'No hosts saved',
+            'Add a Mac or Linux computer to see its Pi sessions here.',
+          ),
+          Center(
+            child: FilledButton.icon(
+              onPressed: () => _pair(context),
+              icon: const Icon(Icons.add),
+              label: const Text('Add host'),
+            ),
+          ),
+        ] else if (sessions.isEmpty)
           _empty(
             context,
             online ? 'No active sessions' : 'Waiting for hosts',
@@ -551,8 +624,9 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   value: _Menu.update,
                   child: Text('Check for updates'),
                 ),
-                const PopupMenuItem(value: _Menu.pair, child: Text('Re-pair')),
-                if (!stopped)
+                if (!noHosts)
+                  const PopupMenuItem(value: _Menu.pair, child: Text('Re-pair')),
+                if (!stopped && !noHosts)
                   const PopupMenuItem(
                     value: _Menu.disconnect,
                     child: Text('Disconnect'),
@@ -561,7 +635,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
             ),
           ],
         ),
-        floatingActionButton: store.startHosts.isEmpty
+        floatingActionButton: !canStart
             ? null
             : FloatingActionButton(
                 tooltip: 'Start pi',
@@ -597,7 +671,7 @@ class _SessionsScreenState extends State<SessionsScreen> {
                   // Room for the button, so it never covers the last row.
                   padding: EdgeInsets.only(
                     top: 8,
-                    bottom: store.startHosts.isEmpty ? 32 : 96,
+                    bottom: canStart ? 96 : 32,
                   ),
                   itemCount: items.length,
                   itemBuilder: (_, index) => items[index],
@@ -625,7 +699,13 @@ class _SessionsScreenState extends State<SessionsScreen> {
             label: Text(label),
             selected: _state == state,
             showCheckmark: false,
-            side: BorderSide.none,
+            side: WidgetStateBorderSide.resolveWith(
+              (states) => cueSide(
+                Theme.of(context).colorScheme,
+                states,
+                selected: _state == state,
+              ),
+            ),
             backgroundColor: Theme.of(context).colorScheme.surfaceContainer,
             selectedColor: Theme.of(context).colorScheme.surfaceContainerHighest,
             // Tapping the chosen state again shows every section.

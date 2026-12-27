@@ -3,10 +3,10 @@ import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   for (final (orientation, size, inset) in [
@@ -21,22 +21,15 @@ void main() {
         addTearDown(tester.view.reset);
         addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
 
-        const task = MethodChannel('flutter_foreground_task/methods');
-        final bus = tester.binding.defaultBinaryMessenger;
-        final answers = <Object?>[];
-        bus.setMockMethodCallHandler(task, (call) async {
-          if (call.arguments case {'t': 'answer', 'value': final Object? value}) {
-            answers.add(value);
-          }
-          return null;
-        });
-        addTearDown(() => bus.setMockMethodCallHandler(task, null));
+        final sent = mockTask(tester.binding.defaultBinaryMessenger);
+        List<Object?> answers() => [
+          for (final message in sent)
+            if (message case {'t': 'answer', 'value': final Object? value}) value,
+        ];
         final store = CellPiStore();
         addTearDown(store.dispose);
-        for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-          callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-        }
-        store.apply(SessionsMessage([
+        hostState('connected');
+        fromBroker(SessionsMessage([
           SessionSummary(id: 's', pid: 1, cwd: '/build', project: 'Release',
             tmux: null, model: null, status: SessionStatus.waiting, lastLine: '', updatedAt: 0),
         ]));
@@ -55,17 +48,19 @@ void main() {
           ],
         );
         if (inbox) {
-          store.apply(QuestionMessage('s', question));
-        } else {
-          store.apply(HistoryMessage('s', [], [question], []));
+          fromBroker(QuestionMessage('s', question));
         }
         await tester.pumpWidget(MaterialApp(
           home: inbox
               ? SessionsScreen(store: store, checkRelease: () async => (
                   version: '1.2.3', apk: Uri.https('example.test', '/cellpi.apk'),
                 ))
-              : ChatScreen(sessionId: 's', store: store),
+              : ChatScreen(sessionId: sid('s'), store: store),
         ));
+        if (!inbox) {
+          await tester.pump();
+          fromBroker(HistoryMessage('s', [], [question], []));
+        }
         await tester.pumpAndSettle();
         if (inbox) expect(find.text('CellPi 1.2.3 is available'), findsOneWidget);
 
@@ -84,8 +79,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(action);
         await tester.pumpAndSettle();
-        expect(answers, hasLength(1));
-        expect(answers.single, inbox ? 'Preview' : [
+        expect(answers(), hasLength(1));
+        expect(answers().single, inbox ? 'Preview' : [
           {'id': 'target', 'value': 'Preview', 'label': 'Preview'},
         ]);
         await tester.pumpWidget(const SizedBox.shrink());

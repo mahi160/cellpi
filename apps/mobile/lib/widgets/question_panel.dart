@@ -118,6 +118,7 @@ class QuestionPanel extends StatelessWidget {
               ],
             ),
             QuestionKind.input => _AnswerInput(
+              text: questionnaireDraft(question).other,
               placeholder: question.placeholder,
               enabled: enabled,
               onAnswer: (value) => answer(AnswerText(value)),
@@ -171,10 +172,12 @@ class QuestionPanel extends StatelessWidget {
 
 class _AnswerInput extends StatefulWidget {
   const _AnswerInput({
+    required this.text,
     required this.placeholder,
     required this.enabled,
     required this.onAnswer,
   });
+  final TextEditingController text;
   final String? placeholder;
   final bool enabled;
   final ValueChanged<String> onAnswer;
@@ -185,7 +188,7 @@ class _AnswerInput extends StatefulWidget {
 
 class _AnswerInputState extends State<_AnswerInput>
     with AutomaticKeepAliveClientMixin {
-  final _text = TextEditingController();
+  TextEditingController get _text => widget.text;
 
   // A typed answer must survive being scrolled out of the inbox.
   @override
@@ -234,12 +237,6 @@ class _AnswerInputState extends State<_AnswerInput>
       ),
     ],
   );
-
-  @override
-  void dispose() {
-    _text.dispose();
-    super.dispose();
-  }
 }
 
 class _Questionnaire extends StatelessWidget {

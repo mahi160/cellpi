@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 SessionSummary session(
   String id,
   int updatedAt, {
@@ -88,10 +90,9 @@ void main() {
   testWidgets('workspaces follow the directory and stay collapsed', (
     tester,
   ) async {
-    const task = MethodChannel('flutter_foreground_task/methods');
     const update = MethodChannel('dev.cellpi/update');
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(task, (_) async => null);
+    mockTask(messenger);
     messenger.setMockMethodCallHandler(
       update,
       (_) async => throw PlatformException(code: 'unavailable'),
@@ -99,13 +100,13 @@ void main() {
     final store = CellPiStore();
     addTearDown(() {
       store.dispose();
-      messenger.setMockMethodCallHandler(task, null);
       messenger.setMockMethodCallHandler(update, null);
     });
+    hostState('connected');
     final solo = session('solo', 5);
     final first = session('work-a', 4, label: 'work:2 dev');
     final second = session('work-b', 3, label: 'work:3 edit');
-    store.apply(SessionsMessage([solo, first, second]));
+    fromBroker(SessionsMessage([solo, first, second]));
     await tester.pumpWidget(MaterialApp(home: SessionsScreen(store: store)));
     await tester.pumpAndSettle();
 
@@ -121,7 +122,7 @@ void main() {
     expect(row(first.id), findsNothing);
 
     final newest = session(second.id, 9, label: 'work:3 edit');
-    store.apply(SessionsMessage([newest, solo, first]));
+    fromBroker(SessionsMessage([newest, solo, first]));
     await tester.pumpAndSettle();
     expect(
       tester.getTopLeft(workspace).dy,
@@ -130,25 +131,24 @@ void main() {
     expect(row(first.id), findsNothing);
 
     final moved = session(second.id, 9, label: 'other:3 edit');
-    store.apply(SessionsMessage([moved, solo, first]));
+    fromBroker(SessionsMessage([moved, solo, first]));
     await tester.pumpAndSettle();
     expect(workspace, findsNothing);
     expect(row(first.id), findsOneWidget);
-    store.apply(SessionsMessage([solo, first]));
+    fromBroker(SessionsMessage([solo, first]));
     await tester.pumpAndSettle();
     expect(row(second.id), findsNothing);
 
-    store.resetPairing();
+    removeHost();
     await tester.pumpAndSettle();
     expect(row('solo'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
   testWidgets('age ticks leave the directory alone', (tester) async {
-    const task = MethodChannel('flutter_foreground_task/methods');
     const update = MethodChannel('dev.cellpi/update');
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(task, (_) async => null);
+    mockTask(messenger);
     messenger.setMockMethodCallHandler(
       update,
       (_) async => throw PlatformException(code: 'unavailable'),
@@ -156,7 +156,6 @@ void main() {
     final store = _ObservedStore();
     addTearDown(() {
       store.dispose();
-      messenger.setMockMethodCallHandler(task, null);
       messenger.setMockMethodCallHandler(update, null);
     });
     var clockReads = 0;
@@ -166,9 +165,10 @@ void main() {
     }
 
     final start = clock();
+    hostState('connected');
     int past(Duration duration) =>
         start.subtract(duration).millisecondsSinceEpoch;
-    store.apply(
+    fromBroker(
       SessionsMessage([
         session('future', past(const Duration(hours: -1))),
         session('minute', past(const Duration(seconds: 50))),

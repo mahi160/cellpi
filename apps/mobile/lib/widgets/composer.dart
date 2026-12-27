@@ -22,6 +22,7 @@ class Composer extends StatefulWidget {
     this.sending = false,
     this.error,
     this.images,
+    this.canAttach = true,
   });
   final TextEditingController controller;
   final bool connected;
@@ -34,8 +35,11 @@ class Composer extends StatefulWidget {
   final bool sending;
   final String? error;
 
-  /// The draft's images; null when the session can't take any.
+  /// The draft's images.
   final ValueNotifier<List<Uint8List>>? images;
+
+  /// False when the session can't take images; any attached ones block sending.
+  final bool canAttach;
 
   @override
   State<Composer> createState() => _ComposerState();
@@ -47,6 +51,8 @@ class _ComposerState extends State<Composer> {
   TextEditingController get _text => widget.controller;
   DeliverAs _mode = DeliverAs.followUp;
   String? _attachError;
+  // The field keeps focus when the buttons move between beside and below it.
+  final _fieldKey = GlobalKey();
   List<Uint8List> get _images => widget.images?.value ?? const [];
 
   @override
@@ -55,20 +61,38 @@ class _ComposerState extends State<Composer> {
     if (!widget.working) _mode = DeliverAs.followUp;
   }
 
-  bool get _blockedCommand {
-    if (!widget.working && !widget.waiting) return false;
+  bool get _command {
     final text = _text.text.trim();
     final match = _commandName.firstMatch(text);
     if (match == null) return false;
     return widget.commands.any((command) => command.name == match[1]);
   }
 
+  /// Why this draft can't be sent as it is.
+  String? get _blocked {
+    if (_images.isNotEmpty) {
+      if (!widget.canAttach) {
+        return "This computer can't take images. Remove them to send.";
+      }
+      if (_command) return "A command can't take images. Remove them to send.";
+    }
+    if ((widget.working || widget.waiting) && _command) {
+      return 'Pi is busy. Wait before sending a command.';
+    }
+    return null;
+  }
+
+  String? get _error =>
+      textLimitError(_text.text.trim()) ??
+      _attachError ??
+      (_text.text.trim().isEmpty && _images.isEmpty ? null : widget.error);
+
   bool get _canSend =>
       widget.connected &&
       !widget.sending &&
       (_text.text.trim().isNotEmpty || _images.isNotEmpty) &&
       textLimitError(_text.text.trim()) == null &&
-      !_blockedCommand;
+      _blocked == null;
 
   void _select(SlashCommand command) {
     final text = '/${command.name} ';
@@ -128,17 +152,23 @@ class _ComposerState extends State<Composer> {
   }) async {
     final images = widget.images;
     if (images == null) return;
+    var added = const <Uint8List>[];
     String? error;
     try {
-      final added = await load();
-      final all = [...images.value, ...added];
-      images.value = all.take(maxPromptImages).toList();
+      added = await load();
       if (added.isEmpty) error = empty;
-      if (all.length > maxPromptImages) {
-        error = 'Up to $maxPromptImages images per prompt.';
+    } on PlatformException catch (failure) {
+      // MainActivity sends the images that made it along with what it left out.
+      if (failure.details case final List<Object?> kept) {
+        added = kept.cast<Uint8List>();
       }
-    } on PlatformException {
-      error = "Couldn't read that image.";
+      error = failure.message ?? "Couldn't read that image.";
+    }
+    final all = [...images.value, ...added];
+    images.value = all.take(maxPromptImages).toList();
+    const limit = 'Up to $maxPromptImages images per prompt.';
+    if (all.length > maxPromptImages && !(error?.contains(limit) ?? false)) {
+      error = [?error, limit].join(' ');
     }
     if (mounted) setState(() => _attachError = error);
   }
@@ -202,7 +232,6 @@ class _ComposerState extends State<Composer> {
               ),
               IconButton.filledTonal(
                 tooltip: 'Remove image ${index + 1}',
-                visualDensity: VisualDensity.compact,
                 iconSize: 16,
                 icon: const Icon(Icons.close),
                 onPressed: () => widget.images!.value = [..._images]..removeAt(index),
@@ -230,8 +259,9 @@ class _ComposerState extends State<Composer> {
         top: false,
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final compact = constraints.maxHeight < 200;
             final labelSize = MediaQuery.textScalerOf(context).scale(14);
+            // Short of room for larger text sooner.
+            final compact = constraints.maxHeight < labelSize / 14 * 200;
             final inlineMode = compact || constraints.maxWidth < labelSize * 13 + 48;
             final gutter = compact ? 4.0 : 14.0;
             final padding = EdgeInsets.fromLTRB(16, gutter, 12, gutter);
@@ -241,21 +271,64 @@ class _ComposerState extends State<Composer> {
                 listenable: Listenable.merge([_text, widget.images]),
                 builder: (context, _) {
                   final matches = _matches;
+                  final header = widget.header;
+                  final suggestions = matches.isEmpty
+                      ? null
+                      : _commandSuggestions(matches);
+                  final error = compact ? _error : null;
+                  final attached = _images.isEmpty && error == null
+                      ? null
+                      : Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            if (error != null)
+                              Semantics(
+                                liveRegion: true,
+                                child: Text(
+                                  error,
+                                  style: TextStyle(color: colors.error),
+                                ),
+                              ),
+                            if (_images.isNotEmpty) _thumbnails(),
+                          ],
+                        );
+                  final room = constraints.deflate(padding).maxHeight;
+                  if (compact) {
+                    return Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: SingleChildScrollView(
+                            // Starts at the field and its buttons.
+                            reverse: true,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                ?header,
+                                ?suggestions,
+                                ?attached,
+                                _controls(context, inlineMode, compact, room),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (widget.working) _stopButton(colors),
+                      ],
+                    );
+                  }
                   return Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      if (widget.header case final header?)
+                      if (header != null)
                         Flexible(child: SingleChildScrollView(child: header)),
-                      if (matches.isNotEmpty)
-                        Flexible(child: _commandSuggestions(matches)),
-                      if (_images.isNotEmpty)
-                        Flexible(child: SingleChildScrollView(child: _thumbnails())),
+                      if (suggestions != null) Flexible(child: suggestions),
+                      if (attached != null)
+                        Flexible(child: SingleChildScrollView(child: attached)),
                       ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxHeight: constraints.deflate(padding).maxHeight,
-                        ),
-                        child: _controls(context, inlineMode),
+                        constraints: BoxConstraints(maxHeight: room),
+                        child: _controls(context, inlineMode, compact, room),
                       ),
                     ],
                   );
@@ -268,19 +341,27 @@ class _ComposerState extends State<Composer> {
     );
   }
 
-  Widget _controls(BuildContext context, bool inlineMode) {
-    final colors = Theme.of(context).colorScheme;
+  Widget _stopButton(ColorScheme colors) => IconButton(
+    tooltip: 'Stop run',
+    color: colors.error,
+    icon: const Icon(Icons.stop_circle_outlined),
+    onPressed: widget.connected ? widget.stop : null,
+  );
+
+  Widget _controls(
+    BuildContext context,
+    bool inlineMode,
+    bool compact,
+    double room,
+  ) {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        if (widget.connected && _blockedCommand)
+        if (_blocked case final reason? when widget.connected)
           Align(
             alignment: AlignmentDirectional.centerStart,
-            child: Text(
-              'Pi is busy. Wait before sending a command.',
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            child: Text(reason, style: Theme.of(context).textTheme.bodySmall),
           ),
         if (widget.working && !inlineMode)
           SegmentedButton<DeliverAs>(
@@ -295,111 +376,147 @@ class _ComposerState extends State<Composer> {
                 : null,
           ),
         Flexible(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: [
-              if (widget.images != null)
-                PopupMenuButton<void>(
-                  tooltip: 'Attach image',
-                  icon: const Icon(Icons.add_photo_alternate_outlined),
-                  enabled: widget.connected,
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      onTap: () => _attach(
-                        pasteImages,
-                        empty: 'No image on the clipboard.',
-                      ),
-                      child: const Text('Paste image'),
-                    ),
-                    PopupMenuItem(
-                      onTap: () => _attach(pickImages),
-                      child: const Text('Choose image'),
-                    ),
-                  ],
-                ),
-              Expanded(
-                child: TextField(
-                  controller: _text,
-                  contentInsertionConfiguration: widget.images == null
-                      ? null
-                      : ContentInsertionConfiguration(
-                          allowedMimeTypes: const [
-                            'image/png',
-                            'image/jpeg',
-                            'image/gif',
-                            'image/webp',
-                          ],
-                          onContentInserted: (content) {
-                            if (content.data case final data?) {
-                              _attach(() => encodeImage(data));
-                            }
-                          },
-                        ),
-                  style: TextStyle(
-                    color: readableOn(
-                      colors.onSurface,
-                      colors.surfaceContainer,
-                    ),
-                  ),
-                  enabled: widget.connected,
-                  minLines: 1,
-                  maxLines: 5,
-                  onSubmitted: (_) => _send(),
-                  decoration: InputDecoration(
-                    hintText: widget.connected ? 'Message pi' : 'Disconnected',
-                    suffixIcon: IconButton(
-                      tooltip: 'Dictate',
-                      icon: const Icon(Icons.mic_none),
-                      onPressed: widget.connected ? _dictate : null,
-                    ),
-                    helperText: widget.sending ? 'Sending…' : null,
-                    errorText:
-                        textLimitError(_text.text.trim()) ??
-                        _attachError ??
-                        (_text.text.trim().isEmpty && _images.isEmpty
-                            ? null
-                            : widget.error),
-                    errorMaxLines: 3,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (widget.working && inlineMode)
-                PopupMenuButton<DeliverAs>(
-                  tooltip: _mode == DeliverAs.steer
-                      ? 'Delivery: Steer'
-                      : 'Delivery: Follow-up',
-                  icon: const Icon(Icons.tune),
-                  enabled: widget.connected,
-                  initialValue: _mode,
-                  onSelected: (mode) => setState(() => _mode = mode),
-                  itemBuilder: (_) => const [
-                    PopupMenuItem(value: DeliverAs.steer, child: Text('Steer')),
-                    PopupMenuItem(
-                      value: DeliverAs.followUp,
-                      child: Text('Follow-up'),
-                    ),
-                  ],
-                ),
-              IconButton.filled(
-                style: IconButton.styleFrom(
-                  backgroundColor: accent,
-                  foregroundColor: onAccent,
-                ),
-                tooltip: 'Send prompt',
-                icon: const Icon(Icons.send),
-                onPressed: _canSend ? _send : null,
-              ),
-              if (widget.working)
-                IconButton(
-                  tooltip: 'Stop run',
-                  color: colors.error,
-                  icon: const Icon(Icons.stop_circle_outlined),
-                  onPressed: widget.connected ? widget.stop : null,
-                ),
-            ],
+          child: LayoutBuilder(
+            builder: (context, constraints) =>
+                _inputRow(
+              context,
+              constraints.maxWidth,
+              inlineMode: inlineMode,
+              compact: compact,
+              room: room,
+            ),
           ),
         ),
+      ],
+    );
+  }
+
+  Widget _inputRow(
+    BuildContext context,
+    double width, {
+    required bool inlineMode,
+    required bool compact,
+    required double room,
+  }) {
+    final colors = Theme.of(context).colorScheme;
+    final attach = widget.images != null && widget.canAttach;
+    final delivery = widget.working && inlineMode;
+    // A short composer keeps Stop outside, where it cannot scroll away.
+    final stop = widget.working && !compact;
+    final buttons =
+        1 + (attach ? 1 : 0) + (delivery ? 1 : 0) + (stop ? 1 : 0);
+    // Too little room beside the buttons to read what is typed.
+    final stacked =
+        width - buttons * kMinInteractiveDimension - 8 <
+        MediaQuery.textScalerOf(context).scale(14) * 11;
+    final attachButton = !attach
+        ? null
+        : PopupMenuButton<void>(
+            tooltip: 'Attach image',
+            icon: const Icon(Icons.add_photo_alternate_outlined),
+            enabled: widget.connected,
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                onTap: () =>
+                    _attach(pasteImages, empty: 'No image on the clipboard.'),
+                child: const Text('Paste image'),
+              ),
+              PopupMenuItem(
+                onTap: () => _attach(pickImages),
+                child: const Text('Choose image'),
+              ),
+            ],
+          );
+    final field = TextField(
+      key: _fieldKey,
+      controller: _text,
+      contentInsertionConfiguration: widget.images == null || !widget.canAttach
+          ? null
+          : ContentInsertionConfiguration(
+              allowedMimeTypes: const [
+                'image/png',
+                'image/jpeg',
+                'image/gif',
+                'image/webp',
+              ],
+              onContentInserted: (content) {
+                if (content.data case final data?) {
+                  _attach(() => encodeImage(data));
+                } else {
+                  setState(() => _attachError = "Couldn't read that image.");
+                }
+              },
+            ),
+      style: TextStyle(
+        color: readableOn(colors.onSurface, colors.surfaceContainer),
+      ),
+      enabled: widget.connected,
+      minLines: 1,
+      maxLines: 5,
+      onSubmitted: (_) => _send(),
+      decoration: InputDecoration(
+        hintText: widget.connected ? 'Message pi' : 'Disconnected',
+        suffixIcon: IconButton(
+          tooltip: 'Dictate',
+          icon: const Icon(Icons.mic_none),
+          onPressed: widget.connected ? _dictate : null,
+        ),
+        helperText: widget.sending ? 'Sending…' : null,
+        // In the field it would push the caret out of a short composer.
+        errorText: compact ? null : _error,
+        errorMaxLines: 3,
+      ),
+    );
+    // Never taller than a short composer's view, so the caret stays inside it.
+    final input = compact
+        ? ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: room),
+            child: field,
+          )
+        : field;
+    final actions = <Widget>[
+      if (delivery)
+        PopupMenuButton<DeliverAs>(
+          tooltip: _mode == DeliverAs.steer
+              ? 'Delivery: Steer'
+              : 'Delivery: Follow-up',
+          icon: const Icon(Icons.tune),
+          enabled: widget.connected,
+          initialValue: _mode,
+          onSelected: (mode) => setState(() => _mode = mode),
+          itemBuilder: (_) => const [
+            PopupMenuItem(value: DeliverAs.steer, child: Text('Steer')),
+            PopupMenuItem(value: DeliverAs.followUp, child: Text('Follow-up')),
+          ],
+        ),
+      IconButton.filled(
+        style: IconButton.styleFrom(
+          backgroundColor: accent,
+          foregroundColor: onAccent,
+        ),
+        tooltip: 'Send prompt',
+        icon: const Icon(Icons.send),
+        onPressed: _canSend ? _send : null,
+      ),
+      if (stop) _stopButton(colors),
+    ];
+    if (stacked) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Flexible(child: input),
+          Row(children: [?attachButton, const Spacer(), ...actions]),
+        ],
+      );
+    }
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        ?attachButton,
+        Expanded(child: input),
+        const SizedBox(width: 8),
+        ...actions,
       ],
     );
   }

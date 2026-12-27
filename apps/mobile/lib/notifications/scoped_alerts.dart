@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../protocol/input_limits.dart';
 import '../protocol/json.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
@@ -132,11 +133,12 @@ final class ScopedAlerts {
             ],
             QuestionKind.select when options != null && options.length <= 3 => [
               for (final option in options)
-                AndroidNotificationAction(
-                  'select:${base64UrlEncode(utf8.encode(option))}',
-                  option,
-                  cancelNotification: false,
-                ),
+                if (textLimitError(option) == null)
+                  AndroidNotificationAction(
+                    'select:${base64UrlEncode(utf8.encode(option))}',
+                    option,
+                    cancelNotification: false,
+                  ),
             ],
             _ => const <AndroidNotificationAction>[],
           };
@@ -179,6 +181,22 @@ final class ScopedAlerts {
           target.pairingRevision == pairingRevision &&
           target.questionId != null &&
           !pending.contains((target.sessionId, target.questionId!)),
+    );
+  });
+
+  /// Cancels question alerts for sessions the host no longer lists.
+  Future<void> retainSessions(
+    String hostId,
+    String pairingRevision,
+    Set<String> live,
+  ) => _serialize(() async {
+    await _migrate();
+    await _cancelWhere(
+      (target) =>
+          target.hostId == hostId &&
+          target.pairingRevision == pairingRevision &&
+          target.questionId != null &&
+          !live.contains(target.sessionId),
     );
   });
 

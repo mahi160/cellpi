@@ -117,10 +117,15 @@ void main() {
         'challenge': ChallengeMessage,
         'enrolled': EnrolledMessage,
         'sessions': SessionsMessage,
+        'folders_result': FoldersResultMessage,
+        'start_result': StartResultMessage,
         'history': HistoryMessage,
+        'history_error': HistoryErrorMessage,
+        'prompt_result': PromptResultMessage,
         'item': ItemMessage,
         'question': QuestionMessage,
         'question_closed': QuestionClosedMessage,
+        'synced': SyncedMessage,
         'notify': NotifyMessage,
         'error': ErrorMessage,
       };
@@ -133,29 +138,82 @@ void main() {
         'abort',
         'new_session',
         'end_session',
+        'configure',
         'answer',
         'folders',
         'start',
       };
+      expect(appTypes, hasLength(12));
+      expect(brokerTypes, hasLength(14));
       final seen = <String>{};
+      final decoded = <BrokerMessage>[];
       for (final json in fixture('messages').readList('valid', jsonObject)) {
         final tag = json.read<String>('t');
         seen.add(tag);
         if (appTypes.contains(tag)) {
           expect(AppMessage.fromJson(json)?.toJson(), json);
         } else {
-          expect(BrokerMessage.fromJson(json).runtimeType, brokerTypes[tag]);
+          final message = BrokerMessage.fromJson(json);
+          expect(message.runtimeType, brokerTypes[tag], reason: '$json');
+          if (message != null) decoded.add(message);
         }
       }
-      final history = fixture('messages')
-          .readList('valid', jsonObject)
-          .map(BrokerMessage.fromJson)
-          .whereType<HistoryMessage>()
-          .single;
+      expect(seen, {...appTypes, ...brokerTypes.keys});
+
+      final history = decoded.whereType<HistoryMessage>().single;
+      expect(history.requestId, '4');
       expect(history.commands.single.name, 'skill:review');
       expect(history.commands.single.description, 'Review changes');
       expect(history.commands.single.source, SlashCommandSource.skill);
-      expect(seen, {...appTypes, ...brokerTypes.keys});
+      expect(history.models.single.ref, 'anthropic/claude');
+      expect(history.models.single.name, 'Claude');
+      expect(history.models.single.levels, ['off', 'high']);
+      final historyError = decoded.whereType<HistoryErrorMessage>().single;
+      expect(historyError.sessionId, 'session-1');
+      expect(historyError.requestId, '4');
+
+      final sessions = decoded.whereType<SessionsMessage>().toList();
+      expect(sessions.map((m) => (m.visibleChat, m.canStart)), [
+        (false, false),
+        (true, false),
+        (false, true),
+      ]);
+      final plain = sessions.first.sessions.single;
+      expect((plain.images, plain.control, plain.thinking), (false, false, null));
+      expect(plain.contextUsage, isNull);
+      final capable = sessions.last.sessions.single;
+      expect((capable.images, capable.control, capable.thinking), (
+        true,
+        true,
+        'high',
+      ));
+      expect(capable.contextUsage, (tokens: null, window: 200000));
+
+      expect(
+        decoded.whereType<FoldersResultMessage>().map(
+          (m) => '${m.requestId}:${m.folders.join(',')}',
+        ),
+        ['1:~/cellpi,~/code/cell', '6:'],
+      );
+      expect(
+        decoded.whereType<StartResultMessage>().map(
+          (m) => (m.requestId, m.sessionId, m.error, m.needsTrust),
+        ),
+        [
+          ('2', 'session-2', null, false),
+          ('3', null, 'Trust this folder first.', true),
+        ],
+      );
+      expect(
+        decoded.whereType<PromptResultMessage>().map(
+          (m) => (m.sessionId, m.requestId, m.outcome, m.error),
+        ),
+        [
+          ('session-1', '5', PromptOutcome.accepted, null),
+          ('session-1', '7', PromptOutcome.rejected, 'Pi is busy.'),
+          ('session-1', '8', PromptOutcome.unknown, null),
+        ],
+      );
       expect(BrokerMessage.fromJson({'t': 'unknown'}), isNull);
       expect(
         BrokerMessage.fromJson({

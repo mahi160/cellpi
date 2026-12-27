@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -39,6 +40,7 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _scroll = ScrollController();
   List<ChatItem> _items = const [];
+  bool _omitted = false;
   bool _following = true;
   bool _unseen = false;
   bool _followScheduled = false;
@@ -75,6 +77,7 @@ class _ChatScreenState extends State<ChatScreen> {
   void _watchChat() {
     final store = widget.store;
     _items = store.itemsFor(widget.sessionId);
+    _omitted = store.earlierOmitted(widget.sessionId);
     _stopChatUpdates = store.listenToChat(widget.sessionId, _updated);
     store.connectionChanges.addListener(_updated);
     store.hostChanges.addListener(_updated);
@@ -126,24 +129,54 @@ class _ChatScreenState extends State<ChatScreen> {
     SnackBar(content: Text(message)),
   );
 
-  Future<void> _newSession(SessionSummary session) async {
+  /// The session as it is now, or null with the reason why it can't be replaced.
+  SessionSummary? _replaceable() {
     final store = widget.store;
     final id = widget.sessionId;
-    if (session.status == SessionStatus.working &&
-        !await _confirm(
-          'Start a new session?',
-          'The current run stops. The conversation stays saved on the computer.',
-          'New session',
-        )) {
-      return;
+    final session = store.sessionFor(id);
+    final String problem;
+    if (store.connectionFor(id).state != BrokerState.connected ||
+        !store.isCurrent(id) ||
+        session == null ||
+        !session.control) {
+      problem = 'Not connected. Not sent.';
+    } else if (session.status == SessionStatus.waiting ||
+        store.questionsFor(id).isNotEmpty) {
+      problem = 'Answer the question first.';
+    } else {
+      return session;
     }
-    if (!mounted || widget.sessionId != id) return;
+    _say(problem);
+    return null;
+  }
+
+  Future<void> _newSession() async {
+    final store = widget.store;
+    final id = widget.sessionId;
+    var session = _replaceable();
+    if (session == null) return;
+    if (session.status == SessionStatus.working) {
+      if (!await _confirm(
+            'Start a new session?',
+            'The current run stops. The conversation stays saved on the computer.',
+            'New session',
+          ) ||
+          !mounted ||
+          widget.sessionId != id) {
+        return;
+      }
+      session = _replaceable();
+      if (session == null) return;
+    }
     if (!store.newSession(id)) return _say('Not connected. Not sent.');
+    final pid = session.pid;
     _replacing?.timeout.cancel();
     setState(() {
       _replacing = (
-        pid: session.pid,
+        pid: pid,
         timeout: Timer(const Duration(seconds: 10), () {
+          // Registered behind another route: follow it once back on top.
+          if (store.successorOf(id, pid) != null) return;
           setState(() => _replacing = null);
           _say("Couldn't start a new session.");
         }),
@@ -178,6 +211,11 @@ class _ChatScreenState extends State<ChatScreen> {
     super.didChangeDependencies();
     _top = ModalRoute.isCurrentOf(context) ?? true;
     _updateVisibility();
+    if (_top && _replacing != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _followReplacement();
+      });
+    }
   }
 
   void _updateVisibility() {
@@ -237,7 +275,12 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _updated() {
     _syncQuestions();
-    final items = widget.store.itemsFor(widget.sessionId);
+    final next = widget.store.itemsFor(widget.sessionId);
+    final items = _retain(next);
+    // With evicted items still on screen, the top has not moved.
+    if (items.length == next.length) {
+      _omitted = widget.store.earlierOmitted(widget.sessionId);
+    }
     final changed = _items.length != items.length ||
         Iterable<int>.generate(items.length).any(
           (index) => _visibleItem(_items[index]) != _visibleItem(items[index]),
@@ -249,15 +292,26 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_following) _scrollAfterLayout();
   }
 
+  // Up to 50 evicted items stay while reading, so the reader's place holds.
+  List<ChatItem> _retain(List<ChatItem> next) {
+    if (_following || next.isEmpty) return next;
+    final head = _items.indexWhere((item) => item.id == next.first.id);
+    if (head <= 0) return next;
+    if (head > 50) _omitted = true;
+    return [..._items.sublist(max(0, head - 50), head), ...next];
+  }
+
   void _syncQuestions() {
     final questions = widget.store.questionsFor(widget.sessionId);
     if (_targetQuestionId case final target?) {
+      // Cached questions may be stale until this opening's history arrives.
+      final settled =
+          widget.store.isVisibleChat(this) &&
+          widget.store.historyState(widget.sessionId) == ChatHistoryState.loaded;
       if (questions.any((q) => q.id == target)) {
         _selectedQuestionId = target;
-        _targetQuestionId = null;
-      } else if (widget.store.isVisibleChat(this) &&
-          widget.store.historyState(widget.sessionId) ==
-              ChatHistoryState.loaded) {
+        if (settled) _targetQuestionId = null;
+      } else if (settled || _selectedQuestionId == target) {
         _targetClosed = true;
         _targetQuestionId = null;
       }
@@ -276,6 +330,7 @@ class _ChatScreenState extends State<ChatScreen> {
 
   void _selectQuestion(List<Question> questions, int index) {
     setState(() {
+      _targetQuestionId = null;
       _questionIndex = index;
       _selectedQuestionId = questions[index].id;
       _deferredQuestionId = null;
@@ -283,7 +338,14 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   Object _visibleItem(ChatItem item) =>
-      (item.id, item.role, item.text, item.tool?.name, item.tool?.status);
+      (
+        item.id,
+        item.role,
+        item.text,
+        item.clipped,
+        item.tool?.name,
+        item.tool?.status,
+      );
 
   void _trackScroll() {
     if (_jumping || !_scroll.hasClients || !_scroll.position.hasContentDimensions) return;
@@ -299,6 +361,8 @@ class _ChatScreenState extends State<ChatScreen> {
     if (_scroll.hasClients) _scroll.jumpTo(_scroll.offset); // stops a fling
     if (_selectingText) FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
+      _items = widget.store.itemsFor(widget.sessionId);
+      _omitted = widget.store.earlierOmitted(widget.sessionId);
       _following = true;
       _unseen = false;
     });
@@ -361,18 +425,24 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 
   /// The project, its model, then thinking and context; tapping opens the picker.
-  Widget _title(BuildContext context, SessionSummary? session, bool connected) {
+  Widget _title(
+    BuildContext context,
+    SessionSummary? session,
+    bool connected, {
+    required bool short,
+  }) {
     final project = Text(
       session?.project ?? 'Session',
       maxLines: 1,
       overflow: TextOverflow.ellipsis,
     );
     final ref = session?.model;
-    if (session == null || ref == null) return project;
+    if (session == null) return project;
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final canSwitch =
         connected && widget.store.modelsFor(widget.sessionId).isNotEmpty;
+    if (ref == null && !canSwitch) return project;
     Widget line(String text) => Text(
       text,
       style: theme.textTheme.bodySmall?.copyWith(color: muted),
@@ -390,11 +460,14 @@ class _ChatScreenState extends State<ChatScreen> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Flexible(child: line(ref.replaceFirst('/', ' · '))),
+              Flexible(
+                child: line(ref?.replaceFirst('/', ' · ') ?? 'Choose model'),
+              ),
               if (canSwitch) Icon(Icons.expand_more, size: 16, color: muted),
             ],
           ),
-          if (_usage(session) case final usage when usage.isNotEmpty)
+          if (_usage(session) case final usage
+              when !short && ref != null && usage.isNotEmpty)
             line(usage),
         ],
       ),
@@ -409,6 +482,81 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  /// The host and tmux window, both kept so that like sessions can be told apart.
+  PreferredSizeWidget _identity(
+    BuildContext context,
+    SessionSummary? session,
+    bool connected,
+  ) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final host = widget.store.hostNameFor(widget.sessionId);
+    final tmux = session?.tmux?.label;
+    final both = host != null && tmux != null;
+    final width = MediaQuery.sizeOf(context).width;
+    final twoLines = both && width < 500;
+    Widget line(String text, {required bool device}) => Text(
+      text,
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontFamily: monoFamily,
+        color: device
+            ? deviceInk(widget.store.hostColorFor(widget.sessionId) ?? 0, colors)
+            : colors.onSurfaceVariant,
+      ),
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
+    final first = line(
+      host ?? tmux ?? 'No tmux',
+      device: host != null,
+    );
+    final scaler = MediaQuery.textScalerOf(context);
+    return PreferredSize(
+      preferredSize: Size.fromHeight(
+        scaler.scale(18) + (twoLines ? scaler.scale(20) : 0) + 16,
+      ),
+      child: Tooltip(
+        message: [?host, tmux ?? 'No tmux'].join(' · '),
+        excludeFromSemantics: true,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: both && !twoLines
+                        ? Row(
+                            children: [
+                              ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: width * .4,
+                                ),
+                                child: first,
+                              ),
+                              line(' · ', device: false),
+                              Flexible(child: line(tmux, device: false)),
+                            ],
+                          )
+                        : first,
+                  ),
+                  if (session != null) ...[
+                    const SizedBox(width: 8),
+                    if (connected) SessionStatusChip(status: session.status)
+                    else Text('Offline', style: theme.textTheme.labelMedium),
+                  ],
+                ],
+              ),
+              if (twoLines) line(tmux, device: false),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
@@ -416,6 +564,7 @@ class _ChatScreenState extends State<ChatScreen> {
     final session = store.sessionFor(id);
     final questions = store.questionsFor(id);
     final connected = store.connectionFor(widget.sessionId).state == BrokerState.connected;
+    final current = connected && session != null && store.isCurrent(id);
     final history = store.historyState(id);
     final historyNotice = _replacing != null ? 'Starting a new session…' : switch (history) {
       ChatHistoryState.reconnecting => 'Reconnect to load this conversation.',
@@ -424,13 +573,19 @@ class _ChatScreenState extends State<ChatScreen> {
       ChatHistoryState.failed => 'Could not load this conversation.',
       ChatHistoryState.ended => 'This session has ended.',
       ChatHistoryState.loaded when _items.isEmpty && questions.isEmpty =>
-        'Send a message to pi to start.',
+        _omitted ? "Earlier items aren't shown." : 'Send a message to pi to start.',
       ChatHistoryState.loaded => null,
     };
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final host = store.hostNameFor(id);
-    final question = questions.isEmpty || _targetQuestionId != null
+    // Above a keyboard in landscape, the header gives up room to the composer.
+    final short =
+        MediaQuery.sizeOf(context).height -
+            MediaQuery.viewInsetsOf(context).bottom <
+        400;
+    final question =
+        questions.isEmpty ||
+            (_targetQuestionId != null &&
+                _targetQuestionId != _selectedQuestionId)
         ? null
         : questions[_questionIndex];
     final asking = question != null && question.id != _deferredQuestionId;
@@ -447,11 +602,11 @@ class _ChatScreenState extends State<ChatScreen> {
     return Scaffold(
       appBar: AppBar(
         // Room for the title's three lines at its largest clamped text scale.
-        toolbarHeight: session?.model == null ? 64 : 92,
+        toolbarHeight: short || session?.model == null ? 64 : 92,
         scrolledUnderElevation: 0,
-        title: _title(context, session, connected),
+        title: _title(context, session, current, short: short),
         actions: [
-          if (session != null && session.control && connected)
+          if (current && session.control)
             PopupMenuButton<VoidCallback>(
               tooltip: 'Session options',
               onSelected: (run) => run(),
@@ -459,7 +614,7 @@ class _ChatScreenState extends State<ChatScreen> {
                 PopupMenuItem(
                   // pi cannot replace a session while a dialog is open.
                   enabled: session.status != SessionStatus.waiting,
-                  value: () => unawaited(_newSession(session)),
+                  value: () => unawaited(_newSession()),
                   child: const Text('New session'),
                 ),
                 PopupMenuItem(
@@ -469,34 +624,9 @@ class _ChatScreenState extends State<ChatScreen> {
               ],
             ),
         ],
-        bottom: host == null && session == null ? null : PreferredSize(
-          preferredSize: Size.fromHeight(MediaQuery.textScalerOf(context).scale(18) + 16),
-          child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(16, 0, 16, 8),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    host ?? session?.tmux?.label ?? 'No tmux',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      fontFamily: monoFamily,
-                      color: host == null
-                          ? colors.onSurfaceVariant
-                          : deviceInk(store.hostColorFor(id) ?? 0, colors),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                if (session != null) ...[
-                  const SizedBox(width: 8),
-                  if (connected) SessionStatusChip(status: session.status)
-                  else Text('Offline', style: theme.textTheme.labelMedium),
-                ],
-              ],
-            ),
-          ),
-        ),
+        bottom: host == null && session == null
+            ? null
+            : _identity(context, session, connected),
       ),
       body: LayoutBuilder(
         builder: (context, constraints) => Column(
@@ -538,14 +668,19 @@ class _ChatScreenState extends State<ChatScreen> {
                           QuestionPanel(
                             key: ValueKey((id, question.id)),
                             question: question,
-                            enabled: connected,
+                            enabled:
+                                connected && store.canAnswer(id, question.id),
                             answer: (value) {
-                              if (!store.answer(id, question.id, value)) {
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  const SnackBar(
-                                    content: Text('Not connected. Not sent.'),
-                                  ),
-                                );
+                              final messenger = ScaffoldMessenger.of(context);
+                              void failed(String message) => messenger
+                                  .showSnackBar(SnackBar(content: Text(message)));
+                              if (!store.answer(
+                                id,
+                                question.id,
+                                value,
+                                onFailure: failed,
+                              )) {
+                                failed('Not connected. Not sent.');
                               }
                             },
                             questionnaireDraft: (question) =>
@@ -564,11 +699,10 @@ class _ChatScreenState extends State<ChatScreen> {
                 child: Composer(
                   controller: store.promptDraftFor(id).text,
                   sending: store.promptDraftFor(id).sending,
-                  images: session?.images == true
-                      ? store.promptDraftFor(id).images
-                      : null,
+                  images: store.promptDraftFor(id).images,
+                  canAttach: session?.images == true,
                   error: store.promptDraftFor(id).error,
-                  connected: connected && session != null,
+                  connected: current,
                   working: session?.status == SessionStatus.working,
                   waiting: session?.status == SessionStatus.waiting,
                   commands: store.commandsFor(id),
@@ -644,6 +778,20 @@ class _ChatScreenState extends State<ChatScreen> {
     );
   }
 
+  Widget _cutNote(String text) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    );
+  }
+
   Widget _historyList() => Stack(
     fit: StackFit.expand,
     children: [
@@ -665,9 +813,21 @@ class _ChatScreenState extends State<ChatScreen> {
             return Padding(
               key: ValueKey(item.id),
               padding: EdgeInsets.only(bottom: run ? 4 : 20),
-              child: item.role == ChatRole.tool
-                  ? ToolChip(item: item)
-                  : MessageBubble(item: item),
+              // A fixed number of slots, so a note never resets a selection.
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  index == 0 && _omitted
+                      ? _cutNote("Earlier items aren't shown.")
+                      : const SizedBox.shrink(),
+                  item.role == ChatRole.tool
+                      ? ToolChip(item: item)
+                      : MessageBubble(item: item),
+                  item.clipped
+                      ? _cutNote('Cut off here. The rest is on the computer.')
+                      : const SizedBox.shrink(),
+                ],
+              ),
             );
           },
         ),

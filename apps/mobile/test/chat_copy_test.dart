@@ -3,9 +3,10 @@ import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   final cases = <String, ChatItem>{
@@ -38,12 +39,11 @@ void main() {
           null,
         ),
       );
+      mockTask(tester.binding.defaultBinaryMessenger);
       final store = CellPiStore();
       addTearDown(store.dispose);
-      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-        callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-      }
-      store.apply(
+      hostState('connected');
+      fromBroker(
         SessionsMessage([
           const SessionSummary(
             id: 'session',
@@ -59,10 +59,10 @@ void main() {
         ]),
       );
       await tester.pumpWidget(
-        MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+        MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
       );
       await tester.pump();
-      store.apply(HistoryMessage('session', [value], [], []));
+      fromBroker(HistoryMessage('session', [value], [], []));
       await tester.pumpAndSettle();
 
       final word = find.textContaining('Copyable', findRichText: true);
@@ -80,7 +80,7 @@ void main() {
       await tester.longPressAt(tester.getTopLeft(word.last) + const Offset(12, 8));
       await tester.pumpAndSettle();
       for (var step = 0; step < 5; step++) {
-        store.apply(
+        fromBroker(
           ItemMessage(
             'session',
             // The selected reply itself grows, then newer items arrive.

@@ -101,6 +101,16 @@ Map<String, String> _saved(String code) => {
   }),
 };
 
+/// Chooses the camera on the pairing screen, unless it is already on.
+Future<void> _chooseScan(WidgetTester tester) async {
+  final choice = find.text('Scan QR code');
+  if (choice.evaluate().isEmpty) return;
+  await tester.ensureVisible(choice);
+  await tester.pumpAndSettle();
+  await tester.tap(choice);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   final binding = TestWidgetsFlutterBinding.ensureInitialized();
   final code = jsonEncode({
@@ -250,6 +260,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ChatScreen), findsNothing);
 
+    await _chooseScan(tester);
     camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
     await tester.pumpAndSettle();
     expect(find.byType(SessionsScreen), findsOneWidget);
@@ -335,6 +346,7 @@ void main() {
     }
 
     Future<void> scan(String value) async {
+      await _chooseScan(tester);
       camera.captures.add(
         BarcodeCapture(barcodes: [Barcode(rawValue: value)]),
       );
@@ -560,6 +572,7 @@ void main() {
     expect(find.text('mac.local'), findsOneWidget);
 
     Future<void> scan(String value) async {
+      await _chooseScan(tester);
       camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: value)]));
       await tester.pumpAndSettle();
     }
@@ -598,6 +611,20 @@ void main() {
     expect(find.text('This host is already saved.'), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
+
+    final before = (await savedHosts.load()).last;
+    await tester.tap(find.byTooltip('Manage Build server'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Re-pair'));
+    await tester.pumpAndSettle();
+    serviceCalls.clear();
+    await scan(linuxCode);
+    expect(find.byType(PairScreen), findsNothing);
+    expect(find.text('This host is already saved.'), findsNothing);
+    expect(serviceCalls, contains('sendData'));
+    final after = (await savedHosts.load()).last;
+    expect(after.pairing?.deviceKey, before.pairing?.deviceKey);
+    expect(after.pairingRevision, before.pairingRevision);
 
     await tester.tap(find.byTooltip('Manage Build server'));
     await tester.pumpAndSettle();
@@ -671,10 +698,43 @@ void main() {
     serviceCalls.clear();
     await tester.tap(find.text('Add host'));
     await tester.pumpAndSettle();
+    await _chooseScan(tester);
     camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
     await tester.pumpAndSettle();
     expect(find.byType(HostsScreen), findsOneWidget);
     expect(serviceCalls.where((call) => call == 'startService'), hasLength(1));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a damaged entry does not keep the other hosts from starting', (
+    tester,
+  ) async {
+    final values = _saved(code);
+    final stored = jsonDecode(values['savedHosts']!) as Map<String, Object?>;
+    final good = (stored['hosts']! as List<Object?>).single;
+    Map<String, String> holding(List<Object?> hosts) => {
+      'savedHosts': jsonEncode({'version': 1, 'hosts': hosts}),
+    };
+
+    FlutterSecureStorage.setMockInitialValues(holding(['damaged']));
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not read saved hosts. Nothing was changed.'),
+      findsOneWidget,
+    );
+    expect(find.byType(PairScreen), findsNothing);
+
+    FlutterSecureStorage.setMockInitialValues(holding(['damaged', good]));
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(find.byType(SessionsScreen), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage hosts'));
+    await tester.pumpAndSettle();
+    expect(find.text('mac.local'), findsOneWidget);
+    expect(find.byType(StorageNotice), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -715,6 +775,12 @@ void main() {
     );
     await tester.pumpAndSettle();
     await move([AppLifecycleState.resumed]);
+    // Nothing touches the camera, or asks for it, until scanning is chosen.
+    expect(camera.starts, 0);
+    expect(find.byType(MobileScanner), findsNothing);
+    expect(find.text('Paste code'), findsOneWidget);
+    await _chooseScan(tester);
+    expect(find.text('Paste code'), findsOneWidget);
     expect(find.textContaining('Android settings'), findsOneWidget);
     expect(camera.starts, 1);
 
@@ -739,6 +805,7 @@ void main() {
     expect(camera.starts, 3);
     expect(find.textContaining('Android settings'), findsNothing);
 
+    await _chooseScan(tester);
     camera.captures.add(BarcodeCapture(barcodes: [Barcode(rawValue: code)]));
     await tester.pumpAndSettle();
     expect(find.byType(SessionsScreen), findsOneWidget);
@@ -766,5 +833,79 @@ void main() {
     await tester.pumpAndSettle();
     final chat = tester.widget<ChatScreen>(find.byType(ChatScreen));
     expect((chat.sessionId, chat.questionId), (localSessionId('legacy', 'session'), 'second'));
+  });
+
+  testWidgets('Disconnect lasts across launches until Connect', (tester) async {
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
+    Future<void> launch() async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(
+        MainApp(
+          startAlerts: ({required onResponse}) async {
+            tapAlert = onResponse;
+            return null;
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await launch();
+    await tester.tap(find.byTooltip('Show menu'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+
+    serviceCalls.clear();
+    await launch();
+    tapAlert(
+      NotificationResponse(
+        notificationResponseType: NotificationResponseType.selectedNotification,
+        payload: const ScopedAlertTarget('legacy', 'legacy', 'session').encode(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ChatScreen), findsNothing);
+    expect(find.text('Connection stopped'), findsOneWidget);
+    expect(serviceCalls, isNot(contains('startService')));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Connect'));
+    await tester.pumpAndSettle();
+    expect(serviceCalls, contains('startService'));
+
+    serviceCalls.clear();
+    serviceRunning = false;
+    await launch();
+    expect(serviceCalls, contains('startService'));
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
+  testWidgets('a saved host is not shown as paired until it lists sessions', (
+    tester,
+  ) async {
+    FlutterSecureStorage.setMockInitialValues(_saved(code));
+    await tester.pumpWidget(
+      MainApp(startAlerts: ({required onResponse}) async => null),
+    );
+    await tester.pumpAndSettle();
+    Future<void> report(String state, {required bool paired}) async {
+      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
+        callback({'type': 'host', 'hostId': 'legacy', 'revision': 'legacy',
+          'name': 'Mac', 'state': state, 'host': null, 'paired': paired});
+      }
+      await tester.pumpAndSettle();
+    }
+
+    await report('retryingHandshake', paired: false);
+    expect(find.textContaining('Saved, not yet paired. The code'), findsOneWidget);
+    await tester.tap(find.byTooltip('Manage hosts'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Saved, not yet paired'), findsOneWidget);
+    await report('outdated', paired: false);
+    expect(find.textContaining('Saved, not yet paired. Update'), findsOneWidget);
+    await report('retrying', paired: true);
+    expect(find.textContaining('not yet paired'), findsNothing);
+    expect(find.text('Retrying connection…'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }

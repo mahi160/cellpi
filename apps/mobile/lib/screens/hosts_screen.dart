@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../connection/connector.dart';
+import '../connection/local_flags.dart';
 import '../connection/pairing_store.dart';
 import '../connection/saved_hosts.dart';
 import '../connection/service.dart';
@@ -10,6 +11,40 @@ import '../ui/theme.dart';
 import 'pair_screen.dart';
 
 enum _HostAction { rename, pair, remove }
+
+/// Shown until a saved pairing's host has listed its sessions once.
+String unpairedHint(BrokerState state) =>
+    'Saved, not yet paired. ${switch (state) {
+      BrokerState.retryingHandshake => 'The code may have expired: run /cellpi pair on this computer, then Re-pair.',
+      BrokerState.outdated => 'Update pi-cellpi on this computer.',
+      BrokerState.disconnected || BrokerState.notPaired => 'Tap Connect on the sessions screen to finish.',
+      BrokerState.connecting => 'Connecting…',
+      _ => 'Check that this computer is on and reachable, and pi is running.',
+    }}';
+
+class StorageNotice extends StatelessWidget {
+  const StorageNotice({super.key, required this.onRetry});
+
+  final VoidCallback onRetry;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Text(
+            'Could not read saved hosts. The connection may still be using '
+            'old pairings.',
+          ),
+          TextButton(onPressed: onRetry, child: const Text('Retry')),
+        ],
+      ),
+    ),
+  );
+}
 
 class HostsScreen extends StatefulWidget {
   const HostsScreen({super.key, required this.store});
@@ -21,11 +56,24 @@ class HostsScreen extends StatefulWidget {
 }
 
 class _HostsScreenState extends State<HostsScreen> {
-  late Future<List<SavedHost>> _hosts = savedHosts.load();
+  late Future<(SavedHosts, Set<String>)> _hosts = _load();
+
+  /// The hosts, and the revisions known to be paired.
+  Future<(SavedHosts, Set<String>)> _load() async {
+    final saved = await savedHosts.read();
+    return (
+      saved,
+      {
+        for (final host in saved.hosts)
+          if (await isPairingConfirmed(host.pairingRevision))
+            host.pairingRevision,
+      },
+    );
+  }
 
   void _reload() {
     if (!mounted) return;
-    final hosts = savedHosts.load();
+    final hosts = _load();
     setState(() {
       _hosts = hosts;
     });
@@ -38,7 +86,7 @@ class _HostsScreenState extends State<HostsScreen> {
   }
 
   Future<void> _scan([SavedHost? host]) async {
-    final changed = await Navigator.push<bool>(
+    await Navigator.push<bool>(
       context,
       MaterialPageRoute(builder: (_) => PairScreen(
         manageHost: true,
@@ -46,7 +94,8 @@ class _HostsScreenState extends State<HostsScreen> {
         onPaired: widget.store.markPaired,
       )),
     );
-    if (changed == true) _reload();
+    // Even backing out can follow a saved pairing.
+    _reload();
   }
 
   Future<void> _rename(SavedHost host) async {
@@ -86,7 +135,14 @@ class _HostsScreenState extends State<HostsScreen> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${host.name}?'),
-        content: const Text('Forget this pairing on this phone. Other hosts stay connected.'),
+        scrollable: true,
+        content: const Text(
+          'Forget this pairing on this phone. Other hosts stay connected.\n\n'
+          'This does not revoke the phone on the computer. To do that, run '
+          '/cellpi devices in pi there, then /cellpi revoke <name> for this '
+          "phone's entry. Entries are named after the phone model, with a "
+          'number added for repeats, such as Pixel-8-2.',
+        ),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Cancel')),
           TextButton(
@@ -120,7 +176,7 @@ class _HostsScreenState extends State<HostsScreen> {
           alignment: Alignment.topCenter,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 680),
-            child: FutureBuilder<List<SavedHost>>(
+            child: FutureBuilder<(SavedHosts, Set<String>)>(
               future: _hosts,
               builder: (context, snapshot) {
                 if (snapshot.hasError) {
@@ -129,20 +185,33 @@ class _HostsScreenState extends State<HostsScreen> {
                     Align(alignment: Alignment.centerLeft, child: TextButton(onPressed: _reload, child: const Text('Retry'))),
                   ]);
                 }
-                final hosts = snapshot.data;
-                if (hosts == null) return const Center(child: CircularProgressIndicator());
+                final loaded = snapshot.data;
+                if (loaded == null) return const Center(child: CircularProgressIndicator());
+                final ((:hosts, :damaged), confirmed) = loaded;
                 return ListenableBuilder(
-                  listenable: Listenable.merge([widget.store.hostChanges, widget.store.connectionChanges]),
+                  listenable: Listenable.merge([
+                    widget.store.hostChanges,
+                    widget.store.connectionChanges,
+                    widget.store.storageFailed,
+                  ]),
                   builder: (context, _) => ListView(
                     padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                     children: [
-                      if (hosts.isEmpty)
+                      // A stopped service reports nothing, so read it here too.
+                      if (widget.store.storageFailed.value || damaged.isNotEmpty)
+                        StorageNotice(
+                          onRetry: () {
+                            widget.store.retryStorage();
+                            _reload();
+                          },
+                        ),
+                      if (hosts.isEmpty && damaged.isEmpty)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 16),
                           child: Text('No hosts saved. Add a Mac or Linux machine to see its Pi sessions here.'),
                         ),
                       for (final host in hosts) ...[
-                        _hostTile(host),
+                        _hostTile(host, confirmed),
                         const Divider(height: 1),
                       ],
                       const SizedBox(height: 20),
@@ -165,7 +234,7 @@ class _HostsScreenState extends State<HostsScreen> {
     );
   }
 
-  Widget _hostTile(SavedHost host) {
+  Widget _hostTile(SavedHost host, Set<String> confirmed) {
     final colors = Theme.of(context).colorScheme;
     final connection = widget.store.hosts[host.id];
     final status = connection?.revision == host.pairingRevision
@@ -177,7 +246,15 @@ class _HostsScreenState extends State<HostsScreen> {
               (widget.store.connection.state == BrokerState.disconnected
                   ? BrokerState.disconnected
                   : BrokerState.connecting);
+    final paired = connection?.revision == host.pairingRevision
+        ? connection!.paired
+        : confirmed.contains(host.pairingRevision);
     final (text, color) = switch (state) {
+      _
+          when !paired &&
+              state != BrokerState.connected &&
+              state != BrokerState.needsPairing =>
+        (unpairedHint(state), warningInk(colors)),
       BrokerState.connected => (
         switch (status?.host) {
           final endpoint? => 'Connected · $endpoint',

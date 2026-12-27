@@ -1,52 +1,25 @@
 import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 void main() {
-  const channel = MethodChannel('flutter_foreground_task/methods');
   const unconfirmed =
       "Couldn't confirm that Pi got this. Check the chat before sending again.";
   late CellPiStore store;
-  late List<Map<Object?, Object?>> prompts;
-
-  void deliver(Map<String, Object?> data) {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback(data);
-    }
-  }
-
-  void connection(String state) =>
-      deliver({'type': 'connection', 'state': state, 'host': 'mac'});
+  late List<Map<Object?, Object?>> sent;
+  List<Map<Object?, Object?>> prompts() =>
+      sent.where((message) => message['t'] == 'prompt').toList();
 
   Future<void> open(WidgetTester tester) async {
-    prompts = [];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'sendData') {
-        if (call.arguments case final Map<Object?, Object?> data
-            when data['t'] == 'prompt') {
-          prompts.add(data);
-        }
-      }
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
-    );
+    sent = mockTask(tester.binding.defaultBinaryMessenger);
     store = CellPiStore();
     addTearDown(store.dispose);
-    connection('connected');
-    deliver({
-      'type': 'broker',
-      'message': {
+    hostState('connected');
+    broker({
         't': 'sessions',
         'sessions': [
           {
@@ -61,10 +34,9 @@ void main() {
             'updatedAt': 0,
           },
         ],
-      },
     });
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
     );
     await tester.pump();
   }
@@ -85,15 +57,12 @@ void main() {
     String? error,
     Object? requestId,
   }) async {
-    deliver({
-      'type': 'broker',
-      'message': {
+    broker({
         't': 'prompt_result',
         'sessionId': 'session',
-        'requestId': requestId ?? prompts.last['requestId'],
+        'requestId': requestId ?? prompts().last['requestId'],
         'outcome': outcome.name,
         'error': ?error,
-      },
     });
     await tester.pump();
   }
@@ -108,7 +77,7 @@ void main() {
     await tester.tap(find.byTooltip('Send prompt'));
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
-    expect(prompts, hasLength(1));
+    expect(prompts(), hasLength(1));
 
     await reply(tester, PromptOutcome.accepted);
     expect(field(tester), isEmpty);
@@ -121,7 +90,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'first and more');
     await reply(tester, PromptOutcome.accepted);
     expect(field(tester), 'first and more');
-    expect(prompts, hasLength(1));
+    expect(prompts(), hasLength(1));
   });
 
   testWidgets('tells a rejection from a lost reply and ignores late ones', (
@@ -139,7 +108,7 @@ void main() {
     expect(find.text(unconfirmed), findsOneWidget);
     await reply(tester, PromptOutcome.accepted);
     expect(field(tester), 'first');
-    expect(prompts, hasLength(2));
+    expect(prompts(), hasLength(2));
   });
 
   testWidgets('a lost connection leaves the draft for another try', (
@@ -147,15 +116,15 @@ void main() {
   ) async {
     await open(tester);
     await send(tester, 'first');
-    final lost = prompts.last['requestId'];
-    connection('retrying');
+    final lost = prompts().last['requestId'];
+    hostState('retrying');
     await tester.pump();
     expect(field(tester), 'first');
     expect(find.text(unconfirmed), findsOneWidget);
 
-    connection('connected');
+    hostState('connected');
     await tester.pump();
-    expect(prompts, hasLength(1));
+    expect(prompts(), hasLength(1));
     await reply(tester, PromptOutcome.accepted, requestId: lost);
     expect(field(tester), 'first');
   });
@@ -168,7 +137,7 @@ void main() {
     await tester.pumpWidget(const MaterialApp(home: SizedBox()));
     await reply(tester, PromptOutcome.rejected, error: 'Pi is busy.');
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
     );
     await tester.pump();
     expect(field(tester), 'first');

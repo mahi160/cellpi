@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../protocol/input_limits.dart';
 import '../protocol/messages.dart';
 import '../protocol/models.dart';
 import 'scoped_alerts.dart';
@@ -57,9 +58,8 @@ AnswerValue? _actionAnswer(String? id) {
   if (id == 'confirm:no') return const AnswerBool(false);
   if (id == null || !id.startsWith('select:')) return null;
   try {
-    return AnswerText(
-      utf8.decode(base64Url.decode(id.substring('select:'.length))),
-    );
+    final text = utf8.decode(base64Url.decode(id.substring('select:'.length)));
+    return textLimitError(text) == null ? AnswerText(text) : null;
   } on FormatException {
     return null;
   }

@@ -2,13 +2,12 @@ import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 void main() {
-  const channel = MethodChannel('flutter_foreground_task/methods');
   const closed = 'The question from that notification has closed.';
   Question confirm(String id) => Question(
     id: id,
@@ -31,36 +30,16 @@ void main() {
   late CellPiStore store;
   late List<Map<Object?, Object?>> sent;
 
-  void receive(Map<String, Object?> data) {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback(data);
-    }
-  }
-
   Future<void> openChat(WidgetTester tester, String? questionId) async {
-    sent = [];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'sendData' && call.arguments is Map) {
-        sent.add(call.arguments as Map);
-      }
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      ),
-    );
+    sent = mockTask(tester.binding.defaultBinaryMessenger);
     store = CellPiStore();
     addTearDown(store.dispose);
-    receive({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    store.apply(SessionsMessage([session]));
+    hostState('connected');
+    fromBroker(SessionsMessage([session]));
     await tester.pumpWidget(
       MaterialApp(
         home: ChatScreen(
-          sessionId: 'session',
+          sessionId: sid('session'),
           questionId: questionId,
           store: store,
         ),
@@ -70,7 +49,7 @@ void main() {
 
   Future<void> loadHistory(WidgetTester tester, List<Question> questions) async {
     final request = sent.lastWhere((message) => message['t'] == 'open');
-    store.apply(
+    fromBroker(
       HistoryMessage(
         'session',
         [],
@@ -86,7 +65,7 @@ void main() {
     tester,
   ) async {
     await openChat(tester, 'second');
-    store.apply(QuestionMessage('session', confirm('first')));
+    fromBroker(QuestionMessage('session', confirm('first')));
     await tester.pump();
     expect(find.text('Question first'), findsNothing);
     expect(find.text(closed), findsNothing);

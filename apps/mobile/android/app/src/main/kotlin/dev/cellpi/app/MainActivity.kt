@@ -19,7 +19,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
-import kotlin.concurrent.thread
+import java.util.concurrent.Executors
 
 private const val PICK_IMAGES = 1
 private const val LISTEN = 2
@@ -27,6 +27,11 @@ private const val MAX_IMAGES = 4
 private const val MAX_SIDE = 1568
 // Keeps the base64 form under the protocol's 1,500,000 characters.
 private const val MAX_BYTES = 1_100_000
+private const val MAX_SOURCE_BYTES = 32 shl 20
+// Stops the downscaling of an image that never fits.
+private const val MIN_SIDE = 64
+// One job at a time, so only one photo's source and bitmaps are in memory.
+private val encoder = Executors.newSingleThreadExecutor()
 
 class MainActivity : FlutterActivity() {
     private var picking: MethodChannel.Result? = null
@@ -104,14 +109,18 @@ class MainActivity : FlutterActivity() {
 
     private fun pick(result: MethodChannel.Result) {
         if (picking != null) return result.success(emptyList<ByteArray>())
-        picking = result
-        startActivityForResult(
-            Intent(Intent.ACTION_GET_CONTENT)
-                .setType("image/*")
-                .addCategory(Intent.CATEGORY_OPENABLE)
-                .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
-            PICK_IMAGES,
-        )
+        try {
+            startActivityForResult(
+                Intent(Intent.ACTION_GET_CONTENT)
+                    .setType("image/*")
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true),
+                PICK_IMAGES,
+            )
+            picking = result
+        } catch (error: ActivityNotFoundException) {
+            result.error("image", "No image picker on this phone.", null)
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -133,16 +142,45 @@ class MainActivity : FlutterActivity() {
         encode(uris.map(::reader), result)
     }
 
-    private fun reader(uri: Uri): () -> ByteArray? =
-        { contentResolver.openInputStream(uri)?.use { it.readBytes() } }
+    private fun reader(uri: Uri): () -> ByteArray? = {
+        contentResolver.openInputStream(uri)?.use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(64 * 1024)
+            var count = input.read(buffer)
+            while (count >= 0 && out.size() <= MAX_SOURCE_BYTES) {
+                out.write(buffer, 0, count)
+                count = input.read(buffer)
+            }
+            if (out.size() <= MAX_SOURCE_BYTES) out.toByteArray() else null
+        }
+    }
 
+    // What was left out travels as an error, with the images that made it as its details.
     private fun encode(sources: List<() -> ByteArray?>, result: MethodChannel.Result) {
-        thread {
-            try {
-                val images = sources.take(MAX_IMAGES).mapNotNull { read -> read()?.let(::jpeg) }
-                runOnUiThread { result.success(images) }
-            } catch (error: Exception) {
-                runOnUiThread { result.error("image", error.message, null) }
+        encoder.execute {
+            val taken = sources.take(MAX_IMAGES)
+            val images = taken.mapNotNull { read ->
+                try {
+                    read()?.takeIf { it.size <= MAX_SOURCE_BYTES }?.let(::jpeg)
+                } catch (error: Exception) {
+                    null
+                }
+            }
+            val failed = taken.size - images.size
+            val omitted = listOfNotNull(
+                "Up to $MAX_IMAGES images per prompt.".takeIf { sources.size > MAX_IMAGES },
+                when (failed) {
+                    0 -> null
+                    1 -> "1 image couldn't be read or is too large."
+                    else -> "$failed images couldn't be read or are too large."
+                },
+            )
+            runOnUiThread {
+                if (omitted.isEmpty()) {
+                    result.success(images)
+                } else {
+                    result.error("image", omitted.joinToString(" "), images)
+                }
             }
         }
     }
@@ -157,34 +195,50 @@ class MainActivity : FlutterActivity() {
         while (longest / (options.inSampleSize * 2) >= MAX_SIDE) options.inSampleSize *= 2
         val decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options) ?: return null
         val scale = minOf(1f, MAX_SIDE.toFloat() / maxOf(decoded.width, decoded.height))
+        val (degrees, mirrored) = orientation(bytes)
         val transform = Matrix().apply {
             postScale(scale, scale)
-            postRotate(rotation(bytes))
+            postRotate(degrees)
+            if (mirrored) postScale(-1f, 1f)
         }
         val turned = Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, transform, true)
         // JPEG has no alpha: transparent areas would turn black.
-        val flat = Bitmap.createBitmap(turned.width, turned.height, Bitmap.Config.ARGB_8888)
+        var flat = Bitmap.createBitmap(turned.width, turned.height, Bitmap.Config.ARGB_8888)
         Canvas(flat).apply {
             drawColor(Color.WHITE)
             drawBitmap(turned, 0f, 0f, null)
         }
-        var quality = 85
+        decoded.recycle()
+        turned.recycle()
         while (true) {
-            val out = ByteArrayOutputStream()
-            flat.compress(Bitmap.CompressFormat.JPEG, quality, out)
-            if (out.size() <= MAX_BYTES || quality <= 25) return out.toByteArray()
-            quality -= 15
+            for (quality in 85 downTo 25 step 15) {
+                val out = ByteArrayOutputStream()
+                if (!flat.compress(Bitmap.CompressFormat.JPEG, quality, out)) return null
+                if (out.size() <= MAX_BYTES) return out.toByteArray()
+            }
+            if (maxOf(flat.width, flat.height) <= MIN_SIDE) return null
+            flat = Bitmap.createScaledBitmap(
+                flat,
+                maxOf(1, flat.width * 3 / 4),
+                maxOf(1, flat.height * 3 / 4),
+                true,
+            )
         }
     }
 
-    private fun rotation(bytes: ByteArray): Float =
+    // Degrees clockwise, then whether to mirror left to right.
+    private fun orientation(bytes: ByteArray): Pair<Float, Boolean> =
         when (
             ExifInterface(ByteArrayInputStream(bytes))
                 .getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)
         ) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-            else -> 0f
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> 0f to true
+            ExifInterface.ORIENTATION_ROTATE_180 -> 180f to false
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> 180f to true
+            ExifInterface.ORIENTATION_TRANSPOSE -> 90f to true
+            ExifInterface.ORIENTATION_ROTATE_90 -> 90f to false
+            ExifInterface.ORIENTATION_TRANSVERSE -> 270f to true
+            ExifInterface.ORIENTATION_ROTATE_270 -> 270f to false
+            else -> 0f to false
         }
 }

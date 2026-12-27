@@ -29,35 +29,77 @@ class _StartSheet extends StatefulWidget {
 class _StartSheetState extends State<_StartSheet> {
   CellPiStore get store => widget.store;
   final _query = TextEditingController();
-  late String _host = store.startHosts.contains(widget.hostId)
-      ? widget.hostId!
-      : store.startHosts.first;
+  // The choice is one pairing: a replacement needs a fresh tap.
+  late String? _host = widget.hostId ?? store.startHosts.firstOrNull;
+  late String? _revision = store.hosts[_host]?.revision;
+  late bool _wasAvailable = _available;
+  late final _hosts = Listenable.merge([
+    store.hostChanges,
+    store.directoryChanges,
+  ]);
   Timer? _debounce;
   int _search = 0;
   List<String>? _folders;
-  String? _error;
+  String? _searchError;
+  String? _startError;
   bool _starting = false;
+
+  bool get _available =>
+      store.startHosts.contains(_host) &&
+      store.hosts[_host]?.revision == _revision;
 
   @override
   void initState() {
     super.initState();
+    _hosts.addListener(_hostsChanged);
+    _wasAvailable = _available;
     unawaited(_load());
   }
 
   @override
   void dispose() {
+    _hosts.removeListener(_hostsChanged);
     _debounce?.cancel();
     _query.dispose();
     super.dispose();
   }
 
+  void _hostsChanged() {
+    final available = _available;
+    final changed = available != _wasAvailable;
+    _wasAvailable = available;
+    setState(() {
+      if (!changed) return;
+      _debounce?.cancel();
+      _search++;
+      _folders = null;
+      _searchError = null;
+    });
+    if (changed) unawaited(_load());
+  }
+
   Future<void> _load() async {
     final search = ++_search;
-    final folders = await store.folders(_host, _query.text);
+    final host = _host;
+    if (host == null || !_available) return;
+    // The broker drops longer requests with an error the store can't match.
+    if (_query.text.length > 512) {
+      setState(() {
+        _folders = const [];
+        _searchError = _query.text.trim().length > 4096
+            ? 'Too long: a path can be at most 4,096 characters.'
+            : 'Search is limited to 512 characters. A full path starting '
+                  'with / or ~ can still be started with Go.';
+      });
+      return;
+    }
+    final folders = await store.folders(host, _query.text);
     if (!mounted || search != _search) return;
     setState(() {
       _folders = folders ?? const [];
-      _error = folders == null ? "Couldn't list folders on this host." : null;
+      _searchError = folders == null
+          ? "Couldn't list folders on this host."
+          : null;
     });
   }
 
@@ -67,24 +109,37 @@ class _StartSheetState extends State<_StartSheet> {
     setState(() {
       _search++;
       _folders = null;
+      _searchError = null;
+      _startError = null;
     });
+    if (_query.text.length > 512) {
+      unawaited(_load());
+      return;
+    }
     _debounce = Timer(const Duration(milliseconds: 200), () => unawaited(_load()));
   }
 
   Future<void> _start(String path) async {
-    if (_starting || path.isEmpty) return;
+    final host = _host;
+    if (_starting || host == null || !_available) return;
+    if (path.isEmpty || path.length > 4096) return;
+    _debounce?.cancel();
+    _search++;
     setState(() {
       _starting = true;
-      _error = null;
+      _startError = null;
     });
-    final host = _host;
     var result = await store.startPi(host, path);
     if (!mounted) return;
     if (result.needsTrust) {
       final trusted = await _confirmTrust(host, path);
       if (!mounted) return;
       if (!trusted) {
-        setState(() => _starting = false);
+        _stopped(null);
+        return;
+      }
+      if (!_available) {
+        _stopped('The computer changed while confirming. Nothing was started.');
         return;
       }
       result = await store.startPi(host, path, trust: true);
@@ -92,13 +147,25 @@ class _StartSheetState extends State<_StartSheet> {
     }
     if (result.sessionId case final id?) {
       // The store already scoped it to this host.
-      Navigator.pop(context, id);
+      // A notification may have put a chat above this sheet: leave it there.
+      final route = ModalRoute.of(context)!;
+      if (route.isCurrent) {
+        Navigator.pop(context, id);
+      } else {
+        Navigator.of(context).removeRoute(route);
+      }
       return;
     }
+    _stopped(result.error ?? 'Could not start pi.');
+  }
+
+  void _stopped(String? error) {
     setState(() {
       _starting = false;
-      _error = result.error ?? 'Could not start pi.';
+      _startError = error;
     });
+    // Submitting dropped the search that was still out.
+    if (_folders == null) unawaited(_load());
   }
 
   Future<bool> _confirmTrust(String host, String path) async {
@@ -142,6 +209,7 @@ class _StartSheetState extends State<_StartSheet> {
     final theme = Theme.of(context);
     final folders = _folders;
     final choices = store.startHosts;
+    final available = _available;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SizedBox(
@@ -149,7 +217,8 @@ class _StartSheetState extends State<_StartSheet> {
         // One scroll view: large text and the keyboard leave no room to pin.
         child: ListView(
           children: [
-            if (choices.length > 1)
+            // Shown for a single choice too, to name where pi will start.
+            if (choices.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
                 child: Wrap(
@@ -158,11 +227,13 @@ class _StartSheetState extends State<_StartSheet> {
                     for (final id in choices)
                       ChoiceChip(
                         label: Text(store.hosts[id]!.name),
-                        selected: id == _host,
+                        selected: id == _host && available,
                         onSelected: _starting
                             ? null
                             : (_) {
                                 _host = id;
+                                _revision = store.hosts[id]!.revision;
+                                _wasAvailable = true;
                                 _type('');
                               },
                       ),
@@ -186,8 +257,21 @@ class _StartSheetState extends State<_StartSheet> {
                 onSubmitted: _submit,
               ),
             ),
-            if (_starting || folders == null) const LinearProgressIndicator(),
-            if (_error case final error?)
+            if (_starting || (available && folders == null))
+              const LinearProgressIndicator(),
+            if (!available && !_starting)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    choices.isEmpty
+                        ? 'No computer can start pi right now.'
+                        : 'Choose a computer to start pi on.',
+                  ),
+                ),
+              ),
+            for (final error in [_startError, _searchError].nonNulls)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
                 child: Semantics(
@@ -198,7 +282,10 @@ class _StartSheetState extends State<_StartSheet> {
                   ),
                 ),
               ),
-            if (folders != null && folders.isEmpty && _error == null)
+            if (folders != null &&
+                folders.isEmpty &&
+                _startError == null &&
+                _searchError == null)
               const Padding(
                 padding: EdgeInsets.all(24),
                 child: Center(child: Text('No matching folders')),

@@ -5,28 +5,18 @@ import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/screens/sessions_screen.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   testWidgets('only the top foreground chat opens and refreshes', (
     tester,
   ) async {
-    const taskChannel = MethodChannel('flutter_foreground_task/methods');
     const updateChannel = MethodChannel('dev.cellpi/update');
-    final sent = <JsonMap>[];
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(taskChannel, (call) async {
-      if (call.arguments case final Map<Object?, Object?> args
-          when call.method == 'sendData') {
-        sent.add({
-          for (final entry in args.entries)
-            if (entry.key case final String key) key: entry.value,
-        });
-      }
-      return null;
-    });
+    final sent = mockTask(messenger);
     messenger.setMockMethodCallHandler(
       updateChannel,
       (_) async => throw PlatformException(code: 'unavailable'),
@@ -34,20 +24,9 @@ void main() {
     final store = CellPiStore();
     addTearDown(() {
       store.dispose();
-      messenger.setMockMethodCallHandler(taskChannel, null);
       messenger.setMockMethodCallHandler(updateChannel, null);
     });
 
-    void receive(JsonMap data) {
-      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-        callback(data);
-      }
-    }
-
-    void connection(String state) =>
-        receive({'type': 'connection', 'state': state, 'host': 'mac'});
-    void broker(JsonMap message) =>
-        receive({'type': 'broker', 'message': message});
     void directory() => broker({
       't': 'sessions',
       'visibleChat': true,
@@ -86,14 +65,14 @@ void main() {
       final message = sent.last;
       expect(message, containsPair('t', 'open'));
       expect(message, containsPair('sessionId', id));
-      return message.read<String>('requestId');
+      return message['requestId']! as String;
     }
 
     Iterable<Object?> actionsSince(int index) =>
         sent.skip(index).map((message) => message['t']);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-    connection('connected');
+    hostState('connected');
     directory();
     await tester.pumpWidget(MaterialApp(home: SessionsScreen(store: store)));
     await tester.pumpAndSettle();
@@ -102,7 +81,7 @@ void main() {
     void push(String id) => unawaited(
       navigator.push<void>(
         MaterialPageRoute(
-          builder: (_) => ChatScreen(sessionId: id, store: store),
+          builder: (_) => ChatScreen(sessionId: sid(id), store: store),
         ),
       ),
     );
@@ -126,14 +105,14 @@ void main() {
     history('one', first, 'Stale first reply');
     await tester.pump();
     expect(find.text('Loading conversation…'), findsOneWidget);
-    expect(store.itemsFor('two'), isEmpty);
+    expect(store.itemsFor(sid('two')), isEmpty);
     history('one', back, 'Intervening history');
     live('one', 'Fresh live item');
     live('two', 'Wrong chat item');
     await tester.pumpAndSettle();
     expect(find.text('Intervening history'), findsOneWidget);
     expect(find.text('Fresh live item'), findsOneWidget);
-    expect(store.itemsFor('two'), isEmpty);
+    expect(store.itemsFor(sid('two')), isEmpty);
 
     since = sent.length;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -143,7 +122,7 @@ void main() {
     await tester.pump();
     expect(actionsSince(since), ['close']);
     live('one', 'Late background item');
-    expect(store.itemsFor('one').map((entry) => entry.text), [
+    expect(store.itemsFor(sid('one')).map((entry) => entry.text), [
       'Intervening history',
       'Fresh live item',
     ]);
@@ -155,8 +134,8 @@ void main() {
     expect(actionsSince(since), ['close', 'open']);
 
     since = sent.length;
-    connection('retrying');
-    connection('connected');
+    hostState('retrying');
+    hostState('connected');
     await tester.pump();
     expect(actionsSince(since), isEmpty);
     directory();
@@ -183,7 +162,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Global question'), findsOneWidget);
     expect(
-      store.itemsFor('one').map((entry) => entry.text),
+      store.itemsFor(sid('one')).map((entry) => entry.text),
       isNot(contains('Late reply with no chat')),
     );
     expect(actionsSince(since), ['close']);

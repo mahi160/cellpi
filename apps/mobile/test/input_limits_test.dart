@@ -4,10 +4,10 @@ import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/questionnaire_draft.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:cellpi/widgets/question_panel.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   for (final emoji in [false, true]) {
@@ -15,23 +15,11 @@ void main() {
       testWidgets('$kind retains over-limit input and allows correction (emoji: $emoji)', (
         tester,
       ) async {
-        const channel = MethodChannel('flutter_foreground_task/methods');
-        final sent = <Object?>[];
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-          call,
-        ) async {
-          if (call.method == 'sendData') sent.add(call.arguments);
-          return null;
-        });
-        addTearDown(() {
-          tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null);
-        });
+        final sent = mockTask(tester.binding.defaultBinaryMessenger);
         final store = CellPiStore();
         addTearDown(store.dispose);
-        for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-          callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-        }
-        store.apply(
+        hostState('connected');
+        fromBroker(
           SessionsMessage([
             const SessionSummary(
               id: 'session',
@@ -47,7 +35,7 @@ void main() {
           ]),
         );
         if (kind != 'prompt') {
-          store.apply(
+          fromBroker(
             QuestionMessage(
               'session',
               Question(
@@ -73,7 +61,7 @@ void main() {
           );
         }
         await tester.pumpWidget(
-          MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+          MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
         );
         final limit = emoji ? '${'x' * 19998}😀' : 'x' * 20000;
         final tooLong = 'x$limit';
@@ -131,7 +119,7 @@ void main() {
         );
         await tester.pumpWidget(const SizedBox.shrink());
         // The store outlives the widget tree; stop its delivery timer.
-        store.resetPairing();
+        removeHost();
       });
     }
   }

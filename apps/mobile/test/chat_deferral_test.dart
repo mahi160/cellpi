@@ -3,9 +3,10 @@ import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:cellpi/widgets/answer_sheet.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 Question question(String id, {String? title}) => Question(
   id: id,
@@ -19,27 +20,33 @@ void main() {
     testWidgets('deferral follows question identity (batched: $batched)', (
       tester,
     ) async {
-      const channel = MethodChannel('flutter_foreground_task/methods');
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        (_) async => null,
-      );
-      addTearDown(() {
-        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-          channel,
-          null,
-        );
-      });
+      mockTask(tester.binding.defaultBinaryMessenger);
       final store = CellPiStore();
       addTearDown(store.dispose);
-      store.apply(QuestionMessage('session', question('A')));
+      hostState('connected');
+      fromBroker(
+        SessionsMessage([
+          const SessionSummary(
+            id: 'session',
+            pid: 1,
+            cwd: '/work',
+            project: 'project',
+            tmux: null,
+            model: null,
+            status: SessionStatus.waiting,
+            lastLine: '',
+            updatedAt: 0,
+          ),
+        ]),
+      );
+      fromBroker(QuestionMessage('session', question('A')));
       await tester.pumpWidget(
-        MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+        MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
       );
       await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
 
-      store.apply(
+      fromBroker(
         QuestionMessage('session', question('A', title: 'Updated A')),
       );
       await tester.pumpAndSettle();
@@ -65,20 +72,20 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Back to the question'), findsOneWidget);
 
-      store.apply(const QuestionClosedMessage('session', 'A'));
+      fromBroker(const QuestionClosedMessage('session', 'A'));
       if (!batched) {
         await tester.pumpAndSettle();
         expect(find.text('Back to the question'), findsNothing);
         expect(find.byType(TextField), findsOneWidget);
       }
-      store.apply(QuestionMessage('session', question('B')));
+      fromBroker(QuestionMessage('session', question('B')));
       await tester.pumpAndSettle();
       expect(find.text('Question B'), findsOneWidget);
       expect(find.text('Back to the question'), findsNothing);
 
       await tester.tap(find.byTooltip('Write to pi instead'));
       await tester.pumpAndSettle();
-      store.apply(
+      fromBroker(
         HistoryMessage('session', [], [question('A'), question('B')], []),
       );
       await tester.pumpAndSettle();

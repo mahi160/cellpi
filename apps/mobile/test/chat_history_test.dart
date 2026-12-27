@@ -1,38 +1,21 @@
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 void main() {
   testWidgets('chat retries history and ignores stale results', (tester) async {
-    const channel = MethodChannel('flutter_foreground_task/methods');
-    final requests = <String>[];
-    var closeRequests = 0;
     final messenger = tester.binding.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      if (call.method != 'sendData') return null;
-      if (call.arguments case {'t': 'open', 'requestId': final String id}) {
-        requests.add(id);
-      }
-      if (call.arguments case {'t': 'close'}) closeRequests++;
-      return null;
-    });
-    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final sent = mockTask(messenger);
+    List<String> requests() => [
+      for (final message in sent)
+        if (message case {'t': 'open', 'requestId': final String id}) id,
+    ];
     final store = CellPiStore();
     addTearDown(store.dispose);
 
-    void receive(Map<String, Object?> data) {
-      for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-        callback(data);
-      }
-    }
-
-    void connection(String state) =>
-        receive({'type': 'connection', 'state': state, 'host': 'mac'});
-    void broker(Map<String, Object?> message) =>
-        receive({'type': 'broker', 'message': message});
     void directory({bool live = true}) => broker({
       't': 'sessions',
       'sessions': [
@@ -65,25 +48,25 @@ void main() {
       'commands': [],
     });
 
-    connection('connected');
+    hostState('connected');
     await tester.pumpWidget(
       MaterialApp(
-        home: ChatScreen(sessionId: 'one', store: store),
+        home: ChatScreen(sessionId: sid('one'), store: store),
       ),
     );
     expect(find.text('Waiting for the session list…'), findsOneWidget);
-    expect(requests, isEmpty);
+    expect(requests(), isEmpty);
 
     directory();
     await tester.pump();
-    final first = requests.single;
+    final first = requests().single;
     expect(find.text('Loading conversation…'), findsOneWidget);
     await tester.pump(const Duration(seconds: 10));
     expect(find.text('Could not load this conversation.'), findsOneWidget);
 
     await tester.tap(find.text('Retry'));
     await tester.pump();
-    final retry = requests.last;
+    final retry = requests().last;
     expect(retry, isNot(first));
     history(first, text: 'Stale history');
     await tester.pump();
@@ -95,13 +78,13 @@ void main() {
     await tester.pump();
     expect(find.text('Live item'), findsOneWidget);
 
-    connection('connecting');
-    connection('connected');
+    hostState('connecting');
+    hostState('connected');
     await tester.pump();
     expect(find.text('Waiting for the session list…'), findsOneWidget);
     directory();
     await tester.pump();
-    final reopened = requests.last;
+    final reopened = requests().last;
     expect(reopened, isNot(retry));
     history(retry, text: 'Old connection');
     await tester.pump();
@@ -112,16 +95,16 @@ void main() {
     expect(find.text('Could not load this conversation.'), findsOneWidget);
     await tester.tap(find.text('Retry'));
     await tester.pump();
-    final removed = requests.last;
+    final removed = requests().last;
     expect(removed, isNot(reopened));
 
     directory(live: false);
     history(removed, text: 'Removed session');
     await tester.pump();
     expect(find.text('This session has ended.'), findsOneWidget);
-    expect(store.itemsFor('one'), isEmpty);
+    expect(store.itemsFor(sid('one')), isEmpty);
     expect(find.text('Retry'), findsNothing);
     await tester.pumpWidget(const SizedBox.shrink());
-    expect(closeRequests, 0);
+    expect(sent.where((message) => message['t'] == 'close'), isEmpty);
   });
 }

@@ -23,7 +23,7 @@ sealed class BrokerMessage {
         ),
         'folders_result' => FoldersResultMessage(
           json.read<String>('requestId'),
-          json.readList('folders', (folder) => folder! as String),
+          json.readList('folders', jsonString),
         ),
         'start_result' => StartResultMessage(
           json.read<String>('requestId'),
@@ -52,6 +52,7 @@ sealed class BrokerMessage {
                   (value) => ModelOption.fromJson(jsonObject(value)),
                 )
               : const [],
+          earlier: json.readOptional<bool>('earlier') == true,
         ),
         'history_error' => HistoryErrorMessage(
           json.read<String>('sessionId'),
@@ -162,6 +163,7 @@ final class HistoryMessage extends BrokerMessage {
     List<SlashCommand> commands, {
     this.requestId,
     this.models = const [],
+    this.earlier = false,
   }) : items = List.unmodifiable(items),
        questions = List.unmodifiable(questions),
        commands = List.unmodifiable(commands);
@@ -171,6 +173,9 @@ final class HistoryMessage extends BrokerMessage {
   final List<SlashCommand> commands;
   final String? requestId;
   final List<ModelOption> models;
+
+  /// The conversation starts before [items].
+  final bool earlier;
 }
 
 final class HistoryErrorMessage extends BrokerMessage {

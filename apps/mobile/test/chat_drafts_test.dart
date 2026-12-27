@@ -2,35 +2,20 @@ import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   testWidgets('chat drafts survive questions and stay local to their route', (
     tester,
   ) async {
-    const channel = MethodChannel('flutter_foreground_task/methods');
-    final sent = <Object?>[];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
-      call,
-    ) async {
-      if (call.method == 'sendData') sent.add(call.arguments);
-      return null;
-    });
-    addTearDown(() {
-      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        channel,
-        null,
-      );
-    });
+    final sent = mockTask(tester.binding.defaultBinaryMessenger);
     final store = CellPiStore();
     addTearDown(store.dispose);
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
-    store.apply(
+    hostState('connected');
+    fromBroker(
       SessionsMessage([
         for (final id in ['first', 'second'])
           SessionSummary(
@@ -50,7 +35,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: navigator,
-        home: ChatScreen(sessionId: 'first', store: store),
+        home: ChatScreen(sessionId: sid('first'), store: store),
       ),
     );
     await tester.enterText(find.byType(TextField), 'Keep this draft');
@@ -61,7 +46,7 @@ void main() {
     tester.testTextInput.updateEditingValue(draft);
     await tester.pump();
 
-    store.apply(
+    fromBroker(
       QuestionMessage(
         'first',
         Question(
@@ -86,7 +71,7 @@ void main() {
       await tester.tap(find.text('Back to the question'));
       await tester.pumpAndSettle();
     }
-    store.apply(const QuestionClosedMessage('first', 'question'));
+    fromBroker(const QuestionClosedMessage('first', 'question'));
     await tester.pumpAndSettle();
     expect(editingValue(), draft);
     expect(
@@ -96,7 +81,7 @@ void main() {
 
     navigator.currentState!.push<void>(
       MaterialPageRoute(
-        builder: (_) => ChatScreen(sessionId: 'second', store: store),
+        builder: (_) => ChatScreen(sessionId: sid('second'), store: store),
       ),
     );
     await tester.pumpAndSettle();
@@ -117,7 +102,7 @@ void main() {
       'text': draft.text,
       'requestId': isA<String>(),
     });
-    store.apply(
+    fromBroker(
       PromptResultMessage(
         'first',
         prompt['requestId'] as String,

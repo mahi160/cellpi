@@ -3,54 +3,39 @@ import 'dart:convert';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 void main() {
-  const tasks = MethodChannel('flutter_foreground_task/methods');
   const images = MethodChannel('dev.cellpi/images');
   // A 1x1 PNG, so the thumbnail decodes.
   final picture = base64Decode(
     'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
   );
   late CellPiStore store;
-  late List<Map<Object?, Object?>> prompts;
+  late List<Map<Object?, Object?>> sent;
+  List<Map<Object?, Object?>> prompts() =>
+      sent.where((message) => message['t'] == 'prompt').toList();
   late List<Uint8List> clipboard;
-
-  void deliver(Map<String, Object?> data) {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback(data);
-    }
-  }
 
   Future<void> open(
     WidgetTester tester, {
     bool supportsImages = true,
     String status = 'idle',
   }) async {
-    prompts = [];
     clipboard = [picture];
     final bus = tester.binding.defaultBinaryMessenger;
-    bus.setMockMethodCallHandler(tasks, (call) async {
-      if (call.method == 'sendData') {
-        if (call.arguments case final Map<Object?, Object?> data when data['t'] == 'prompt') {
-          prompts.add(data);
-        }
-      }
-      return null;
-    });
+    sent = mockTask(bus);
     bus.setMockMethodCallHandler(images, (call) async => clipboard);
     addTearDown(() {
-      bus.setMockMethodCallHandler(tasks, null);
       bus.setMockMethodCallHandler(images, null);
     });
     store = CellPiStore();
     addTearDown(store.dispose);
-    deliver({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    deliver({
-      'type': 'broker',
-      'message': {
+    hostState('connected');
+    broker({
         't': 'sessions',
         'sessions': [
           {
@@ -66,10 +51,9 @@ void main() {
             'updatedAt': 0,
           },
         ],
-      },
     });
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
     );
     await tester.pump();
   }
@@ -88,20 +72,17 @@ void main() {
 
     await tester.tap(find.byTooltip('Send prompt'));
     await tester.pump();
-    expect(prompts.single['text'], '');
-    expect(prompts.single['images'], [
+    expect(prompts().single['text'], '');
+    expect(prompts().single['images'], [
       {'mimeType': 'image/jpeg', 'data': base64Encode(picture)},
     ]);
     expect(find.bySemanticsLabel('Attached image 1'), findsOneWidget);
 
-    deliver({
-      'type': 'broker',
-      'message': {
+    broker({
         't': 'prompt_result',
         'sessionId': 'session',
-        'requestId': prompts.single['requestId'],
+        'requestId': prompts().single['requestId'],
         'outcome': 'accepted',
-      },
     });
     await tester.pump();
     expect(find.bySemanticsLabel('Attached image 1'), findsNothing);
@@ -122,15 +103,15 @@ void main() {
     await tester.pump();
     await tester.tap(find.byTooltip('Send prompt'));
     await tester.pump();
-    expect(prompts.single.containsKey('images'), isFalse);
-    store.resetPairing();
+    expect(prompts().single.containsKey('images'), isFalse);
+    removeHost();
   });
 
   testWidgets('no more than four images stay attached', (tester) async {
     await open(tester);
     clipboard = List.filled(5, picture);
     await paste(tester);
-    expect(store.promptDraftFor('session').images.value, hasLength(4));
+    expect(store.promptDraftFor(sid('session')).images.value, hasLength(4));
     expect(find.text('Up to 4 images per prompt.'), findsOneWidget);
   });
 

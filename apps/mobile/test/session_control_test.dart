@@ -1,25 +1,22 @@
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
-void main() {
-  const tasks = MethodChannel('flutter_foreground_task/methods');
-  late CellPiStore store;
-  late List<Object?> sent;
+import 'support/host.dart';
 
-  void deliver(Map<String, Object?> data) {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback(data);
-    }
-  }
+void main() {
+  late CellPiStore store;
+  late List<Map<Object?, Object?>> messages;
+  List<String> sent() => [
+    for (final message in messages)
+      if (message case {'t': final String t, 'sessionId': final String id}
+          when t == 'new_session' || t == 'end_session')
+        '$t $id',
+  ];
 
   void sessions(List<String> ids, {String status = 'idle', bool control = true}) =>
-      deliver({
-        'type': 'broker',
-        'message': {
+      broker({
           't': 'sessions',
           'sessions': [
             for (final id in ids)
@@ -36,7 +33,6 @@ void main() {
                 'updatedAt': 0,
               },
           ],
-        },
       });
 
   Future<void> open(
@@ -44,21 +40,10 @@ void main() {
     String status = 'idle',
     bool control = true,
   }) async {
-    sent = [];
-    final bus = tester.binding.defaultBinaryMessenger;
-    bus.setMockMethodCallHandler(tasks, (call) async {
-      if (call.method == 'sendData') {
-        if (call.arguments case {'t': final String t, 'sessionId': final String id}
-            when t == 'new_session' || t == 'end_session') {
-          sent.add('$t $id');
-        }
-      }
-      return null;
-    });
-    addTearDown(() => bus.setMockMethodCallHandler(tasks, null));
+    messages = mockTask(tester.binding.defaultBinaryMessenger);
     store = CellPiStore();
     addTearDown(store.dispose);
-    deliver({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+    hostState('connected');
     sessions(['old'], status: status, control: control);
     await tester.pumpWidget(
       MaterialApp(
@@ -74,7 +59,7 @@ void main() {
     );
     tester.state<NavigatorState>(find.byType(Navigator)).pushNamed(
       ChatScreen.route,
-      arguments: 'old',
+      arguments: sid('old'),
     );
     await tester.pumpAndSettle();
   }
@@ -89,7 +74,7 @@ void main() {
   testWidgets('a new session moves the chat to it', (tester) async {
     await open(tester);
     await choose(tester, 'New session');
-    expect(sent, ['new_session old']);
+    expect(sent(), ['new_session old']);
 
     sessions([]);
     await tester.pump();
@@ -114,12 +99,12 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
     }
-    expect(sent, isEmpty);
+    expect(sent(), isEmpty);
 
     await choose(tester, 'Close session');
     await tester.tap(find.widgetWithText(FilledButton, 'Close session'));
     await tester.pumpAndSettle();
-    expect(sent, ['end_session old']);
+    expect(sent(), ['end_session old']);
     expect(find.text('inbox'), findsOneWidget);
   });
 

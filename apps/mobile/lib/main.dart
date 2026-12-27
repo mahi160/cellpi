@@ -5,7 +5,9 @@ import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'connection/host_session.dart';
+import 'connection/local_flags.dart';
 import 'connection/pairing_store.dart';
+import 'connection/saved_hosts.dart';
 import 'connection/service.dart';
 import 'connection/task.dart';
 import 'notifications/alerts.dart';
@@ -21,6 +23,10 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   initializeConnectionService();
   runApp(const MainApp());
+}
+
+class _UnreadableHosts implements Exception {
+  const _UnreadableHosts();
 }
 
 class MainApp extends StatefulWidget {
@@ -43,6 +49,8 @@ class _MainAppState extends State<MainApp> {
   final _light = buildTheme(Brightness.light);
   final _dark = buildTheme(Brightness.dark);
   late final AppLifecycleListener _lifecycle;
+  /// Tapped while startup was failing; opened once a retry succeeds.
+  ScopedAlertTarget? _pendingAlert;
 
   @override
   void initState() {
@@ -70,6 +78,11 @@ class _MainAppState extends State<MainApp> {
   Future<void> _openAlertChat(ScopedAlertTarget scoped) async {
     try {
       await _startup;
+    } catch (_) {
+      _pendingAlert = scoped;
+      return;
+    }
+    try {
       if (!(await savedHosts.load()).any(
         (host) =>
             host.id == scoped.hostId &&
@@ -78,6 +91,10 @@ class _MainAppState extends State<MainApp> {
         return;
       }
     } catch (_) {
+      return;
+    }
+    // Launched disconnected there is no chat to show; Sessions offers Connect.
+    if (!_store.hosts.containsKey(scoped.hostId) && await isDisconnected()) {
       return;
     }
     if (!mounted || !_store.isPaired) return;
@@ -131,11 +148,28 @@ class _MainAppState extends State<MainApp> {
 
   Future<bool> _bootstrap() async {
     await _appearance.load();
-    if ((await savedHosts.load()).isEmpty) return false;
-    if (await startService() is! ServiceRequestSuccess) {
+    final SavedHosts saved;
+    try {
+      saved = await savedHosts.read();
+    } catch (_) {
+      throw const _UnreadableHosts();
+    }
+    if (saved.hosts.isEmpty) {
+      if (saved.damaged.isNotEmpty) throw const _UnreadableHosts();
+      _pendingAlert = null;
+      return false;
+    }
+    if (await isDisconnected()) {
+      await stopService();
+      if (mounted) _store.showDisconnected();
+    } else if (await startService() is! ServiceRequestSuccess) {
       throw StateError('Could not start the connection service');
     }
     if (mounted) _store.markPaired();
+    if (_pendingAlert case final target?) {
+      _pendingAlert = null;
+      unawaited(_openAlertChat(target));
+    }
     return true;
   }
 
@@ -173,10 +207,16 @@ class _MainAppState extends State<MainApp> {
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Text('Could not start CellPi.'),
+                      Text(
+                        snapshot.error is _UnreadableHosts
+                            ? 'Could not read saved hosts. Nothing was changed.'
+                            : 'Could not start CellPi.',
+                        textAlign: TextAlign.center,
+                      ),
                       TextButton(
                         onPressed: () => setState(() {
-                          _startup = _bootstrap();
+                          // The builder shows the error; don't report it twice.
+                          _startup = _bootstrap()..ignore();
                         }),
                         child: const Text('Retry'),
                       ),

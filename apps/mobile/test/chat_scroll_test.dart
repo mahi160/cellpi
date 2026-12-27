@@ -2,9 +2,10 @@ import 'package:cellpi/protocol/messages.dart';
 import 'package:cellpi/protocol/models.dart';
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+
+import 'support/host.dart';
 
 void main() {
   final long = List.generate(60, (i) => 'Paragraph $i of a long reply.').join('\n\n');
@@ -23,13 +24,12 @@ void main() {
     'one long prompt': [item(0, ChatRole.user, long)],
   };
 
-  Future<CellPiStore> open(WidgetTester tester, List<ChatItem> items) async {
+  Future<void> open(WidgetTester tester, List<ChatItem> items) async {
+    mockTask(tester.binding.defaultBinaryMessenger);
     final store = CellPiStore();
     addTearDown(store.dispose);
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback({'type': 'connection', 'state': 'connected', 'host': 'mac'});
-    }
-    store.apply(
+    hostState('connected');
+    fromBroker(
       SessionsMessage([
         const SessionSummary(
           id: 'session',
@@ -45,13 +45,12 @@ void main() {
       ]),
     );
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
     );
     await tester.pump();
     // Opening the chat asks for history again, so answer after it appears.
-    store.apply(HistoryMessage('session', items, [], []));
+    fromBroker(HistoryMessage('session', items, [], []));
     await tester.pumpAndSettle();
-    return store;
   }
 
   ScrollPosition position(WidgetTester tester) =>
@@ -76,7 +75,7 @@ void main() {
     tester,
   ) async {
     final items = histories['many short messages']!;
-    final store = await open(tester, items);
+    await open(tester, items);
     final before = position(tester).pixels;
     final finger = await tester.startGesture(
       tester.getCenter(find.byType(ListView)),
@@ -84,7 +83,7 @@ void main() {
     await finger.moveBy(const Offset(0, 24));
     for (var step = 0; step < 20; step++) {
       await finger.moveBy(const Offset(0, 8));
-      store.apply(
+      fromBroker(
         ItemMessage('session', item(99, ChatRole.assistant, 'Reply ${'.' * step}')),
       );
       await tester.pump(const Duration(milliseconds: 16));
@@ -94,7 +93,7 @@ void main() {
     expect(position(tester).pixels, lessThan(before - 100));
 
     final reading = position(tester).pixels;
-    store.apply(ItemMessage('session', item(100, ChatRole.assistant, 'More')));
+    fromBroker(ItemMessage('session', item(100, ChatRole.assistant, 'More')));
     await tester.pumpAndSettle();
     expect(position(tester).pixels, reading);
 

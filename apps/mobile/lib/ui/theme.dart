@@ -41,6 +41,17 @@ Color deviceInk(int slot, ColorScheme colors) => _ink(
   _deviceLight[slot % _deviceLight.length],
 );
 
+/// A ring, so that selection and focus don't rest on a fill alone.
+BorderSide cueSide(
+  ColorScheme colors,
+  Set<WidgetState> states, {
+  required bool selected,
+}) => states.contains(WidgetState.focused)
+    ? BorderSide(color: colors.onSurface, width: selected ? 3 : 2)
+    : selected
+    ? BorderSide(color: colors.primary, width: 2)
+    : BorderSide.none;
+
 Color contrastInk(Color fill) {
   final light = fill.computeLuminance() + .05;
   return light / .05 >= 1.05 / light ? Colors.black : Colors.white;

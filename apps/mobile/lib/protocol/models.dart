@@ -155,12 +155,16 @@ final class ChatItem {
     required this.text,
     required this.ts,
     this.tool,
+    this.clipped = false,
   });
   final String id;
   final ChatRole role;
   final String text;
   final int ts;
   final ToolInfo? tool;
+
+  /// The computer cut [text] short.
+  final bool clipped;
 
   factory ChatItem.fromJson(JsonMap json) {
     final tool = json.readOptional<JsonMap>('tool');
@@ -170,6 +174,7 @@ final class ChatItem {
       text: json.read<String>('text'),
       ts: json.read<int>('ts'),
       tool: tool == null ? null : ToolInfo.fromJson(tool),
+      clipped: json.readOptional<bool>('clipped') == true,
     );
   }
 
@@ -179,6 +184,7 @@ final class ChatItem {
     'text': text,
     'ts': ts,
     if (tool case final info?) 'tool': info.toJson(),
+    if (clipped) 'clipped': true,
   };
 }
 

@@ -107,11 +107,15 @@
     {
       "t": "history",
       "sessionId": "session-1",
+      "requestId": "4",
+      "models": [{ "ref": "anthropic/claude", "name": "Claude", "levels": ["off", "high"] }],
+      "earlier": true,
       "items": [
         {
           "id": "message-1",
           "role": "assistant",
           "text": "Ready.",
+          "clipped": true,
           "ts": 1700000000000
         }
       ],
@@ -187,7 +191,59 @@
     {
       "t": "error",
       "message": "Invalid message"
-    }
+    },
+    { "t": "open", "sessionId": "session-1", "requestId": "4" },
+    {
+      "t": "prompt",
+      "sessionId": "session-1",
+      "text": "Look at this",
+      "deliverAs": "followUp",
+      "requestId": "5",
+      "images": [{ "mimeType": "image/jpeg", "data": "aGk=" }]
+    },
+    { "t": "configure", "sessionId": "session-1", "model": "anthropic/claude" },
+    { "t": "configure", "sessionId": "session-1", "thinking": "high" },
+    {
+      "t": "sessions",
+      "canStart": true,
+      "sessions": [
+        {
+          "id": "session-2",
+          "pid": 124,
+          "cwd": "/projects/example",
+          "project": "example",
+          "tmux": null,
+          "model": "anthropic/claude",
+          "thinking": "high",
+          "images": true,
+          "control": true,
+          "context": { "tokens": null, "window": 200000 },
+          "status": "idle",
+          "lastLine": "",
+          "updatedAt": 1700000000000
+        }
+      ]
+    },
+    { "t": "folders_result", "requestId": "1", "folders": ["~/cellpi", "~/code/cell"] },
+    { "t": "folders_result", "requestId": "6", "folders": [] },
+    { "t": "start_result", "requestId": "2", "sessionId": "session-2" },
+    {
+      "t": "start_result",
+      "requestId": "3",
+      "error": "Trust this folder first.",
+      "needsTrust": true
+    },
+    { "t": "history_error", "sessionId": "session-1", "requestId": "4" },
+    { "t": "prompt_result", "sessionId": "session-1", "requestId": "5", "outcome": "accepted" },
+    {
+      "t": "prompt_result",
+      "sessionId": "session-1",
+      "requestId": "7",
+      "outcome": "rejected",
+      "error": "Pi is busy."
+    },
+    { "t": "prompt_result", "sessionId": "session-1", "requestId": "8", "outcome": "unknown" },
+    { "t": "synced" }
   ],
   "invalid": [
     { "t": "enrol", "key": "short", "name": "Pixel 8" },

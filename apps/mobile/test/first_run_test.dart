@@ -100,10 +100,10 @@ void main() {
     ScaffoldMessenger.of(tester.element(find.byType(PairScreen)))
         .removeCurrentSnackBar();
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Paste pairing code'));
+    await tester.ensureVisible(find.text('Paste code'));
     await tester.pumpAndSettle();
     await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
-    await tester.tap(find.text('Paste pairing code'));
+    await tester.tap(find.text('Paste code'));
     await tester.pumpAndSettle();
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
@@ -143,9 +143,9 @@ void main() {
     );
     mock(tasks, (call) async => call.method == 'isRunningService' ? true : null);
     Future<void> paste(String text) async {
-      await tester.ensureVisible(find.text('Paste pairing code'));
+      await tester.ensureVisible(find.text('Paste code'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Paste pairing code'));
+      await tester.tap(find.text('Paste code'));
       await tester.pumpAndSettle();
       final field = tester.widget<TextField>(find.byType(TextField));
       expect(field.autocorrect, isFalse);

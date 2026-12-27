@@ -1,23 +1,13 @@
 import 'package:cellpi/screens/chat_screen.dart';
 import 'package:cellpi/state/store.dart';
-import 'package:flutter/services.dart';
-import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'support/host.dart';
+
 void main() {
-  const tasks = MethodChannel('flutter_foreground_task/methods');
   late CellPiStore store;
   late List<Map<Object?, Object?>> sent;
-
-  void deliver(Map<String, Object?> data) {
-    for (final callback in FlutterForegroundTask.dataCallbacks.toList()) {
-      callback(data);
-    }
-  }
-
-  void broker(Map<String, Object?> message) =>
-      deliver({'type': 'broker', 'message': message});
 
   void session(String model, String thinking) => broker({
     't': 'sessions',
@@ -39,22 +29,13 @@ void main() {
   });
 
   Future<void> open(WidgetTester tester, {bool withModels = true}) async {
-    sent = [];
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(tasks, (call) async {
-      if (call.method == 'sendData') {
-        if (call.arguments case final Map<Object?, Object?> data) sent.add(data);
-      }
-      return null;
-    });
-    addTearDown(
-      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(tasks, null),
-    );
+    sent = mockTask(tester.binding.defaultBinaryMessenger);
     store = CellPiStore();
     addTearDown(store.dispose);
-    deliver({'type': 'connection', 'state': 'connected', 'host': 'mac'});
+    hostState('connected');
     session('anthropic/claude-sonnet', 'high');
     await tester.pumpWidget(
-      MaterialApp(home: ChatScreen(sessionId: 'session', store: store)),
+      MaterialApp(home: ChatScreen(sessionId: sid('session'), store: store)),
     );
     await tester.pump();
     final request = sent.lastWhere((message) => message['t'] == 'open');

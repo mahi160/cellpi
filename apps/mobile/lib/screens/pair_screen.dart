@@ -5,9 +5,11 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
+import '../connection/local_flags.dart';
 import '../connection/pairing_store.dart';
 import '../connection/saved_hosts.dart';
 import '../connection/service.dart';
+import '../connection/task.dart';
 import '../notifications/alerts.dart';
 import '../protocol/models.dart';
 import '../ui/theme.dart';
@@ -28,10 +30,8 @@ class PairScreen extends StatefulWidget {
 }
 
 class _PairScreenState extends State<PairScreen> {
-  final _scanner = MobileScannerController(
-    formats: const [BarcodeFormat.qrCode],
-    detectionSpeed: DetectionSpeed.noDuplicates,
-  );
+  /// Null until the user chooses to scan: the camera is not touched before.
+  MobileScannerController? _scanner;
   bool _saving = false;
   bool _pasting = false;
   bool _newcomer = false;
@@ -55,9 +55,17 @@ class _PairScreenState extends State<PairScreen> {
     }
   }
 
+  void _startScanner() => setState(() {
+    _scanner = MobileScannerController(
+      formats: const [BarcodeFormat.qrCode],
+      detectionSpeed: DetectionSpeed.noDuplicates,
+    );
+  });
+
   void _retryScanner() {
+    final scanner = _scanner;
     // Starting clears the error, so a second call cannot start a second time.
-    if (_scanner.value.error != null) unawaited(_scanner.start());
+    if (scanner?.value.error != null) unawaited(scanner!.start());
   }
 
   Future<void> _detect(BarcodeCapture capture) async {
@@ -215,6 +223,16 @@ class _PairScreenState extends State<PairScreen> {
             }),
             const SizedBox(height: 8),
             _command('/cellpi pair'),
+            if (widget.host != null) ...[
+              const SizedBox(height: 12),
+              const Text(
+                'Re-pairing may leave the old entry on that computer, and the '
+                'new one then gets a number added, such as Pixel-8-2. To remove '
+                'the old one, run /cellpi devices there, then '
+                '/cellpi revoke <name>. Check the dates: another phone of the '
+                'same model has a similar name.',
+              ),
+            ],
           ],
   );
 
@@ -226,27 +244,52 @@ class _PairScreenState extends State<PairScreen> {
         await _storePairing(payload);
         _savedPayload = payload;
       }
+      // Adding or re-pairing a host is a deliberate connect.
+      await setDisconnected(false);
       if (!mounted) return;
       widget.onPaired();
       if (widget.manageHost) {
         final running = await refreshSavedHosts();
+        // The same code leaves the host as it was, so only retry it now.
+        if (running) FlutterForegroundTask.sendDataToTask(retryHosts);
         if (widget.host case final host? when !running && canShowAlerts) {
-          await scopedAlerts.cancelHost(host.id, host.pairingRevision);
+          final replaced = (await savedHosts.load()).any(
+            (saved) =>
+                saved.id == host.id &&
+                saved.pairingRevision != host.pairingRevision,
+          );
+          if (replaced) {
+            await scopedAlerts.cancelHost(host.id, host.pairingRevision);
+          }
         }
-        // Removing the last host stopped the service.
-        if (!running &&
-            widget.host == null &&
-            (await savedHosts.load()).length == 1) {
-          await requestConnectionPermissions();
-          await startService();
+        // Disconnect, or removing the last host, stopped the service.
+        if (!running) {
+          if (widget.host == null && (await savedHosts.load()).length == 1) {
+            await requestConnectionPermissions();
+          }
+          if (await startService() is! ServiceRequestSuccess) {
+            // The pairing is saved, so Retry only connects.
+            if (mounted) {
+              _notice('Could not start the connection.', retry: payload);
+            }
+            return;
+          }
         }
-        if (mounted) Navigator.pop(context, true);
+        if (!mounted) return;
+        // A notification may have put a chat above this page: leave it there.
+        final route = ModalRoute.of(context)!;
+        if (route.isCurrent) {
+          Navigator.pop(context, true);
+        } else {
+          Navigator.of(context).removeRoute(route, true);
+        }
         return;
       }
       await requestConnectionPermissions();
       final started = await startService(refreshHosts: true);
       if (!mounted) return;
       if (started is ServiceRequestSuccess) {
+        FlutterForegroundTask.sendDataToTask(retryHosts);
         unawaited(
           Navigator.pushNamedAndRemoveUntil<void>(
             context,
@@ -301,7 +344,7 @@ class _PairScreenState extends State<PairScreen> {
   @override
   void dispose() {
     _lifecycle.dispose();
-    unawaited(_scanner.dispose());
+    unawaited(_scanner?.dispose());
     super.dispose();
   }
 
@@ -325,47 +368,56 @@ class _PairScreenState extends State<PairScreen> {
                 children: [
                   _intro(),
                   const SizedBox(height: 20),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(14),
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: ColoredBox(
-                        color: theme.colorScheme.surfaceContainer,
-                        child: MobileScanner(
-                          controller: _scanner,
-                          onDetect: _detect,
-                          errorBuilder: (context, error) => Center(
-                            child: SingleChildScrollView(
-                              padding: const EdgeInsets.all(20),
-                              child: Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    error.errorCode ==
-                                            MobileScannerErrorCode
-                                                .permissionDenied
-                                        ? 'Allow camera access in Android settings, then come back.'
-                                        : 'Camera unavailable.',
-                                    textAlign: TextAlign.center,
-                                  ),
-                                  TextButton(
-                                    onPressed: _retryScanner,
-                                    child: const Text('Retry'),
-                                  ),
-                                ],
+                  if (_scanner case final scanner?)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: AspectRatio(
+                        aspectRatio: 1,
+                        child: ColoredBox(
+                          color: theme.colorScheme.surfaceContainer,
+                          child: MobileScanner(
+                            controller: scanner,
+                            onDetect: _detect,
+                            errorBuilder: (context, error) => Center(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(20),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      error.errorCode ==
+                                              MobileScannerErrorCode
+                                                  .permissionDenied
+                                          ? 'Allow camera access in Android settings, then come back.'
+                                          : 'Camera unavailable.',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    TextButton(
+                                      onPressed: _retryScanner,
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
                           ),
                         ),
                       ),
+                    )
+                  else
+                    FilledButton.icon(
+                      onPressed: _saving ? null : _startScanner,
+                      icon: const Icon(Icons.qr_code_scanner),
+                      label: const Text('Scan QR code'),
                     ),
-                  ),
                   const SizedBox(height: 12),
                   if (_saving) const LinearProgressIndicator(),
                   const SizedBox(height: 8),
                   Text(
                     _saving
                         ? 'Pairing…'
+                        : _scanner == null
+                        ? 'The code works once, for 10 minutes.'
                         : 'Point the camera at the QR code shown in pi. '
                               'It works once, for 10 minutes.',
                     textAlign: TextAlign.center,
@@ -375,7 +427,7 @@ class _PairScreenState extends State<PairScreen> {
                   OutlinedButton.icon(
                     onPressed: _saving ? null : () => unawaited(_paste()),
                     icon: const Icon(Icons.content_paste),
-                    label: const Text('Paste pairing code'),
+                    label: const Text('Paste code'),
                   ),
                 ],
               ),
