@@ -20,7 +20,23 @@ vp check && vp test
 cd apps/mobile && flutter pub get && flutter analyze && flutter test
 ```
 
-`scripts/verify.sh` runs what CI runs. `scripts/test-install.sh` installs the packed extension into an empty home and checks that the broker comes up.
+`bash scripts/verify.sh` (Flutter 3.50.1) checks version numbering, installs from both lockfiles, runs `vp check`, `vp test`, `flutter analyze` and `flutter test`, then pairs the app's connector with a throwaway broker on loopback. It never signs or publishes. CI also runs:
+
+```sh
+bash scripts/test-install.sh   # installs the packed extension into an empty home; needs pi and tmux
+cd apps/mobile && flutter build apk --debug --target-platform android-arm64   # not on release tags
+```
+
+## Manual smoke checklist
+
+The tests check what CellPi asks Android, tmux and the shell for, not what they then do. Before a release, on a real phone and computer, with a scratch folder as the project:
+
+- [ ] Start pi from the phone in a new folder: the trust prompt appears once, and `pwd` in that session is the folder.
+- [ ] Repeat with a shell startup file that ends in `cd /`: pi does not start and the pane says why. Remove the line afterwards.
+- [ ] Reboot the phone and unlock it, without opening CellPi: the connection notification returns and a question raises an alert.
+- [ ] Install a newer build over the old one, without opening it: the same.
+- [ ] Tap Disconnect, then reboot: the service stays stopped.
+- [ ] Log out and in on the computer with the broker service installed: the phone reconnects.
 
 ## Run your own build
 
