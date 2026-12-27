@@ -58,7 +58,7 @@ test("keeps partial assistant text and its error notice in history", () => {
       },
     },
   ];
-  expect(entriesToItems(entries)).toEqual([
+  expect(entriesToItems(entries).items).toEqual([
     { id: "answer", role: "assistant", text: "Partial text", ts: 10 },
     { id: "answer:error", role: "notice", text: "Connection lost", ts: 10 },
   ]);
@@ -102,7 +102,8 @@ test("rebuilds the active context as up to 50 recent items without tool output",
       },
     },
   );
-  const items = entriesToItems(entries);
+  const { items, earlier } = entriesToItems(entries);
+  expect(earlier).toBe(true);
   expect(items).toHaveLength(50);
   expect(items[0]?.id).toBe("entry-2");
   expect(items.at(-1)).toEqual({
@@ -177,7 +178,7 @@ test("keeps exact recent history with late results on both sides of the cutoff",
       },
     })),
   ];
-  expect(entriesToItems(entries)).toEqual([
+  expect(entriesToItems(entries).items).toEqual([
     {
       id: "kept-tool",
       role: "tool",
@@ -198,4 +199,33 @@ test("marks each image of a phone or terminal prompt", () => {
     messageToItem("1", { role: "user", content: parts, timestamp: 1 })?.text;
   expect(text(content)).toBe("Look\n[Image]\n[Image]");
   expect(text([image])).toBe("[Image]");
+});
+
+test("marks only text cut at the limit and history with items left out", () => {
+  const user = (content: string) => messageToItem("1", { role: "user", content, timestamp: 1 });
+  expect(user("x".repeat(4_000))).toEqual({
+    id: "1",
+    role: "user",
+    text: "x".repeat(4_000),
+    ts: 1,
+  });
+  expect(user("x".repeat(4_001))).toMatchObject({ text: "x".repeat(4_000), clipped: true });
+
+  const base = { type: "message", parentId: null, timestamp: "2026-01-01T00:00:00Z" } as const;
+  const entries: SessionEntry[] = Array.from({ length: 50 }, (_, index) => ({
+    ...base,
+    id: `entry-${index}`,
+    message: { role: "user", content: "Question", timestamp: index },
+  }));
+  expect(entriesToItems(entries).earlier).toBeUndefined();
+  const compaction: SessionEntry = {
+    type: "compaction",
+    id: "compaction",
+    parentId: null,
+    timestamp: "2026-01-01T00:00:00Z",
+    summary: "Summary",
+    firstKeptEntryId: "entry-49",
+    tokensBefore: 10,
+  };
+  expect(entriesToItems([compaction, entries[49]!]).earlier).toBe(true);
 });

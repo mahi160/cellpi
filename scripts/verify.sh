@@ -11,3 +11,7 @@ cd apps/mobile
 flutter pub get --enforce-lockfile
 flutter analyze --no-pub
 flutter test --no-pub
+
+# Enrol and reconnect for real: the app's opt-in test against a broker on loopback.
+cd ../..
+node packages/broker/tests/e2e.ts

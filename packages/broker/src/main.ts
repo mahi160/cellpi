@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { startAppServer } from "./app-server.ts";
 import { startBonjour } from "./bonjour.ts";
@@ -14,6 +15,14 @@ import { createTrust, findTmux, scrubEnv, startPi } from "./start.ts";
 
 const isMac = process.platform === "darwin";
 
+async function brokerAppears(path: string) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (await canConnect({ path })) return true;
+    await sleep(50);
+  }
+  return false;
+}
+
 async function runBroker() {
   scrubEnv(process.env);
   const { stateDir, configDir, socketPath } = resolvePaths();
@@ -28,10 +37,7 @@ async function runBroker() {
   const pairing = createPairing({ port });
   const folders = createFolders({ stateDir });
   const trusted = createTrust(stateDir);
-  registry.on("sessions", (sessionId) => {
-    const session = registry.list().find(({ id }) => id === sessionId);
-    if (session) folders.remember(session.cwd);
-  });
+  registry.on("registered", (cwd) => folders.remember(cwd));
   const tmux = await findTmux();
   let extensions: Awaited<ReturnType<typeof startExtServer>> | undefined;
   const app = await startAppServer({
@@ -47,7 +53,15 @@ async function runBroker() {
             startPi({ tmux, dir: folders.expand(path), trust, trusted, registry }),
         }
       : undefined,
+  }).catch(async (error: NodeJS.ErrnoException) => {
+    // The winner of a simultaneous start takes the port just before its socket.
+    if (error.code === "EADDRINUSE" && (await brokerAppears(socketPath))) return undefined;
+    throw error;
   });
+  if (!app) {
+    console.log("A CellPi broker is already running.");
+    return;
+  }
   startNotifier({ registry, readIdle: isMac ? macIdleMs : async () => null, send: app.broadcast });
   if (isMac) process.once("exit", startBonjour(port));
   process.once("SIGINT", () => process.exit(130));

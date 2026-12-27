@@ -365,6 +365,7 @@ test("streams repeated item IDs but uses only extension history on open", async 
       t: "history",
       requestId: "reopened",
       sessionId: "one",
+      earlier: true,
       items: history.slice(2),
       questions: [],
       commands: [],

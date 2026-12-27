@@ -20,6 +20,7 @@ import {
   type BrokerToExt,
   type ExtToBroker,
   type PairedDevice,
+  type PairingFailure,
   type PairingPayload,
   newKey,
   pairingHostIdPattern,
@@ -34,6 +35,26 @@ export type PairingRequest = Extract<ExtToBroker, { t: "pair" | "devices" | "rev
 export type Candidate = { key: Uint8Array } & ({ deviceId: string } | { deviceId?: never });
 
 const codeLifetime = 10 * 60_000;
+// Inside the extension's 5 s wait for a reply.
+const discoveryDeadline = 3_000;
+
+class PairingError extends Error {
+  // Not a parameter property: tests/e2e.ts runs this file with Node's type stripping.
+  readonly reason: PairingFailure;
+
+  constructor(reason: PairingFailure) {
+    super(reason);
+    this.reason = reason;
+  }
+}
+
+const errorCode = (error: unknown) =>
+  error instanceof Error && "code" in error ? String(error.code) : undefined;
+
+function failureReason(error: unknown): PairingFailure {
+  if (error instanceof PairingError) return error.reason;
+  return /^(EACCES|ELOOP)$/.test(errorCode(error) ?? "") ? "permissions" : "failed";
+}
 
 const execute = promisify(execFile);
 const runCommand: RunCommand = async (command, args) => {
@@ -56,6 +77,7 @@ const pairingFile = v.object({
   code: v.nullable(v.object({ key: storedKey, expiresAt: v.string() })),
 });
 type Store = v.InferOutput<typeof pairingFile>;
+const legacyPairingFile = v.object({ v: v.literal(1), key: v.string(), createdAt: v.string() });
 const bytes = (key: string) => Buffer.from(key, "base64");
 const tailscaleStatus = v.object({ Self: v.object({ DNSName: v.string() }) });
 
@@ -98,14 +120,13 @@ export function createPairing({
 } = {}) {
   const keyPath = join(paths.configDir, "pairing.json");
   const hostIdPath = join(paths.configDir, "host-id");
-  let pending = Promise.resolve();
 
   function readPrivateFile(path: string): string {
     const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || (stat.mode & 0o777) !== 0o600) {
-        throw new Error("The broker config file must be a regular file with mode 0600");
+        throw new PairingError("permissions");
       }
       return readFileSync(fd, "utf8");
     } finally {
@@ -113,7 +134,7 @@ export function createPairing({
     }
   }
 
-  // A file that cannot be read throws, so that a write never drops paired phones.
+  // Anything but a missing or v1 file throws, so that a write never drops paired phones.
   function load(): Store {
     const empty: Store = { v: 2, devices: [], code: null };
     let text: string;
@@ -123,13 +144,17 @@ export function createPairing({
       if (error instanceof Error && "code" in error && error.code === "ENOENT") return empty;
       throw error;
     }
+    let data: unknown;
     try {
-      const result = v.safeParse(pairingFile, JSON.parse(text));
-      // Including a v1 file: those phones pair again.
-      return result.success ? result.output : empty;
+      data = JSON.parse(text);
     } catch {
-      return empty;
+      throw new PairingError("pairing_file");
     }
+    const result = v.safeParse(pairingFile, data);
+    if (result.success) return result.output;
+    // A v1 file: those phones pair again.
+    if (v.is(legacyPairingFile, data)) return empty;
+    throw new PairingError("pairing_file");
   }
 
   const save = (store: Store) => writePrivateFile(keyPath, JSON.stringify(store));
@@ -150,8 +175,7 @@ export function createPairing({
     }
   }
 
-  function newCode(): Uint8Array {
-    const key = newKey();
+  function newCode(key = newKey()): Uint8Array {
     const expiresAt = new Date(now() + codeLifetime).toISOString();
     save({ ...load(), code: { key: Buffer.from(key).toString("base64"), expiresAt } });
     return key;
@@ -199,7 +223,7 @@ export function createPairing({
     mkdirSync(paths.configDir, { recursive: true, mode: 0o700 });
     const config = lstatSync(paths.configDir);
     if (!config.isDirectory() || (config.mode & 0o777) !== 0o700) {
-      throw new Error("The broker config directory must be a directory with mode 0700");
+      throw new PairingError("permissions");
     }
 
     const temporary = join(paths.configDir, `pairing-${randomUUID()}.tmp`);
@@ -219,7 +243,7 @@ export function createPairing({
   function readOrCreateHostId(): string {
     try {
       const id = readPrivateFile(hostIdPath);
-      if (!pairingHostIdPattern.test(id)) throw new Error("Invalid broker host ID");
+      if (!pairingHostIdPattern.test(id)) throw new PairingError("pairing_file");
       return id;
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "ENOENT")) throw error;
@@ -230,49 +254,56 @@ export function createPairing({
   }
 
   async function discoverHosts(): Promise<string[]> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<undefined>((resolve) => {
+      timer = setTimeout(() => resolve(undefined), discoveryDeadline);
+    });
+    const localName = async () => {
+      if (platform !== "darwin") return undefined;
+      try {
+        const name = (await run("scutil", ["--get", "LocalHostName"])).trim();
+        return name ? `${name}.local` : undefined;
+      } catch {
+        // The host list is still useful without a local name.
+        return undefined;
+      }
+    };
+    const [dns, local] = await Promise.all([
+      Promise.race([magicDns(run, platform), deadline]),
+      Promise.race([localName(), deadline]),
+    ]);
+    clearTimeout(timer);
     const hosts = new Set<string>();
-    const dns = await magicDns(run, platform);
     if (dns) hosts.add(dns);
     for (const network of Object.values(interfaces())) {
       for (const address of network ?? []) {
         if (address.family === "IPv4" && !address.internal) hosts.add(address.address);
       }
     }
-    if (platform === "darwin") {
-      try {
-        const name = (await run("scutil", ["--get", "LocalHostName"])).trim();
-        if (name) hosts.add(`${name}.local`);
-      } catch {
-        // The host list is still useful without a local name.
-      }
-    }
+    if (local) hosts.add(local);
     return [...hosts];
   }
 
-  function handlePair(requestId: string): Promise<PairResult> {
-    // Serialize so a slow host lookup cannot return a superseded code.
-    const result = pending.then(async (): Promise<PairResult> => {
-      const id = readOrCreateHostId();
-      const key = newCode();
-      const payload: PairingPayload = {
-        v: 2,
-        k: Buffer.from(key).toString("base64"),
-        p: port,
-        h: await discoverHosts(),
-        id,
-        name:
-          hostname()
-            .replace(/[^a-zA-Z0-9_.-]/g, "-")
-            .slice(0, 64) || "CellPi",
-      };
-      const qr = await QRCode.toString(JSON.stringify(payload), { type: "utf8" });
-      return { t: "pair_result", requestId, qr, payload };
-    });
-    pending = result.then(
-      () => {},
-      () => {},
-    );
-    return result;
+  async function handlePair(requestId: string): Promise<PairResult> {
+    const id = readOrCreateHostId();
+    const hosts = await discoverHosts();
+    if (!hosts.length) throw new PairingError("no_address");
+    const key = newKey();
+    const payload: PairingPayload = {
+      v: 2,
+      k: Buffer.from(key).toString("base64"),
+      p: port,
+      h: hosts,
+      id,
+      name:
+        hostname()
+          .replace(/[^a-zA-Z0-9_.-]/g, "-")
+          .slice(0, 64) || "CellPi",
+    };
+    const qr = await QRCode.toString(JSON.stringify(payload), { type: "utf8" });
+    // Saved last, so that a slower request cannot reply with a code already replaced.
+    newCode(key);
+    return { t: "pair_result", requestId, qr, payload };
   }
 
   async function handle(
@@ -280,16 +311,22 @@ export function createPairing({
     disconnect: (deviceIds: Set<string>) => void,
   ): Promise<BrokerToExt> {
     const { requestId } = message;
-    switch (message.t) {
-      case "pair":
-        return handlePair(requestId);
-      case "devices":
-        return { t: "devices_result", requestId, devices: devices() };
-      case "revoke": {
-        const { ids, names } = revoke(message.name);
-        disconnect(ids);
-        return { t: "revoke_result", requestId, removed: names };
+    try {
+      switch (message.t) {
+        case "pair":
+          return await handlePair(requestId);
+        case "devices":
+          return { t: "devices_result", requestId, devices: devices() };
+        case "revoke": {
+          const { ids, names } = revoke(message.name);
+          disconnect(ids);
+          return { t: "revoke_result", requestId, removed: names };
+        }
       }
+    } catch (error) {
+      const reason = failureReason(error);
+      console.error("pairing request failed:", reason, errorCode(error) ?? "");
+      return { t: "pairing_error", requestId, reason };
     }
   }
 

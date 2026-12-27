@@ -32,6 +32,7 @@ export type ChatItem = {
   id: string;
   role: "user" | "assistant" | "tool" | "notice";
   text: string;
+  clipped?: true;
   ts: number;
   tool?: { name: string; status: "running" | "ok" | "error" };
 };
@@ -88,6 +89,7 @@ export type ExtToBroker =
       items: ChatItem[];
       commands: SlashCommand[];
       models?: ModelOption[];
+      earlier?: true;
     }
   | { t: "question"; question: Question }
   | { t: "question_closed"; questionId: string }
@@ -96,6 +98,8 @@ export type ExtToBroker =
   | { t: "devices"; requestId: string }
   | { t: "revoke"; requestId: string; name: string }
   | { t: "prompt_result"; requestId: string; error?: string };
+
+export type PairingFailure = "permissions" | "pairing_file" | "no_address" | "failed";
 
 export type BrokerToExt =
   | { t: "open"; requestId: string }
@@ -114,7 +118,8 @@ export type BrokerToExt =
   | { t: "pair_result"; requestId: string; qr: string; payload: PairingPayload }
   | { t: "paired"; name: string }
   | { t: "devices_result"; requestId: string; devices: PairedDevice[] }
-  | { t: "revoke_result"; requestId: string; removed: string[] };
+  | { t: "revoke_result"; requestId: string; removed: string[] }
+  | { t: "pairing_error"; requestId: string; reason: PairingFailure };
 
 export type AppToBroker =
   | { t: "hello"; c: string; e: string; client: string; visibleChat?: true }
@@ -151,6 +156,7 @@ export type BrokerToApp =
       questions: Question[];
       commands: SlashCommand[];
       models?: ModelOption[];
+      earlier?: true;
     }
   | { t: "history_error"; sessionId: string; requestId: string }
   | {

@@ -20,6 +20,7 @@ type History = {
   questions: Question[];
   commands: SlashCommand[];
   models?: ModelOption[];
+  earlier?: true;
 };
 type HistoryRequest = {
   resolve: (history: History) => void;
@@ -41,6 +42,7 @@ type Settled = Extract<ExtToBroker, { t: "settled" }>;
 
 type RegistryEvents = {
   sessions: [sessionId: string];
+  registered: [cwd: string];
   item: [sessionId: string, item: ChatItem];
   question: [sessionId: string, question: Question, firstPending: boolean];
   question_closed: [sessionId: string, questionId: string];
@@ -68,6 +70,7 @@ export class Registry extends EventEmitter<RegistryEvents> {
           history: new Map(),
           prompts: new Map(),
         });
+        this.emit("registered", message.session.cwd);
         if (replaced) {
           const [displaced, previous] = replaced;
           this.#retired.add(displaced);
@@ -116,6 +119,9 @@ export class Registry extends EventEmitter<RegistryEvents> {
           questions: [...questions.values()],
           commands: message.commands,
           ...(message.models ? { models: message.models } : {}),
+          ...(message.earlier || message.items.length > historyLimit
+            ? { earlier: true as const }
+            : {}),
         });
         return;
       }

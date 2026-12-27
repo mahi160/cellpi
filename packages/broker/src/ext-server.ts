@@ -29,7 +29,10 @@ async function removeStaleSocket(path: string) {
 }
 
 function send(socket: Socket, message: BrokerToExt) {
-  if (!socket.destroyed) socket.write(JSON.stringify(message) + "\n");
+  if (socket.destroyed) return;
+  // A hung pi must not grow the broker's memory; it reconnects and registers again.
+  if (socket.writableLength > 8 * 1024 * 1024) socket.destroy();
+  else socket.write(JSON.stringify(message) + "\n");
 }
 
 export async function startExtServer({
@@ -47,8 +50,8 @@ export async function startExtServer({
   await removeStaleSocket(paths.socketPath);
 
   const sockets = new Set<Socket>();
-  // The pi that asked for the current code hears which phone used it.
-  let asked: Socket | undefined;
+  // The pi whose request made the current code hears which phone used it.
+  let issuer: Socket | undefined;
   const server = createServer((socket) => {
     sockets.add(socket);
     const connection = (message: BrokerToExt) => send(socket, message);
@@ -58,6 +61,7 @@ export async function startExtServer({
     socket.once("close", () => {
       lines.close();
       sockets.delete(socket);
+      if (issuer === socket) issuer = undefined;
       registry.disconnect(connection);
     });
     lines.on("line", (line) => {
@@ -77,9 +81,15 @@ export async function startExtServer({
         return;
       }
       if (message.t === "pair" || message.t === "devices" || message.t === "revoke") {
-        if (message.t === "pair") asked = socket;
         void onPairing?.(message)
-          .then(connection)
+          .then((reply) => {
+            if (reply.t === "pair_result") issuer = socket.destroyed ? undefined : socket;
+            // Revoking all also cancels the unused code.
+            if (reply.t === "revoke_result" && message.t === "revoke" && message.name === "all") {
+              issuer = undefined;
+            }
+            connection(reply);
+          })
           .catch(() => {
             console.error("extension pairing request failed");
           });
@@ -94,7 +104,8 @@ export async function startExtServer({
   await listening;
   return {
     paired(name: string) {
-      if (asked) send(asked, { t: "paired", name });
+      if (issuer) send(issuer, { t: "paired", name });
+      issuer = undefined;
     },
     close() {
       for (const socket of sockets) socket.destroy();

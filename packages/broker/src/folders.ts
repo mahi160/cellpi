@@ -19,21 +19,27 @@ const maxFolders = 20_000;
 const maxResults = 50;
 const maxRecent = 20;
 const scanTtl = 30_000;
+// The phone gives up on a search after 10 s.
+const scanBudget = 6_000;
 
 /** A dead network mount never answers; give up on it rather than on the search. */
-function within<T>(work: Promise<T>, fallback: T): Promise<T> {
+function within<T>(work: Promise<T>, fallback: T, ms = 2_000): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const gaveUp = new Promise<T>((done) => (timer = setTimeout(done, 2_000, fallback)));
+  const gaveUp = new Promise<T>((done) => (timer = setTimeout(done, ms, fallback)));
   return Promise.race([work.catch(() => fallback), gaveUp]).finally(() => clearTimeout(timer));
 }
 
 async function scan(root: string): Promise<string[]> {
   const found: string[] = [];
   let level = [root];
+  const deadline = Date.now() + scanBudget;
   for (let depth = 0; depth < maxDepth && level.length > 0; depth++) {
     const next: string[] = [];
     for (const dir of level) {
-      const entries = await within(readdir(dir, { withFileTypes: true }), []);
+      const left = deadline - Date.now();
+      if (left <= 0) return found;
+      const read = readdir(dir, { withFileTypes: true });
+      const entries = await within(read, [], Math.min(2_000, left));
       for (const entry of entries) {
         if (!entry.isDirectory() || entry.name.startsWith(".") || skipped.has(entry.name)) continue;
         const path = join(dir, entry.name);
@@ -59,8 +65,8 @@ function score(path: string, terms: string[]): number | null {
   for (const term of terms) {
     if (name.startsWith(term)) total += 5;
     else if (name.includes(term)) total += 4;
-    else if (full.includes(term)) total += 3;
-    else if (isSubsequence(term, name)) total += 2;
+    else if (isSubsequence(term, name)) total += 3;
+    else if (full.includes(term)) total += 2;
     else if (isSubsequence(term, full)) total += 1;
     else return null;
   }
@@ -101,6 +107,9 @@ export function createFolders({ stateDir, home = homedir() }: { stateDir: string
       }
     },
     async search(query: string): Promise<string[]> {
+      const typed = query.trim().replace(/(?<=.)\/+$/, "");
+      // Asked first, so that reads stalled in the scan don't queue ahead of it.
+      const typedExists = /^[~/]/.test(typed) ? isDirectory(expand(typed)) : undefined;
       if (!cached || Date.now() - cached.at > scanTtl) {
         cached = { at: Date.now(), folders: scan(home) };
       }
@@ -113,8 +122,7 @@ export function createFolders({ stateDir, home = homedir() }: { stateDir: string
       // The sort is stable, so recent folders and then shallow ones lead among equal scores.
       matches.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
       const paths = matches.map((match) => match.path);
-      const typed = query.trim().replace(/(?<=.)\/+$/, "");
-      if (/^[~/]/.test(typed) && (await isDirectory(expand(typed)))) {
+      if (await typedExists) {
         return [...new Set([shorten(expand(typed)), ...paths])].slice(0, maxResults);
       }
       return paths.slice(0, maxResults);

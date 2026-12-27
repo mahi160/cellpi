@@ -43,6 +43,22 @@ export function waitsForAnswer(
   return Boolean(options?.blocked) || !(options?.overlay || component instanceof BorderedLoader);
 }
 
+/** One answer per item, in order: an offered option, or typed text where the item allows it. */
+function answersItems(value: AnswerValue, items: QuestionnaireItem[]) {
+  return (
+    Array.isArray(value) &&
+    value.length === items.length &&
+    items.every((item, index) => {
+      const answer = value[index];
+      return (
+        answer.id === item.id &&
+        (item.options.some((o) => o.value === answer.value && o.label === answer.label) ||
+          (item.allowOther && answer.value === answer.label && answer.value.trim() !== ""))
+      );
+    })
+  );
+}
+
 export class Questions {
   readonly #pending = new Map<string, Pending>();
   readonly #send: (message: QuestionMessage) => void;
@@ -114,18 +130,26 @@ export class Questions {
       editor: (title, prefill) => this.#show(title, () => orig.editor(title, prefill)),
       custom: async (factory, opts) => {
         let viewId: string | undefined;
+        let closed = false;
+        const inspect = (component: unknown) => {
+          if (
+            !closed &&
+            waitsForAnswer(component, opts) &&
+            ![...this.#pending.values()].some(({ question }) => question.kind === "questionnaire")
+          ) {
+            viewId = this.#addView(opts?.blocked?.message ?? "Custom dialog");
+          }
+        };
         try {
           return await orig.custom((...args) => {
             const component = factory(...args);
-            if (
-              waitsForAnswer(component, opts) &&
-              ![...this.#pending.values()].some(({ question }) => question.kind === "questionnaire")
-            ) {
-              viewId = this.#addView(opts?.blocked?.message ?? "Custom dialog");
-            }
+            // Pi reports a rejected factory to the caller.
+            if (component instanceof Promise) void component.then(inspect, () => {});
+            else inspect(component);
             return component;
           }, opts);
         } finally {
+          closed = true;
           if (viewId) this.#remove(viewId);
         }
       },
@@ -157,6 +181,7 @@ export class Questions {
     items: QuestionnaireItem[],
     send: (answers: Extract<AnswerValue, unknown[]>) => void,
   ) {
+    let answered = false;
     this.#add(
       {
         id,
@@ -166,8 +191,10 @@ export class Questions {
         answerable: true,
       },
       (value) => {
-        if (value === null) send([]);
-        else if (Array.isArray(value)) send(value);
+        if (answered || !(value === null || answersItems(value, items))) return;
+        // The question stays open until the dialog reports that it closed.
+        answered = true;
+        send(Array.isArray(value) ? value : []);
       },
     );
   }
